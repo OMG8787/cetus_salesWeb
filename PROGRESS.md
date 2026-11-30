@@ -38,3 +38,25 @@
 - 2026-11-19：修多收件人只寄第一個：測試寄出原本只取第一個信箱（psEmail_）→ 改用共用 psRecipients_（逗號/分號/頓號/空白分隔、格式錯指出哪個），確認寄出/草稿/批次統一用逗號串接。若使用者還沒貼 ef10403 之後的 Code.gs，確認寄出也只會寄第一個。prospects-mail 75 項、全 37 檔通過。要使用者重貼 Code.gs。
 - 2026-11-19：名片依公司彙整（後端 cardCompanies，全公司名片依 psNameKey_ 合併、標已是客戶/在開發名單）；名片專區加「依公司彙整」檢視，客戶管理聯絡窗口、開發名單聯繫視窗加「名片紀錄」（共用 frontend/cardpeople.js）。namecards-web 32 項、全 37 檔通過；示範模式截圖確認。**要使用者重貼 Code.gs**。另：2c73f45 的 Pages 部署因 GitHub 暫時錯誤失敗，已重跑成功。
 - 2026-11-25：客服機器人「轉真人前先留需求與資料」阻擋（BOT 設定 → 客服設定 → 客人要找真人，三種模式：每次（預設）/ 只有第一句 / 不擋；需求、姓名、公司必填可勾）。網站視窗跳表單、送出後才轉真人；LINE 從客人回覆抓電話 / Email 記聯繫名單後轉真人；轉真人備忘錄附客人留的資料。後端 `botCsGate_`、`csLead_` gate 必填檢查、`csRemember_` gate 狀態；linebot `cs.ts` gateNeeded / parseLeadText、`widget.js` 表單。測試：後端 handoff-gate 18 項（全 38 檔過）、linebot handoff-gate 10 項（全 157 過）。**要使用者重貼 Code.gs、linebot 重新上傳 Vercel**（兩邊任一先上線都不會壞：缺另一邊時維持原本直接轉真人）。
+
+## 2026-11-30 交接（目前狀態）
+- 最新 commit：b0849c4（main，已推；GitHub Pages 部署成功）。工作目錄乾淨，只有兩個不該提交的資料夾：`Mail檔案(寄信用)/`、`kb-source/`。
+- **等使用者部署（沒做完功能不會生效）**：
+  1. 重貼整份 `apps-script/Code.gs` 並發新版本。生效的是 a76ee40 名片依公司彙整，以及 b0849c4 轉真人前先留資料。上次使用者說「Code發布完成」是在這兩個 commit 之前。
+  2. linebot 重新發布：`cd /d D:\claude\CetusSalesWeb\linebot` → `npx.cmd vercel --prod`，然後官網按 Ctrl+F5。b0849c4 的網站表單 `widget.js` 和 LINE 擋下流程在這裡，已告訴使用者指令。
+  3. 兩邊任一先上線都安全：缺另一邊時維持原本直接轉真人。
+- **部署後要實測（還沒在真實環境點過）**：
+  1. 官網視窗打「真人」→ 跳出表單 → 送出後才轉真人，首頁備忘錄附需求。
+  2. LINE 打「小編」→ 回覆電話與需求 → 轉真人。
+  3. 開發信「🧪 測試寄出」寄兩個自己的信箱，確認多收件人修正。
+  4. 名片專區「依公司彙整」。
+- **行為改變提醒**：轉真人前先留資料預設是「每次都要先留」。部署後客人找真人不會馬上轉，想恢復原狀要在 BOT 設定改「不擋」。
+- **待辦（要使用者同意才做）**：9 個檔超過 800 行，要照 `cds-modularize` 拆。
+  - 大小：`Code.gs` 14522 行、`prospects.js` 1661、`bot.js` 1612、`evalreport.js` 1542、`demo.js` 1503、`calc.js` 1393、`common.js` 1366、`products.js` 1124、`linebot/src/staff.ts` 928。
+  - 建議時程：一次拆一個，先拆最常改的 `prospects.js` → `bot.js`；`Code.gs` 因為使用者要整份貼上，最後討論要不要拆。
+- **待辦（自動，不用問）**：盤點索引過期，改過 31 個檔。下一場開工跑 `cds-project-audit`，重產 `docs/PROJECT-INVENTORY.md`。
+- 其他舊待辦（沿用上面紀錄）：
+  - 寶迪知識庫重新匯入、寶迪產品頁規格慢速重抓。
+  - cetus.tw SEO 修改清單。
+  - 使用者在「⚙️ 寄信設定」貼四個 Drive 附件連結。
+- 測試現況：後端 `node apps-script/tests/run-all.js` 38 檔全過；linebot `npm run typecheck && npm test` 157 項全過（2026-11-25）。
