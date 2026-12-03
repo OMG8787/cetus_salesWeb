@@ -4,8 +4,9 @@
  * 在報告裡直接幫圖片加：自動遞增的編號標籤、文字、箭頭、直線、方框、圓框、螢光框、手繪。
  * 底層用 Fabric.js（MIT 授權，https://github.com/fabricjs/fabric.js），第一次開啟時才從 CDN 載入。
  *
- * 用法：openImageAnnotator({ src, annot }) → Promise<{ src, annot } | null>
+ * 用法：openImageAnnotator({ src, annot, startTool, coverText, okLabel }) → Promise<{ src, annot } | null>
  *   src   ：目前報告裡的圖片（dataURL）
+ *   startTool：一打開先選哪個工具（預設 badge 編號）；coverText：「遮蓋型號」蓋上後預設要寫的字；okLabel：確定按鈕的字
  *   annot ：上次標註的資料 { v, orig, scene }（orig＝沒標註的原圖、scene＝Fabric 標註物件）；有的話會用 orig 當底圖、把標註還原成可再編輯
  *   回傳 null ＝使用者按取消；否則 src 是「底圖＋標註」合成後的新圖片，annot 存起來下次可以再改
  * ------------------------------------------------------------
@@ -17,6 +18,7 @@ const ANNOT_COLORS = ['#e60012', '#1d4ed8', '#16a34a', '#f59e0b', '#ffffff', '#1
 const ANNOT_SIZES = { s: { name: '小', k: 0.35 }, m: { name: '中', k: 0.55 }, l: { name: '大', k: 0.85 }, xl: { name: '特大', k: 1.3 } };
 const ANNOT_TOOLS = [
   ['select', '↖ 選取 / 移動', '點選標註後可拖曳、縮放、旋轉；按 Delete 刪除'],
+  ['cover', '■ 遮蓋型號', '按住拖曳框住要蓋掉的字（例如原廠型號），會自動取周圍的底色蓋上，再輸入要改寫的文字（留空＝只遮蓋）'],
   ['badge', '① 編號', '點圖片放一個編號標籤，數字會自動 +1；雙擊標籤可改數字'],
   ['text', 'T 文字', '點圖片放文字，直接打字；之後雙擊文字可再修改'],
   ['arrow', '↗ 箭頭', '按住拖曳畫箭頭（從起點拉到要指的位置）'],
@@ -71,6 +73,40 @@ function annotRgba(hex, alpha) {
 }
 
 /** 箭頭的路徑：一條線 + 實心三角形箭頭。 */
+/** 「遮蓋型號」用：取框框外圍一圈像素裡最常出現的顏色當底色（避開字的顏色）；讀不到像素就用白色 */
+function annotSampleBg(imgEl, x, y, w, h) {
+  try {
+    const W = imgEl.naturalWidth;
+    const H = imgEl.naturalHeight;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d', { willReadFrequently: true });
+    ctx.drawImage(imgEl, 0, 0);
+    const pad = 3;
+    const x0 = Math.max(0, Math.floor(x - pad));
+    const y0 = Math.max(0, Math.floor(y - pad));
+    const x1 = Math.min(W - 1, Math.ceil(x + w + pad));
+    const y1 = Math.min(H - 1, Math.ceil(y + h + pad));
+    const data = ctx.getImageData(x0, y0, x1 - x0 + 1, y1 - y0 + 1).data;
+    const rw = x1 - x0 + 1;
+    const counts = new Map();
+    const add = (px, py) => {
+      const i = ((py - y0) * rw + (px - x0)) * 4;
+      const key = [data[i], data[i + 1], data[i + 2]].map((v) => Math.min(255, Math.round(v / 8) * 8)).join(',');
+      counts.set(key, (counts.get(key) || 0) + 1);
+    };
+    for (let px = x0; px <= x1; px++) { add(px, y0); add(px, y1); }
+    for (let py = y0; py <= y1; py++) { add(x0, py); add(x1, py); }
+    let best = '255,255,255';
+    let n = -1;
+    counts.forEach((v, k) => { if (v > n) { n = v; best = k; } });
+    return '#' + best.split(',').map((v) => (+v).toString(16).padStart(2, '0')).join('');
+  } catch (e) {
+    return '#ffffff';
+  }
+}
+
 function annotArrowPath(x1, y1, x2, y2, sw) {
   const ang = Math.atan2(y2 - y1, x2 - x1);
   const len = Math.hypot(x2 - x1, y2 - y1);
@@ -134,7 +170,7 @@ async function openImageAnnotator(opts) {
           <button type="button" class="an-clear" title="清掉所有標註，保留原圖">清除全部</button>
           <span class="an-spacer"></span>
           <button type="button" class="an-cancel">取消</button>
-          <button type="button" class="an-ok">✔ 套用到報告</button>
+          <button type="button" class="an-ok">✔ ${o.okLabel || '套用到報告'}</button>
         </div>
       </div>
       <div class="an-hint"></div>
@@ -254,6 +290,9 @@ async function openImageAnnotator(opts) {
         case 'highlight':
           ob.set({ fill: annotRgba(color, 0.3) });
           return ob;
+        case 'cover':
+          ob.set({ fill: color });
+          return ob;
         default:
           ob.set({ stroke: color });
           return ob;
@@ -336,6 +375,7 @@ async function openImageAnnotator(opts) {
       const base = { strokeWidth: sw, strokeUniform: true, objectCaching: false };
       let ob;
       if (state.tool === 'rect') ob = new fabric.Rect(Object.assign({ left: p.x, top: p.y, width: 1, height: 1, originX: 'left', originY: 'top', fill: 'transparent', stroke: color, annoKind: 'rect' }, base));
+      else if (state.tool === 'cover') ob = new fabric.Rect({ left: p.x, top: p.y, width: 1, height: 1, originX: 'left', originY: 'top', fill: 'rgba(255,255,255,0.6)', stroke: '#e60012', strokeWidth: Math.max(1, unit * 0.15), strokeDashArray: [unit * 0.6, unit * 0.4], strokeUniform: true, objectCaching: false, annoKind: 'cover' });
       else if (state.tool === 'highlight') ob = new fabric.Rect({ left: p.x, top: p.y, width: 1, height: 1, originX: 'left', originY: 'top', fill: annotRgba(color, 0.3), strokeWidth: 0, annoKind: 'highlight' });
       else if (state.tool === 'ellipse') ob = new fabric.Ellipse(Object.assign({ left: p.x, top: p.y, rx: 1, ry: 1, originX: 'left', originY: 'top', fill: 'transparent', stroke: color, annoKind: 'ellipse' }, base));
       else if (state.tool === 'line') ob = new fabric.Line([p.x, p.y, p.x, p.y], Object.assign({ stroke: color, strokeLineCap: 'round', annoKind: 'line' }, base));
@@ -379,8 +419,33 @@ async function openImageAnnotator(opts) {
       }
       ob.set({ objectCaching: true });
       applyInteractivity(ob);
+      if (ob.annoKind === 'cover') {
+        finishCover(ob);
+        return;
+      }
       snapshot();
     });
+
+    /** 遮蓋框畫好：填上周圍底色，再問要改寫成什麼字（放在框正中間，字色自動跟底色對比） */
+    function finishCover(rect) {
+      const fill = annotSampleBg(imgEl, rect.left, rect.top, rect.width, rect.height);
+      rect.set({ fill, stroke: null, strokeWidth: 0, strokeDashArray: null });
+      canvas.requestRenderAll();
+      const text = prompt('蓋掉後要寫上的文字（例如自家型號；留空＝只遮蓋）：', o.coverText || '');
+      if (text && text.trim()) {
+        const t = new fabric.IText(text.trim(), {
+          fontFamily: 'Arial, "Microsoft JhengHei", sans-serif', fontWeight: 'bold', fill: annotContrastText(fill),
+          fontSize: Math.max(10, rect.height * 0.7), originX: 'center', originY: 'center', annoKind: 'text',
+        });
+        const maxW = rect.width * 0.94;
+        if (t.width > maxW) t.set({ fontSize: t.fontSize * (maxW / t.width) });
+        t.set({ left: rect.left + rect.width / 2, top: rect.top + rect.height / 2 });
+        applyInteractivity(t);
+        canvas.add(t);
+      }
+      canvas.requestRenderAll();
+      snapshot();
+    }
 
     canvas.on('path:created', (opt) => {
       if (opt.path) opt.path.set({ annoKind: 'pen' });
@@ -485,7 +550,7 @@ async function openImageAnnotator(opts) {
 
     // ---------- 開始 ----------
     setColor(state.color);
-    setTool('badge');
+    setTool(ANNOT_TOOLS.some((x) => x[0] === o.startTool) ? o.startTool : 'badge');
     fitView();
     (async () => {
       if (prev && prev.scene) await restore(prev.scene);

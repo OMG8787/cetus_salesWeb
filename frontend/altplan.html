@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script src="theme.js?v=20261109b"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>客戶替代方案建議 - AOI 業務系統</title>
+<link rel="stylesheet" href="style.css?v=20261111d" />
+<link rel="stylesheet" href="dark.css?v=20261109b" />
+<link rel="stylesheet" href="altplan.css?v=20261203a" />
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
+<link rel="apple-touch-icon" href="img/icon-192.png" />
+</head>
+<body data-block="files">
+
+<div id="loading-overlay" class="loading-overlay" style="display:none;">
+  <div class="loading-box"><div class="spinner"></div><div>處理中，請稍候...</div></div>
+</div>
+
+<header>
+  <h1>AOI 業務系統</h1>
+  <div><span id="current-user"></span><button onclick="logout()">登出</button></div>
+</header>
+<nav class="tabs tabs-grouped">
+  <button class="tab-btn nav-single" onclick="location.href='home.html'">首頁</button>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='products.html'">業務工具 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="products" onclick="location.href='products.html'">產品搜尋 / 詢價</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='calc.html'">選型計算</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='quote.html'">報價系統</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='cases.html'">案件與客戶 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="cases" onclick="location.href='cases.html'">案件管理</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='customers.html'">客戶管理</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='namecards.html'">名片客戶專區</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='prospects.html'">開發名單庫</button>
+      <button class="tab-btn" data-block="cases customers" onclick="location.href='schedule.html'">業務行事曆</button>
+    </div>
+  </div>
+  <div class="nav-group active-group">
+    <button class="nav-group-btn" onclick="location.href='evalreport.html'">檔案製作 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html'">評估報告（自由製作）</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='marketing.html'">行銷宣傳製作</button>
+      <button class="tab-btn active" data-block="files" onclick="location.href='altplan.html'">客戶替代方案建議</button>
+      <button class="tab-btn" data-block="copy" onclick="location.href='copy.html'">文案製作</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" data-block="bot" onclick="location.href='bot.html'">BOT 設定 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="bot" data-bot-tab="overview" onclick="location.href='bot.html#overview'">總覽</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="cs" onclick="location.href='bot.html#cs'">客服設定</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="kb" onclick="location.href='bot.html#kb'">知識庫</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="web" onclick="location.href='bot.html#web'">網站客服視窗</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="talk" onclick="location.href='bot.html#talk'">對話與小編接手</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="leads" onclick="location.href='bot.html#leads'">聯繫名單</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="traffic" onclick="location.href='bot.html#traffic'">網站流量</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="test" onclick="location.href='bot.html#test'">測試聊天</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="staff" onclick="location.href='bot.html#staff'">員工助理</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="ai" onclick="location.href='bot.html#ai'">AI 模型</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="conn" onclick="location.href='bot.html#conn'">連線與設定</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='devices.html'">系統 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
+      <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
+      <button class="tab-btn admin-only" onclick="location.href='users.html'">帳號管理</button>
+    </div>
+  </div>
+</nav>
+
+<section class="tab-content ap-page">
+  <div class="calc-toolbar">
+    <h2 style="margin:0;">客戶替代方案建議</h2>
+    <span class="calc-hint">① 找客戶要的型號 → ② 問清楚應用 → ③ 放建議產品與圖片（用「■ 遮蓋型號」蓋掉原廠型號）→ 列印 / 另存 PDF 給客戶。原廠型號與供應商不會出現在報告裡。</span>
+  </div>
+
+  <div class="ap-layout">
+    <aside class="ap-side">
+      <div class="panel">
+        <button type="button" onclick="apNew()" style="width:100%;">＋ 新的替代方案</button>
+        <div id="ap-saved" class="calc-hint" style="margin-top:6px;"></div>
+      </div>
+      <div class="panel">
+        <h3 style="margin-top:0;">我的草稿</h3>
+        <div class="calc-hint">存在這台電腦的瀏覽器，要長期留存請下載 HTML 或另存 PDF。</div>
+        <div id="ap-drafts"></div>
+      </div>
+    </aside>
+
+    <div class="ap-main">
+      <div class="panel">
+        <h3 style="margin-top:0;">基本資料</h3>
+        <div class="ap-grid3">
+          <label class="ap-field">客戶名稱<input id="ap-customer" placeholder="客戶公司" /></label>
+          <label class="ap-field">專案 / 應用<input id="ap-project" placeholder="例如 PCB 外觀檢查" /></label>
+          <label class="ap-field">報告標題<input id="ap-title" /></label>
+          <label class="ap-field">日期<input id="ap-date" type="date" /></label>
+          <label class="ap-field">編號<input id="ap-no" /></label>
+          <label class="ap-field">承辦<input id="ap-author" /></label>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin-top:0;">① 客戶需求型號</h3>
+        <div class="ap-search">
+          <input id="ap-need-model" placeholder="客戶原本使用 / 指定的型號，例如 DH65-2F26X" />
+          <button type="button" onclick="apSearchModel()">🔍 找型號</button>
+          <span id="ap-catalog-info" class="calc-hint"></span>
+        </div>
+        <div id="ap-search-result"></div>
+        <div class="ap-grid3">
+          <label class="ap-field">品牌<input id="ap-need-brand" placeholder="原型號的品牌" /></label>
+          <label class="ap-field">類別<select id="ap-need-category"></select></label>
+          <span class="ap-field"><button type="button" class="btn-secondary" onclick="apApplyCategory(true)" title="依類別補上規格項目與要問的問題（已有的不重複）">↻ 依類別帶入規格與問題</button></span>
+        </div>
+        <label class="ap-field">客戶需求說明<textarea id="ap-need-note" rows="2" placeholder="客戶為什麼要找替代（停產、交期、價格、規格不夠…）"></textarea></label>
+        <div class="ap-sub-title">規格（客戶原型號）</div>
+        <div id="ap-specs"></div>
+        <button type="button" class="btn-mini" onclick="apAddSpec()">＋ 規格項目</button>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin-top:0;">② 應用詢問</h3>
+        <div class="calc-hint">左邊勾選＝放進報告（有填答案才會出現）。「複製未回答的問題」可以直接貼給客戶。</div>
+        <div id="ap-questions"></div>
+        <button type="button" class="btn-mini" onclick="apAddQuestion()">＋ 自訂問題</button>
+        <button type="button" class="btn-mini" onclick="apCopyQuestions()">📋 複製未回答的問題（貼給客戶）</button>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin-top:0;">③ 建議替代產品</h3>
+        <div id="ap-recs"></div>
+        <button type="button" onclick="apAddRec()">＋ 新增建議產品</button>
+        <datalist id="ap-model-list"></datalist>
+      </div>
+
+      <div class="panel">
+        <h3 style="margin-top:0;">④ 結論與建議</h3>
+        <textarea id="ap-conclusion" rows="4" placeholder="例如：建議採用方案 1，規格相容可直接替換；可安排樣品測試。"></textarea>
+        <label class="ap-field">頁尾聲明<input id="ap-footer" /></label>
+      </div>
+    </div>
+
+    <div class="ap-right">
+      <div class="panel ap-out">
+        <button type="button" onclick="apDoPrint()">🖨 列印 / 另存 PDF</button>
+        <button type="button" class="btn-secondary" onclick="apDoDownload()">⬇ 下載 HTML</button>
+        <div id="ap-warn" class="ap-warn" style="display:none;"></div>
+      </div>
+      <div class="ap-preview-wrap"><div id="ap-preview"></div></div>
+    </div>
+  </div>
+</section>
+
+<script src="config.js?v=20261109b"></script>
+<script src="demo.js?v=20261109b"></script>
+<script src="common.js?v=20261111d"></script>
+<script src="assistant.js?v=20261109b"></script>
+<script src="alerts.js?v=20261112d"></script>
+<script src="draftstore.js?v=20261203a"></script>
+<script src="evalreport-annotate.js?v=20261203b"></script>
+<script src="altplan-render.js?v=20261203a"></script>
+<script src="altplan.js?v=20261203a"></script>
+</body>
+</html>

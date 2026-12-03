@@ -87,3 +87,10 @@
 - 做了：BOT 設定 → 網站客服視窗新增勾選框 `web-form-open`（預設勾）；`Code.gs` botCsConfig_／csWidgetConfig_ 加 `formOnOpen`（沒設定＝開）；linebot `gas.ts` 型別、`web.ts` 傳給視窗；`demo.js` 假資料。
 - 驗證：後端 38 檔全過（新增預設開／關掉／再打開 3 項）；linebot typecheck＋159 項全過（config 回傳 formOnOpen 預設 true）。
 - **使用者要做**：重貼 Code.gs 發新版本；`npx.cmd vercel --prod` 重發 linebot。
+
+## 2026-12-03 新頁「客戶替代方案建議」（只動前端，不用重貼 Code.gs、不用重發 linebot）
+- 使用者原話：「我希望增加一個"客戶替代方案建議"，放在製作報告那區塊，此頁功能是可以先找出客戶需求的型號，並且協助詢問應用等填入，然後可以再上傳建議產品，需要可以塗改型號，避免同業競爭」（附 DH65-2F26X 鏡頭規格圖當範例）。
+- 做了：新檔 `frontend/altplan.html`／`altplan.js`／`altplan-render.js`／`altplan.css`；導覽列「檔案製作」各頁加一項；標註視窗 `evalreport-annotate.js` 新增「■ 遮蓋型號」工具（取周圍底色蓋上＋改寫文字）與 startTool／coverText／okLabel 參數；評估報告的 `DraftStore` 搬到共用的 `frontend/draftstore.js`（同一個 IndexedDB，行為不變）。
+- 決策：2026-12-03｜塗改型號用現有 Fabric.js 標註視窗加遮蓋工具，不另找套件｜同一套標註已經在評估報告用，避免兩份。
+- 驗證：示範模式 Playwright：找型號（原廠型號相同／相近）、帶入類別（7 規格、11 問題）、加建議產品、上傳圖→遮蓋（原黑字像素 0、底色取到 #f0f0f0、改寫文字）、洩漏警告（客戶型號相同不警告、說明寫原廠型號會警告）、預覽、重新整理後草稿還在、下載 HTML、評估報告頁仍正常無錯誤。
+- 待辦：①「讀信件報價單更新到系統」——使用者說「這個等等做」，要先回答：哪個信箱、報價格式（內文／Excel／PDF）、是進價（底價）還是對客戶報價、先確認還是直接寫、新型號怎麼處理。②9 個 >800 行檔拆檔（需同意）。
