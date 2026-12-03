@@ -291,3 +291,16 @@ html[data-theme="dark"] .ps-cold { background: #3a2547; color: #d7b4f0; }
 html[data-theme="dark"] .ps-iscust { background: #25324a; color: #bcd0f5; }
 html[data-theme="dark"] .pc-old { color: #ff8a80; }
 html[data-theme="dark"] .pc-new { color: #7fd49a; }
+html[data-theme="dark"] .er-add-rail { background: #1a2028; border-color: #323b48; }
+html[data-theme="dark"] .er-add-rail-title { color: #8db8f5; }
+html[data-theme="dark"] .er-add-rail-hint, html[data-theme="dark"] .er-h4-hint { color: #9aa5b4; }
+html[data-theme="dark"] .tab-content .er-form input.er-label-edit { background: transparent; color: #e5e7eb; border-color: #3a4452; }
+html[data-theme="dark"] .tab-content .er-form input.er-label-edit:hover, html[data-theme="dark"] .tab-content .er-form input.er-label-edit:focus { background: #151a20; border-color: #6aa0f0; }
+html[data-theme="dark"] .an-dialog { background: #1b2027; }
+html[data-theme="dark"] .an-toolbar { background: #1d232b; border-bottom-color: #323b48; }
+html[data-theme="dark"] .an-dialog button { background: #262e39; color: #e5e7eb; border-color: #3a4452; }
+html[data-theme="dark"] .an-dialog button:hover { background: #303a47; }
+html[data-theme="dark"] .an-dialog button.an-tool.active, html[data-theme="dark"] .an-dialog button.an-ok { background: #2c5aa0; border-color: #4a78c0; color: #fff; }
+html[data-theme="dark"] .an-hint { background: #2a2414; color: #e5d8b0; border-bottom-color: #4a3f1c; }
+html[data-theme="dark"] .an-loading, html[data-theme="dark"] .an-opts { color: #e5e7eb; }
+html[data-theme="dark"] .an-stage { background: #12161b; }

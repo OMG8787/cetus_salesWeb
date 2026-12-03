@@ -5,8 +5,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>評估報告編輯器 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261111d" />
-<link rel="stylesheet" href="dark.css?v=20261109b" />
+<link rel="stylesheet" href="style.css?v=20261203a" />
+<link rel="stylesheet" href="dark.css?v=20261203a" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
 <link rel="apple-touch-icon" href="img/icon-192.png" />
@@ -136,21 +136,25 @@
       </div>
 
       <!-- 報告內容 -->
-      <div id="er-panel-content">
-        <div id="er-blocks"></div>
-        <div class="er-add-bar">
-          <span>新增區塊：</span>
-          <button class="btn-mini" onclick="addBlock('heading')">＋ 章節標題</button>
-          <button class="btn-mini" onclick="addBlock('text')">＋ 文字</button>
-          <button class="btn-mini" onclick="addBlock('images')">＋ 圖片</button>
-          <button class="btn-mini" onclick="addBlock('imageText')">＋ 圖文並排</button>
-          <button class="btn-mini" onclick="addBlock('table')">＋ 表格</button>
-          <button class="btn-mini" onclick="addBlock('callout')">＋ 重點框</button>
-          <button class="btn-mini" onclick="addBlock('signature')">＋ 簽核欄</button>
-          <button class="btn-mini" onclick="addBlock('pagebreak')">＋ 分頁</button>
-          <button class="btn-mini" onclick="addBlock('cover')">＋ 封面</button>
+      <div id="er-panel-content" class="er-content-layout">
+        <!-- 新增區塊：固定在左邊，捲到哪裡都按得到；新區塊插在目前選取的區塊後面 -->
+        <div class="er-add-rail" title="新區塊會插在目前選取的區塊後面">
+          <div class="er-add-rail-title">新增區塊</div>
+          <button class="er-add-btn" onclick="addBlock('heading')">🔖 章節標題</button>
+          <button class="er-add-btn" onclick="addBlock('text')">✎ 文字</button>
+          <button class="er-add-btn" onclick="addBlock('images')">🖼 圖片</button>
+          <button class="er-add-btn" onclick="addBlock('imageText')">◧ 圖文並排</button>
+          <button class="er-add-btn" onclick="addBlock('table')">▦ 表格</button>
+          <button class="er-add-btn" onclick="addBlock('callout')">❗ 重點框</button>
+          <button class="er-add-btn" onclick="addBlock('signature')">✍ 簽核欄</button>
+          <button class="er-add-btn er-add-break" onclick="addBlock('pagebreak')" title="列印 / 另存 PDF 時從這裡換到下一頁">⤓ 換頁</button>
+          <button class="er-add-btn" onclick="addBlock('cover')">📘 封面</button>
+          <div class="er-add-rail-hint">插在選取的區塊後面</div>
         </div>
-        <div class="calc-hint">小技巧：圖片可以直接拖曳到圖片區塊，或截圖後在圖片區塊按 Ctrl+V 貼上；點右邊預覽的內容會跳到對應區塊。</div>
+        <div class="er-content-main">
+          <div id="er-blocks"></div>
+          <div class="calc-hint">小技巧：雙擊右邊預覽的內容就能直接修改那一塊；每個區塊右上的「⤓」可在它後面換頁；圖片可以拖曳到圖片區塊，或截圖後在圖片區塊按 Ctrl+V 貼上；雙擊圖片（或按「✏ 標註」）可以直接在圖上加編號、文字、箭頭、框線。</div>
+        </div>
       </div>
 
       <!-- 版面與品牌 -->
@@ -177,15 +181,15 @@
           <label class="er-check"><input type="checkbox" id="er-watermark" /> 顯示浮水印</label>
           <label>浮水印文字<input id="er-watermark-text" /></label>
 
-          <h4>報告資訊</h4>
+          <h4>報告資訊 <small class="er-h4-hint">欄位名稱（虛線框）點一下就能改，例如把「撰寫人」改成「業務」</small></h4>
           <label>報告標題<input id="er-title" /></label>
           <div class="er-row">
-            <label>報告編號<input id="er-report-no" /></label>
-            <label>版次<input id="er-version" /></label>
+            <div class="er-meta-field"><input class="er-label-edit" data-meta-label="reportNo" title="點一下改欄位名稱" /><input id="er-report-no" /></div>
+            <div class="er-meta-field"><input class="er-label-edit" data-meta-label="version" title="點一下改欄位名稱" /><input id="er-version" /></div>
           </div>
           <div class="er-row">
-            <label>報告日期<input type="date" id="er-date" /></label>
-            <label>撰寫人<input id="er-author" /></label>
+            <div class="er-meta-field"><input class="er-label-edit" data-meta-label="date" title="點一下改欄位名稱" /><input type="date" id="er-date" /></div>
+            <div class="er-meta-field"><input class="er-label-edit" data-meta-label="author" title="點一下改欄位名稱" /><input id="er-author" /></div>
           </div>
           <label class="er-check"><input type="checkbox" id="er-numbering" /> 章節自動編號（01、02…）</label>
 
@@ -224,7 +228,8 @@
 <script src="common.js?v=20261111d"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
-<script src="evalreport-render.js?v=20261109b"></script>
-<script src="evalreport.js?v=20261109b"></script>
+<script src="evalreport-render.js?v=20261203a"></script>
+<script src="evalreport-annotate.js?v=20261203a"></script>
+<script src="evalreport.js?v=20261203a"></script>
 </body>
 </html>

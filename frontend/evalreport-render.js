@@ -25,6 +25,14 @@ const REPORT_FONTS = {
   kai: { name: '標楷體', css: '"DFKai-SB", "BiauKai", "KaiTi", serif', google: '' },
 };
 
+/** 報告資訊的欄位名稱（封面資訊表、抬頭那一行共用）；使用者可在「版面與品牌」改，存在 theme.metaLabels。 */
+const REPORT_META_LABELS = { reportNo: '報告編號', date: '報告日期', author: '撰寫人', version: '版次' };
+
+function metaLabel(theme, key) {
+  const custom = theme && theme.metaLabels ? String(theme.metaLabels[key] || '').trim() : '';
+  return custom || REPORT_META_LABELS[key];
+}
+
 const CALLOUT_VARIANTS = {
   conclusion: { name: '結論（主色）', color: null, icon: '✔' },
   suggest: { name: '建議（綠）', color: '#15803d', icon: '💡' },
@@ -168,12 +176,14 @@ function buildReportHtml(report, options) {
   let figureNo = 0;
   const attr = (b) => (opt.forEditor ? ` data-block-id="${escHtml(b.id)}"` : '');
 
-  const figure = (img, widthPct) => {
+  // imgIdx：編輯預覽用，雙擊圖片時知道是區塊裡的哪一張（images＝第幾張、其他＝0）
+  const imgAttr = (imgIdx) => (opt.forEditor && imgIdx != null ? ` data-img-idx="${imgIdx}" title="雙擊可加標註"` : '');
+  const figure = (img, widthPct, imgIdx) => {
     const src = safeImgSrc(img.src);
     if (!src) return '';
     figureNo++;
     const cap = img.caption ? `：${escHtml(img.caption)}` : '';
-    return `<figure class="rp-figure"><img src="${src}" style="width:${widthPct}%" alt="${escHtml(img.caption || '')}"><figcaption>圖 ${figureNo}${cap}</figcaption></figure>`;
+    return `<figure class="rp-figure"><img src="${src}" style="width:${widthPct}%" alt="${escHtml(img.caption || '')}"${imgAttr(imgIdx)}><figcaption>圖 ${figureNo}${cap}</figcaption></figure>`;
   };
 
   const blockParts = (report.blocks || [])
@@ -184,10 +194,10 @@ function buildReportHtml(report, options) {
           const rows = [
             ['客戶名稱', b.customer],
             ['案件編號', report.caseId],
-            ['報告編號', meta.reportNo],
-            ['報告日期', meta.date],
-            ['撰寫人', meta.author],
-            ['版次', meta.version],
+            [metaLabel(t, 'reportNo'), meta.reportNo],
+            [metaLabel(t, 'date'), meta.date],
+            [metaLabel(t, 'author'), meta.author],
+            [metaLabel(t, 'version'), meta.version],
           ].filter((r) => r[1]);
           return `<section class="rp-cover"${attr(b)}>
   <div class="rp-cover-top">${logo ? `<img class="rp-cover-logo" src="${logo}" alt="logo">` : ''}<div class="rp-cover-company">${escHtml(companyName)}<small>${escHtml(t.companySub || '')}</small></div></div>
@@ -196,7 +206,7 @@ function buildReportHtml(report, options) {
     <div class="rp-cover-kicker">${escHtml(b.kicker || 'AOI VISION INSPECTION REPORT')}</div>
     <h1 class="rp-cover-title">${escHtml(b.title || t.title || '評估報告')}</h1>
     ${b.subtitle ? `<div class="rp-cover-sub">${textToHtml(b.subtitle)}</div>` : ''}
-    ${coverImg ? `<div class="rp-cover-image"><img src="${coverImg}" alt=""></div>` : ''}
+    ${coverImg ? `<div class="rp-cover-image"><img src="${coverImg}" alt=""${imgAttr(0)}></div>` : ''}
   </div>
   <table class="rp-cover-info">${rows.map((r) => `<tr><th>${escHtml(r[0])}</th><td>${escHtml(r[1])}</td></tr>`).join('')}</table>
   <div class="rp-cover-foot">${escHtml(t.coverNote || '本報告內容僅供評估參考，實際效果以現場驗證為準')}</div>
@@ -219,16 +229,16 @@ function buildReportHtml(report, options) {
           return `<div class="rp-text"${attr(b)} style="${size}${color}${align}">${sanitizeRichHtml(b.html)}</div>`;
         }
         case 'images': {
-          const items = (b.items || []).filter((it) => safeImgSrc(it.src));
+          const items = (b.items || []).map((it, i) => ({ it, i })).filter((x) => safeImgSrc(x.it.src));
           if (!items.length) return opt.forEditor ? `<div class="rp-placeholder"${attr(b)}>（圖片區：尚未加入圖片）</div>` : '';
           const cols = Math.min(3, Math.max(1, parseInt(b.columns, 10) || 1));
           const width = cols === 1 ? safeNum(b.width, 20, 100, 80) : 100;
           const align = ['left', 'center', 'right'].includes(b.align) ? b.align : 'center';
           const title = b.title ? `<h3 class="rp-h3">${escHtml(b.title)}</h3>` : '';
-          return `<div class="rp-images rp-cols-${cols}"${attr(b)} style="text-align:${align}">${title}<div class="rp-grid" style="grid-template-columns:repeat(${cols},1fr)">${items.map((it) => figure(it, width)).join('')}</div></div>`;
+          return `<div class="rp-images rp-cols-${cols}"${attr(b)} style="text-align:${align}">${title}<div class="rp-grid" style="grid-template-columns:repeat(${cols},1fr)">${items.map((x) => figure(x.it, width, x.i)).join('')}</div></div>`;
         }
         case 'imageText': {
-          const imgHtml = safeImgSrc(b.src) ? figure({ src: b.src, caption: b.caption }, 100) : opt.forEditor ? '<div class="rp-placeholder">（尚未加入圖片）</div>' : '';
+          const imgHtml = safeImgSrc(b.src) ? figure({ src: b.src, caption: b.caption }, 100, 0) : opt.forEditor ? '<div class="rp-placeholder">（尚未加入圖片）</div>' : '';
           const w = safeNum(b.imageWidth, 25, 70, 45);
           const side = b.side === 'right' ? 'right' : 'left';
           const text = `<div class="rp-it-text">${b.title ? `<h3 class="rp-h3">${escHtml(b.title)}</h3>` : ''}<div class="rp-text">${sanitizeRichHtml(b.html)}</div></div>`;
@@ -261,10 +271,10 @@ function buildReportHtml(report, options) {
 </header>
 <h1 class="rp-title">${escHtml(t.title || '評估報告')}</h1>
 <div class="rp-meta">${[
-    meta.reportNo && `報告編號：${escHtml(meta.reportNo)}`,
+    meta.reportNo && `${escHtml(metaLabel(t, 'reportNo'))}：${escHtml(meta.reportNo)}`,
     report.caseId && `案件編號：${escHtml(report.caseId)}`,
-    meta.date && `報告日期：${escHtml(meta.date)}`,
-    meta.version && `版次：${escHtml(meta.version)}`,
+    meta.date && `${escHtml(metaLabel(t, 'date'))}：${escHtml(meta.date)}`,
+    meta.version && `${escHtml(metaLabel(t, 'version'))}：${escHtml(meta.version)}`,
   ]
     .filter(Boolean)
     .join('<span class="rp-dot">｜</span>')}</div>`;

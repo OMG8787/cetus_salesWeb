@@ -552,6 +552,42 @@ function duplicateBlock(id) {
   changed();
 }
 
+/** 在指定區塊後面插入「分頁」區塊（後面已經是分頁就不重複插）。 */
+function insertPageBreakAfter(id) {
+  const i = report.blocks.findIndex((b) => b.id === id);
+  if (i < 0) return;
+  const next = report.blocks[i + 1];
+  if (next && next.type === 'pagebreak') return;
+  report.blocks.splice(i + 1, 0, { id: newId(), type: 'pagebreak' });
+  renderBlocks();
+  changed();
+}
+
+/** 雙擊預覽或區塊標題：切到「報告內容」、展開該區塊、捲過去並把游標放到第一個可輸入的地方。 */
+function editBlock(id) {
+  if (!report || !report.blocks.some((b) => b.id === id)) return;
+  switchEditorTab('content');
+  setActiveBlock(id, true);
+  const card = document.querySelector(`.er-block[data-id="${id}"]`);
+  if (!card) return;
+  const input = card.querySelector(
+    '.er-block-body .er-rich, .er-block-body textarea, .er-block-body input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=range]):not([type=file])'
+  );
+  if (input) input.focus({ preventScroll: true });
+  card.classList.remove('er-flash');
+  void card.offsetWidth; // 重新觸發動畫
+  card.classList.add('er-flash');
+}
+
+/** 雙擊預覽裡的報告資訊（封面資訊表、抬頭、標題、頁尾）：跳到「版面與品牌」對應欄位。 */
+function editBrandFromPreview(target) {
+  switchEditorTab('brand');
+  const id = target.closest('.rp-footer') ? 'er-footer-text' : target.closest('.rp-header') ? 'er-company' : target.closest('.rp-title') ? 'er-title' : 'er-report-no';
+  const input = $(id);
+  input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  input.focus({ preventScroll: true });
+}
+
 function deleteBlock(id) {
   const b = report.blocks.find((x) => x.id === id);
   if (!b) return;
@@ -618,10 +654,17 @@ function renderBlocks() {
       el('span', { class: 'er-block-actions' }, [
         el('button', { title: '上移', text: '↑', disabled: idx === 0, onclick: (e) => { e.stopPropagation(); moveBlock(b.id, -1); } }),
         el('button', { title: '下移', text: '↓', disabled: idx === report.blocks.length - 1, onclick: (e) => { e.stopPropagation(); moveBlock(b.id, 1); } }),
+        b.type === 'pagebreak' ? null : el('button', {
+          title: report.blocks[idx + 1] && report.blocks[idx + 1].type === 'pagebreak' ? '後面已經換頁了' : '在這個區塊後面換頁（列印 / PDF 從下一頁開始）',
+          text: '⤓',
+          disabled: !!(report.blocks[idx + 1] && report.blocks[idx + 1].type === 'pagebreak'),
+          onclick: (e) => { e.stopPropagation(); insertPageBreakAfter(b.id); },
+        }),
         el('button', { title: '複製', text: '⧉', onclick: (e) => { e.stopPropagation(); duplicateBlock(b.id); } }),
         el('button', { title: '刪除', text: '✕', class: 'er-del', onclick: (e) => { e.stopPropagation(); deleteBlock(b.id); } }),
       ]),
     ]);
+    head.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) editBlock(b.id); });
     card.appendChild(head);
     card.addEventListener('mousedown', () => { if (activeBlockId !== b.id) setActiveBlock(b.id); });
     if (!isCollapsed) {
@@ -747,6 +790,44 @@ function richEditor(block, key, placeholder) {
 }
 
 /** 圖片放置區：點選上傳 / 拖曳 / 貼上。onAdd(images) 收到壓縮好的圖片。 */
+// ---- 圖片標註（視窗本體在 evalreport-annotate.js）----
+/** 區塊裡第 idx 張圖片存在哪：images＝items[idx]、圖文並排＝src、封面＝image。 */
+function imageRef(b, idx) {
+  if (b.type === 'images') {
+    const it = (b.items || [])[idx];
+    return it ? { obj: it, srcKey: 'src', annotKey: 'annot' } : null;
+  }
+  if (b.type === 'imageText') return { obj: b, srcKey: 'src', annotKey: 'annot' };
+  if (b.type === 'cover') return { obj: b, srcKey: 'image', annotKey: 'imageAnnot' };
+  return null;
+}
+
+async function annotateImage(blockId, idx) {
+  const b = report && report.blocks.find((x) => x.id === blockId);
+  const ref = b && imageRef(b, +idx || 0);
+  if (!ref || !ref.obj[ref.srcKey]) return;
+  const result = await openImageAnnotator({ src: ref.obj[ref.srcKey], annot: ref.obj[ref.annotKey] });
+  if (!result) return;
+  ref.obj[ref.srcKey] = await compressDataUrl(result.src);
+  if (result.annot) ref.obj[ref.annotKey] = result.annot;
+  else delete ref.obj[ref.annotKey];
+  renderBlocks();
+  changed();
+}
+
+function annotButton(b, idx) {
+  const ref = imageRef(b, idx);
+  const has = ref && ref.obj[ref.annotKey];
+  return el('button', { class: 'btn-mini er-annot-btn', text: has ? '✏ 改標註' : '✏ 標註', title: '在圖上加編號、文字、箭頭、框線（雙擊縮圖也可以）', onclick: () => annotateImage(b.id, idx) });
+}
+
+function thumbImg(b, idx) {
+  const ref = imageRef(b, idx);
+  const img = el('img', { src: ref ? ref.obj[ref.srcKey] : '', alt: '', title: '雙擊可加標註' });
+  img.addEventListener('dblclick', () => annotateImage(b.id, idx));
+  return img;
+}
+
 function dropZone(text, multiple, onAdd) {
   const input = el('input', { type: 'file', accept: 'image/*', multiple: multiple ? true : false, style: 'display:none' });
   const zone = el('div', { class: 'er-drop', tabindex: '0', text });
@@ -972,7 +1053,11 @@ const BLOCK_EDITORS = {
     );
     body.append(el('div', { class: 'er-field' }, ['封面圖片（產品照 / 設備照，選填）']));
     if (b.image) {
-      body.append(el('div', { class: 'er-thumbs' }, [el('div', { class: 'er-thumb' }, [el('img', { src: b.image }), el('button', { class: 'er-del', text: '✕', title: '移除', onclick: () => { b.image = ''; renderBlocks(); changed(); } })])]));
+      body.append(el('div', { class: 'er-thumbs' }, [el('div', { class: 'er-thumb' }, [
+        thumbImg(b, 0),
+        el('div', { class: 'er-thumb-actions' }, [annotButton(b, 0)]),
+        el('button', { class: 'er-del', text: '✕', title: '移除', onclick: () => { b.image = ''; delete b.imageAnnot; renderBlocks(); changed(); } }),
+      ])]));
     } else {
       body.append(dropZone('點擊選擇 / 拖曳 / Ctrl+V 貼上封面圖片', false, (imgs) => { b.image = imgs[0].src; renderBlocks(); changed(); }));
     }
@@ -1033,9 +1118,10 @@ const BLOCK_EDITORS = {
       const cap = el('input', { value: it.caption || '', placeholder: `圖說（圖 ${i + 1}）` });
       cap.addEventListener('input', () => { it.caption = cap.value; changed(); });
       thumbs.append(el('div', { class: 'er-thumb' }, [
-        el('img', { src: it.src, alt: '' }),
+        thumbImg(b, i),
         cap,
         el('div', { class: 'er-thumb-actions' }, [
+          annotButton(b, i),
           el('button', { class: 'btn-mini', text: '◀', title: '往前', disabled: i === 0, onclick: () => { [b.items[i - 1], b.items[i]] = [b.items[i], b.items[i - 1]]; renderBlocks(); changed(); } }),
           el('button', { class: 'btn-mini', text: '▶', title: '往後', disabled: i === b.items.length - 1, onclick: () => { [b.items[i + 1], b.items[i]] = [b.items[i], b.items[i + 1]]; renderBlocks(); changed(); } }),
           el('button', { class: 'btn-mini er-del', text: '✕', title: '移除', onclick: () => { b.items.splice(i, 1); renderBlocks(); changed(); } }),
@@ -1054,7 +1140,7 @@ const BLOCK_EDITORS = {
     if (b.src) {
       const cap = el('input', { value: b.caption || '', placeholder: '圖說' });
       cap.addEventListener('input', () => { b.caption = cap.value; changed(); });
-      body.append(el('div', { class: 'er-thumbs' }, [el('div', { class: 'er-thumb' }, [el('img', { src: b.src }), cap, el('div', { class: 'er-thumb-actions' }, [el('button', { class: 'btn-mini er-del', text: '✕ 換圖', onclick: () => { b.src = ''; renderBlocks(); changed(); } })])])]));
+      body.append(el('div', { class: 'er-thumbs' }, [el('div', { class: 'er-thumb' }, [thumbImg(b, 0), cap, el('div', { class: 'er-thumb-actions' }, [annotButton(b, 0), el('button', { class: 'btn-mini er-del', text: '✕ 換圖', onclick: () => { b.src = ''; delete b.annot; renderBlocks(); changed(); } })])])]));
     } else {
       body.append(dropZone('＋ 點擊選擇 / 拖曳 / Ctrl+V 貼上圖片', false, (imgs) => { b.src = imgs[0].src; if (!b.caption) b.caption = imgs[0].caption; renderBlocks(); changed(); }));
     }
@@ -1122,6 +1208,7 @@ function fillBrandPanel() {
   $('er-watermark').checked = report.theme.watermark !== false;
   $('er-numbering').checked = report.theme.numbering !== false;
   $('er-logo-preview').src = report.theme.logo || defaultLogo || '';
+  document.querySelectorAll('[data-meta-label]').forEach((inp) => (inp.value = metaLabel(report.theme, inp.dataset.metaLabel)));
 }
 
 function initBrandPanel() {
@@ -1148,6 +1235,15 @@ function initBrandPanel() {
       }
       changed();
     });
+  });
+  document.querySelectorAll('[data-meta-label]').forEach((inp) => {
+    const key = inp.dataset.metaLabel;
+    inp.addEventListener('input', () => {
+      if (!report) return;
+      report.theme.metaLabels = Object.assign({}, report.theme.metaLabels, { [key]: inp.value.trim() });
+      changed();
+    });
+    inp.addEventListener('blur', () => { if (report && !inp.value.trim()) inp.value = metaLabel(report.theme, key); }); // 清空＝用預設名稱
   });
   $('er-watermark').addEventListener('change', () => { report.theme.watermark = $('er-watermark').checked; changed(); });
   $('er-numbering').addEventListener('change', () => { report.theme.numbering = $('er-numbering').checked; changed(); });
@@ -1206,6 +1302,18 @@ function renderPreview() {
   doc.addEventListener('click', (e) => {
     const target = e.target.closest('[data-block-id]');
     if (target) setActiveBlock(target.getAttribute('data-block-id'), true);
+  });
+  doc.addEventListener('dblclick', (e) => {
+    const sel = doc.getSelection && doc.getSelection();
+    if (sel) sel.removeAllRanges(); // 雙擊會選到字，清掉
+    if (e.target.closest('.rp-cover-info, .rp-header, .rp-title, .rp-meta, .rp-footer')) return editBrandFromPreview(e.target);
+    const target = e.target.closest('[data-block-id]');
+    const imgNode = e.target.closest('img[data-img-idx]');
+    if (target && imgNode) {
+      editBlock(target.getAttribute('data-block-id'));
+      return annotateImage(target.getAttribute('data-block-id'), imgNode.getAttribute('data-img-idx'));
+    }
+    if (target) editBlock(target.getAttribute('data-block-id'));
   });
   const restore = () => { if (doc.scrollingElement) doc.scrollingElement.scrollTop = scroll; };
   restore();
