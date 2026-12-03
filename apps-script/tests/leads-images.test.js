@@ -19,9 +19,20 @@ const V = 'V' + 'a'.repeat(32), U = 'U' + 'b'.repeat(32);
 
 // ---- 設定預設值 ----
 const form = call('handleBotGetSettings', {}).cs;
-ok(form.handoffButton === true && form.contactAfter === 3 && form.sendImages === true, '預設：轉真人按鈕開、聊 3 段後請留資料、可附圖');
+ok(form.handoffButton === true && form.contactAfter === 1 && form.sendImages === true, '預設：轉真人按鈕開、第 1 句問完就請留資料、可附圖');
+ok(/董先生：0972259172/.test(form.salesContactText), '預設附真人業務聯絡方式');
 let info = api('csStart', V).data;
-ok(info.handoffButton === true && info.contactAfter === 3 && info.sendImages === true && info.turnCount === 0 && info.leadState === '', 'csStart 帶回按鈕 / 段數 / 圖片設定');
+ok(info.handoffButton === true && info.contactAfter === 1 && info.sendImages === true && info.turnCount === 0 && info.leadState === '' && /0972259172/.test(info.salesContactText), 'csStart 帶回按鈕 / 段數 / 圖片 / 業務聯絡設定');
+// 業務聯絡文字可改；填「-」= 不顯示（存檔保留「-」，下次打開設定頁仍是關閉）
+form.salesContactText = '-';
+call('handleBotSaveSettings', { cs: form });
+ok(call('handleBotGetSettings', {}).cs.salesContactText === '-' && api('csStart', V).data.salesContactText === '', '填「-」→ 機器人不附業務聯絡');
+form.salesContactText = '☎️ 王小姐 02-1234';
+call('handleBotSaveSettings', { cs: form });
+ok(api('csStart', V).data.salesContactText === '☎️ 王小姐 02-1234', '自訂業務聯絡文字');
+form.salesContactText = '';
+call('handleBotSaveSettings', { cs: form });
+ok(/董先生/.test(api('csStart', V).data.salesContactText), '清空 → 回到預設');
 
 // ---- 段數計數 ----
 api('csRemember', V, { turns: [{ u: true, t: '問1' }, { u: false, t: '答1' }] });

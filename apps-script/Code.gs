@@ -6936,6 +6936,7 @@ var BOT_DEFAULT_TEXTS = {
   gateLineText: '🙋 轉接專人前，請先直接回覆以下資料，收到後馬上幫您轉接專人：\n・您的需求（想詢問的產品或問題）\n・姓名、公司\n・電話或 Email',
   leaveYes: '📇 留下資料',
   leaveNo: '不用了，離開',
+  salesContactText: '☎️ 想直接和真人業務聯絡，也可以打給董先生：0972259172',
 };
 var BOT_TONES = ['friendly', 'formal', 'concise'];
 var BOT_EMOJI = ['many', 'some', 'none'];
@@ -7323,6 +7324,7 @@ function botCsConfig_(cs) {
     leaveText: String(cs.leaveText || '').trim().slice(0, 200) || BOT_DEFAULT_TEXTS.leaveText, // 轉真人後、還沒留資料就要關閉視窗時的再次提醒
     leaveYes: String(cs.leaveYes || '').trim().slice(0, 12) || BOT_DEFAULT_TEXTS.leaveYes,
     leaveNo: String(cs.leaveNo || '').trim().slice(0, 12) || BOT_DEFAULT_TEXTS.leaveNo,
+    salesContactText: String(cs.salesContactText || '').trim().slice(0, 200) || BOT_DEFAULT_TEXTS.salesContactText, // 請客人留資料、轉真人時，一併告知真人業務聯絡方式（填「-」= 不顯示，存檔保留「-」）
     gate: botCsGate_(cs.gate),
     sources: {
       qa: on(src.qa),
@@ -7360,7 +7362,7 @@ function botCsConfig_(cs) {
     topicText: String(cs.topicText || ''),
     unsure: cs.unsure === 'handoff' ? 'handoff' : 'ask',
     handoffButton: cs.handoffButton !== false, // 每則回覆下方附「轉真人」按鈕
-    contactAfter: botInt_(cs.contactAfter, 0, 50, 3), // 聊到第幾段請訪客留聯繫資料（0 = 不問）
+    contactAfter: botInt_(cs.contactAfter, 0, 50, 1), // 聊到第幾段請訪客留聯繫資料（0 = 不問；預設 1 = 客人第一句問完就請他留）
     // 選型計算的回覆格式（客服與員工助理共用）：精簡 = 只回「型號(有效像素)」；推薦幾台相機 / 鏡頭；空間解析度以哪一邊為基準
     calc: {
       brief: (cs.calc || {}).brief !== false,
@@ -7915,6 +7917,7 @@ function csStart_(id, req) {
     prompt: cs.prompt,
     handoffText: cs.handoffText,
     handoffLeadText: cs.handoffLeadText,
+    salesContactText: cs.salesContactText === '-' ? '' : cs.salesContactText,
     gate: cs.gate,
     ai: ais.length ? ais[0] : null,
     aiFallback: ais.slice(1),

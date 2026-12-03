@@ -163,6 +163,7 @@ export function handoffReply(info: CsInfo, topic = ""): string {
   // 沒有指定問題的「留資料說明」時，轉真人一律先請客人留下聯絡方式（說明文字後台可改）
   const ask = t?.ask?.trim() || (info.leadState === "done" ? "" : (info.handoffLeadText ?? "").trim());
   const parts = t?.askPos === "before" ? [ask, base] : [base, ask];
+  parts.push((info.salesContactText ?? "").trim()); // 真人業務聯絡方式（BOT 設定可改）
   if (info.inHours === false) parts.push(info.offText || `⏰ 目前是專人休息時間（服務時間：${info.hoursText}），上班後會盡快回覆您。`);
   return parts.filter(Boolean).join("\n\n");
 }
@@ -432,6 +433,11 @@ export interface CsResult {
 
 const NO_REPLY = (info: CsInfo, paused = false): CsResult => ({ silent: true, paused, reply: "", choices: [], handoff: null, info, images: [], askContact: false, handoffButton: false, quickActions: false });
 
+/** 請客人留資料時的回覆：LINE 沒有表單，接一段請客人直接回覆；兩邊都附上真人業務聯絡方式（網站視窗另外跳表單） */
+export function withContactAsk(reply: string, info: CsInfo, channel: CsChannel): string {
+  return [reply, channel === "line" ? CONTACT_ASK_TEXT : "", (info.salesContactText ?? "").trim()].filter(Boolean).join("\n\n");
+}
+
 /** LINE 沒辦法跳出表單，聊到設定的段數就在回覆後面直接請客人留資料 */
 export const CONTACT_ASK_TEXT = "📇 方便留下您的姓名、公司和電話 / Email 嗎？之後專人可以主動聯繫您，直接回覆就可以了 😊";
 
@@ -542,7 +548,7 @@ export async function csConverse(uid: string, text: string, opts: { channel: CsC
   /** 轉真人前先請客人留資料：先不通知、不暫停機器人；網站視窗跳出表單，LINE 請客人直接回覆 */
   const gate = async (topic = ""): Promise<CsResult> => {
     const g = info.gate!;
-    const reply = opts.channel === "web" ? g.text : g.lineText;
+    const reply = [opts.channel === "web" ? g.text : g.lineText, (info.salesContactText ?? "").trim()].filter(Boolean).join("\n\n"); // 附上真人業務聯絡方式
     await remember(reply, topic ? `轉真人前請留資料（${topic}）` : "轉真人前請留資料", { gate: true });
     return { silent: false, paused: false, reply, choices: [], handoff: null, info, images: [], askContact: false, gate: { need: g.need, name: g.name, company: g.company }, handoffButton: false, quickActions: false };
   };
@@ -608,9 +614,7 @@ export async function csConverse(uid: string, text: string, opts: { channel: CsC
 
   // 聊到設定的段數（後台「客服設定」可改，0 = 不問）還沒留過聯繫資料 → 請客人留下
   const askContact = !blocked && !answer.leadSaved && (info.contactAfter ?? 0) > 0 && (info.turnCount ?? 0) + 1 >= (info.contactAfter ?? 0) && !info.leadState;
-  const reply = askContact && opts.channel === "line" ? `${answer.reply}
-
-${CONTACT_ASK_TEXT}` : answer.reply;
+  const reply = askContact ? withContactAsk(answer.reply, info, opts.channel) : answer.reply;
 
   await remember(reply, blocked ? "回覆檢查未通過" : "", { askedContact: askContact, images, leadDone: answer.leadSaved }); // 後台對話紀錄看得出哪些問題缺資料、需要補進知識庫
   return { silent: false, paused: false, reply, choices, handoff: null, info, images, askContact, handoffButton: info.handoffButton !== false, quickActions: answer.quickActions || isGreeting(text), seeMore: answer.seeMore === true && !blocked };

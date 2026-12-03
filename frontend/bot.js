@@ -175,7 +175,8 @@ function fillCs(cs) {
   $('cs-src-products').checked = cs.sources.products;
   $('cs-src-calc').checked = cs.sources.calc !== false;
   $('cs-handoff-button').checked = cs.handoffButton !== false;
-  setVal('cs-contact-after', cs.contactAfter === undefined ? 3 : cs.contactAfter);
+  setVal('cs-contact-after', cs.contactAfter === undefined ? 1 : cs.contactAfter);
+  setVal('cs-sales-contact', cs.salesContactText);
   $('cs-send-images').checked = cs.sendImages !== false;
   $('cs-no-thinking').checked = cs.noThinking !== false;
   const gd = cs.guard || {};
@@ -267,6 +268,7 @@ function readCs() {
     unsure: val('cs-unsure'),
     handoffButton: $('cs-handoff-button').checked,
     contactAfter: val('cs-contact-after'),
+    salesContactText: val('cs-sales-contact'),
     sendImages: $('cs-send-images').checked,
     noThinking: $('cs-no-thinking').checked,
     guard: {

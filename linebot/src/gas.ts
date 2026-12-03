@@ -61,6 +61,8 @@ export interface CsInfo {
   handoffText: string;
   /** 按「轉真人」後，先請客人留下聯絡資料的那段話（後台可改） */
   handoffLeadText?: string;
+  /** 請客人留資料、轉真人時一併告知的真人業務聯絡方式（BOT 設定可改；空白 = 不顯示） */
+  salesContactText?: string;
   /** 轉真人前先留資料（後台可設定；沒帶 = 舊版管理系統，不擋） */
   gate?: CsGate;
   /** 回覆最少等待秒數（像真人打字） */

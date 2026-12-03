@@ -147,6 +147,21 @@ test("聊到第 3 段：網站要跳出留資料表單；LINE 在回覆後面請
   assert.match(line.reply, /方便留下您的姓名、公司和電話/);
 });
 
+test("設成第 1 段：客人第一句問完就跳留資料表單，網站與 LINE 都附上真人業務電話", async () => {
+  state.info = { turnCount: 0, contactAfter: 1, salesContactText: "☎️ 想直接和真人業務聯絡，也可以打給董先生：0972259172" };
+  const web = await csConverse("W" + "a".repeat(32), "保固多久", { channel: "web" });
+  assert.equal(web.askContact, true, "網站第一句就跳表單");
+  assert.match(web.reply, /董先生：0972259172$/);
+  assert.doesNotMatch(web.reply, /方便留下您的姓名/, "網站用表單，不重複貼文字");
+  const line = await csConverse("U" + "b".repeat(32), "保固多久", { channel: "line" });
+  assert.equal(line.askContact, true);
+  assert.match(line.reply, /方便留下您的姓名、公司和電話[\s\S]*董先生：0972259172$/);
+  state.info = { turnCount: 1, contactAfter: 1, leadState: "asked" as const, salesContactText: "☎️ 董先生" };
+  const again = await csConverse("W" + "c".repeat(32), "保固多久", { channel: "web" });
+  assert.equal(again.askContact, false, "問過一次就不再跳");
+  assert.doesNotMatch(again.reply, /董先生/, "業務電話只在請留資料時附上，不會每則都貼");
+});
+
 test("還沒到段數 / 問過了 / 留過了 / 後台設 0 → 不問", async () => {
   let n = 0;
   const visitor = () => "V" + (++n).toString(16).repeat(32); // 每次換新訪客：一定讀最新狀態

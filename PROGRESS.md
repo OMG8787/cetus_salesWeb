@@ -68,3 +68,10 @@
 - 驗證：示範模式 Playwright 實測四項改動與標註（編號遞增、框、箭頭、文字、復原、重開還原、雙擊改號、換色、刪除、合成圖像素）全過；後端 38 檔全過。
 - 待使用者實測：正式站 Ctrl+F5 後試一次標註（需要能連 cdn.jsdelivr.net）。
 - 可再做（未做）：標註視窗加「裁切」、馬賽克遮蔽。
+
+## 2026-12-03 客服機器人：第一句就請留資料＋附真人業務電話（要重貼 Code.gs、要重發 linebot）
+- 使用者原話：「第一個訊息進入後就直接推撥請他寫訊息的表單，然後真人業務電話0972259172董先生也訊息告知」。
+- 做了：`contactAfter` 預設 3 → 1（客人第一句問完：網站跳留資料表單、LINE 在回覆後請他直接回覆）；新增 BOT 設定「真人業務聯絡方式」`salesContactText`（預設「☎️ 想直接和真人業務聯絡，也可以打給董先生：0972259172」，留空＝預設、填「-」＝不顯示），附在請留資料、轉真人、轉真人前先留資料這三種回覆後面。
+- 動到：`apps-script/Code.gs`（BOT_DEFAULT_TEXTS、botCsConfig_、csStart_）、`linebot/src/cs.ts`（withContactAsk、handoffReply、gate）、`linebot/src/gas.ts`（型別）、`frontend/bot.html`/`bot.js`/`demo.js`、README、測試。
+- **使用者要做**：重貼 Code.gs 發新版本；`npx.cmd vercel --prod` 重發 linebot；BOT 設定 → 客服設定把「聊到第 N 段」改成 **1** 後按儲存（之前存過 3，預設值改了不會蓋掉已存的設定）。
+- 驗證：後端 38 檔全過；linebot typecheck＋159 項全過（新增 2 項）；示範模式 BOT 設定頁讀取 / 讀表單正常、無 console 錯誤。

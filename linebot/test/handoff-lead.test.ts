@@ -28,3 +28,9 @@ test("指定問題有自己的留資料說明 → 用它，不重複加", () => 
 test("後台沒設定文字（舊版管理系統）→ 維持原本回覆", () => {
   assert.equal(handoffReply(info({})), "已通知專人");
 });
+
+test("轉真人回覆附上真人業務聯絡方式（BOT 設定可改；空白不顯示）", () => {
+  const r = handoffReply(info({ handoffLeadText: "請先留下姓名與電話", salesContactText: "☎️ 董先生 0972259172" }));
+  assert.equal(r, "已通知專人\n\n請先留下姓名與電話\n\n☎️ 董先生 0972259172");
+  assert.equal(handoffReply(info({ salesContactText: "  " })), "已通知專人");
+});
