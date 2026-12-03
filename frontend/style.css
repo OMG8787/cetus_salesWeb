@@ -373,6 +373,8 @@ th.sortable.desc::after { content: ' ▼'; color: #2c5aa0; }
 .memo-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #667; }
 .memo-body { white-space: pre-wrap; margin: 4px 0; font-size: 14px; }
 .memo-tag { font-size: 12px; padding: 0 6px; border-radius: 4px; background: #e6f0ff; color: #23406e; }
+.fu-stop-cases { margin: 4px 0 0 22px; padding: 6px 8px; border-left: 3px solid #c0392b; background: rgba(192, 57, 43, 0.06); font-size: 13px; }
+.fu-stop-case { display: block; font-weight: normal; margin: 3px 0; }
 .memo-tools { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
 .memo-tools input { flex: 1; min-width: 0; }
 .memo-head { cursor: pointer; user-select: none; }

@@ -915,6 +915,8 @@ function followHistItemHtml(l) {
  *   - 追蹤完畢：記下這次聯繫的結果（寫進客戶聯繫紀錄）+ 設定下次追蹤日與洽談內容（或不再追蹤），一次完成。
  * opts: { companyName, rowIndex, customer, contact, caseData, caseId, currentDate, currentNote, editOnly, onSaved(result, oldName), onDone(result) }
  * editOnly = true：只改下次追蹤（不記聯繫紀錄）。
+ * 勾「不再追蹤」＝客戶結案或取消需求：會列出這位客戶進行中的案件（預設全勾），儲存時一起結案為「取消」，
+ * 行事曆與案件清單就不會再出現；result.closedCases = 結案成功的案件編號。
  */
 function openFollowUpDialog(opts) {
   const old = document.getElementById('followup-dialog');
@@ -972,7 +974,8 @@ function openFollowUpDialog(opts) {
       <label class="fu-block">${opts.editOnly ? '下次洽談內容（下次追蹤時要談什麼）：' : '下次洽談內容（下次追蹤時要談什麼、準備什麼；上面「本次需要洽談」是這次的）：'}
         ${!opts.editOnly && currentNote ? '<button type="button" class="btn-mini" id="fu-reuse">沿用本次內容</button>' : ''}</label>
       <textarea id="fu-note" rows="3" placeholder="例如：等客戶主管確認預算後，回覆報價；先備好 500 萬相機 + 2 倍鏡頭的報價單">${opts.editOnly ? htmlEsc(currentNote) : ''}</textarea>
-      <label class="fu-block"><input type="checkbox" id="fu-stop" /> 不再追蹤（清除下次追蹤日，例如已結案、客戶表示不需要）</label>
+      <label class="fu-block"><input type="checkbox" id="fu-stop" /> 不再追蹤／無須聯繫（客戶已結案或取消需求：清除下次追蹤日，進行中的案件可一起取消）</label>
+      <div id="fu-stop-cases" class="fu-stop-cases" style="display:none;"></div>
       <div style="margin-top:12px;"><button type="button" id="fu-save">儲存</button></div>
     </div>`;
   document.body.appendChild(wrap);
@@ -1225,9 +1228,45 @@ function openFollowUpDialog(opts) {
     $('fu-quick').appendChild(b);
   });
   $('fu-time-clear').onclick = () => ($('fu-time').value = '');
+  // ---- 不再追蹤：列出這位客戶進行中的案件，預設一起結案（取消） ----
+  let stopCases = null; // null = 還沒載入；[] = 沒有進行中的案件
+  const renderStopCases = () => {
+    const box = $('fu-stop-cases');
+    if (!$('fu-stop').checked || !canWrite('cases')) {
+      box.style.display = 'none';
+      return;
+    }
+    box.style.display = '';
+    if (stopCases == null) {
+      box.innerHTML = '<span class="calc-hint">查詢這位客戶進行中的案件…</span>';
+      return;
+    }
+    if (!stopCases.length) {
+      box.innerHTML = '<span class="calc-hint">這位客戶沒有進行中的案件。</span>';
+      return;
+    }
+    box.innerHTML =
+      '<div><b>這位客戶還有進行中的案件，勾選的會一起結案為「取消」，不會再出現在行事曆：</b></div>' +
+      stopCases
+        .map((c, i) => `<label class="fu-stop-case"><input type="checkbox" data-i="${i}"${c._on === false ? '' : ' checked'} /> ${htmlEsc(c.CaseID)}${c.Status ? '（' + htmlEsc(c.Status) + '）' : ''}${c.ProductApplication ? ' ' + htmlEsc(String(c.ProductApplication).slice(0, 40)) : ''}</label>`)
+        .join('');
+    box.querySelectorAll('input[data-i]').forEach((cb) => (cb.onchange = () => (stopCases[Number(cb.dataset.i)]._on = cb.checked)));
+  };
+  const loadStopCases = async () => {
+    if (stopCases != null || !canWrite('cases')) return renderStopCases();
+    renderStopCases();
+    const name = st.companyName;
+    const r = await callApi('getCases', { companyName: name }, { silent: true });
+    if (!document.body.contains(wrap)) return;
+    // 只取「這位客戶自己的」進行中案件（相關公司掛在別人案件上的不動）
+    stopCases = r && r.success ? (r.cases || []).filter((c) => c.CustomerName === name && c.Status !== '已結案').map((c) => Object.assign({ _on: true }, c)) : [];
+    renderStopCases();
+  };
   $('fu-stop').onchange = () => {
     $('fu-date').disabled = $('fu-stop').checked;
     $('fu-time').disabled = $('fu-stop').checked;
+    if ($('fu-stop').checked) loadStopCases();
+    else renderStopCases();
   };
   if ($('fu-reuse')) $('fu-reuse').onclick = () => ($('fu-note').value = String(currentNote || ''));
   $('fu-close').onclick = () => {
@@ -1254,11 +1293,25 @@ function openFollowUpDialog(opts) {
       caseId: st.caseId,
     };
     if (!opts.editOnly) body.log = { method: $('fu-method').value, contact: $('fu-contact').value.trim(), summary, caseId: st.caseId };
+    const toClose = stop && stopCases ? stopCases.filter((c) => c._on !== false) : [];
+    if (toClose.length && !confirm(`不再追蹤「${st.companyName}」，並把下面 ${toClose.length} 個進行中的案件結案為「取消」：\n${toClose.map((c) => '・' + c.CaseID).join('\n')}\n\n確定嗎？`)) return;
     const btn = $('fu-save');
     btn.disabled = true;
     try {
       const r = await saveFollowUp(body);
       if (!r.success) return alert(r.message);
+      if (toClose.length) {
+        const reason = '不再追蹤（無須聯繫）' + (summary ? '：' + summary.slice(0, 200) : '');
+        const failed = [];
+        r.closedCases = [];
+        for (const c of toClose) {
+          const cr = await callApi('closeCase', { caseId: c.CaseID, result: 'cancelled', note: reason }, { silent: true });
+          if (cr && cr.success) r.closedCases.push(c.CaseID);
+          else failed.push(c.CaseID + '：' + ((cr && cr.message) || '失敗'));
+        }
+        if (failed.length) alert('追蹤已儲存，但這些案件沒有結案成功，請到案件管理手動結案：\n' + failed.join('\n'));
+        if (r.closedCases.length) ContactLogStore.loadCompany(st.companyName);
+      }
       applySaved(r);
       close();
       if (typeof opts.onDone === 'function') opts.onDone(r);

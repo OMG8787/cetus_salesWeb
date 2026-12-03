@@ -421,6 +421,11 @@ function followUpCellHtml(customerName, caseId) {
 /** 追蹤視窗存檔後：用回傳的客戶資料直接更新列表（公司改名也一起換），背景再跟資料庫同步客戶清單。 */
 function caseAfterFollowUpSave(r, oldName) {
   if (!r || !r.customer) return;
+  // 「不再追蹤」時一起結案（取消）的案件，清單上直接改狀態
+  (r.closedCases || []).forEach((id) => {
+    const c = renderedCases.find((x) => x.CaseID === id);
+    if (c) Object.assign(c, { Status: '已結案', CloseResult: '取消' });
+  });
   patchCustomerList(allCustomersForCase, r.customer, oldName);
   const newName = r.customer.CompanyName;
   if (oldName && newName !== oldName) {
