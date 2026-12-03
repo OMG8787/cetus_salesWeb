@@ -318,6 +318,7 @@ function fillWeb() {
   setVal('web-color', w.color);
   setVal('web-position', w.position);
   $('web-auto-open').checked = w.autoOpen;
+  $('web-form-open').checked = w.formOnOpen !== false;
   $('web-reset-reload').checked = w.resetOnReload !== false;
   $('web-track').checked = w.trackTraffic === true;
   setVal('web-origins', w.allowedOrigins);
@@ -334,6 +335,7 @@ function readWeb(old) {
     color: val('web-color'),
     position: val('web-position'),
     autoOpen: $('web-auto-open').checked,
+    formOnOpen: $('web-form-open').checked,
     resetOnReload: $('web-reset-reload').checked,
     trackTraffic: $('web-track').checked,
     allowedOrigins: val('web-origins'),

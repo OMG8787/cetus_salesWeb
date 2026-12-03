@@ -163,6 +163,8 @@ export interface WidgetConfig {
   color: string;
   position: "left" | "right";
   autoOpen: boolean;
+  /** 打開視窗就跳出留資料表單（沒設定視為開） */
+  formOnOpen?: boolean;
   /** 訪客按 F5 重新整理網頁時，視窗重新開始（沒設定視為開） */
   resetOnReload?: boolean;
   /** 網站流量擷取（預設關閉，後台勾選才開） */

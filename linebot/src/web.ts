@@ -101,6 +101,7 @@ export function publicConfig(widget: WidgetConfig) {
     avatar: "💬",
     placeholder: "輸入訊息…",
     autoOpen: widget.autoOpen,
+    formOnOpen: widget.formOnOpen !== false,
     resetOnReload: widget.resetOnReload !== false,
     trackTraffic: widget.trackTraffic === true,
     welcome: widget.welcome ? { text: widget.welcome, choices: widget.buttons ?? [] } : null,

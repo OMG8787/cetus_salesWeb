@@ -81,3 +81,9 @@
 - 做了：`linebot/public/widget.js` 的 `open()` 在載入對話後，訪客還沒留過資料、畫面上沒有別的表單時，跳出 `contactCard({ start: true })`（標題「📇 開始前，請先留下公司與聯絡方式」，游標停在公司欄，不會停用歡迎訊息的按鈕）。按「稍後再說」可直接提問，下次打開再跳；`formOnOpen:false` 可關（目前後台沒有開關，預設開）。
 - 驗證：本機假後端＋無頭 Chrome（CDP）：打開前無表單、打開後有表單且焦點在公司、稍後再說後消失、重開再跳、已留資料不跳、`AoiChat.contact()` 只出現 1 張；linebot typecheck＋159 項全過。
 - **使用者要做**：`cd /d D:\claude\CetusSalesWeb\linebot` → `npx.cmd vercel --prod` 重發（可和上一筆一起發）。
+
+## 2026-12-03 BOT 設定加「打開視窗就跳出留資料表單」開關（要重貼 Code.gs、要重發 linebot）
+- 使用者原話：「都發布完畢，另外在 BOT 設定加一個「打開就跳表單」的開關」（上兩筆已由使用者發布）。
+- 做了：BOT 設定 → 網站客服視窗新增勾選框 `web-form-open`（預設勾）；`Code.gs` botCsConfig_／csWidgetConfig_ 加 `formOnOpen`（沒設定＝開）；linebot `gas.ts` 型別、`web.ts` 傳給視窗；`demo.js` 假資料。
+- 驗證：後端 38 檔全過（新增預設開／關掉／再打開 3 項）；linebot typecheck＋159 項全過（config 回傳 formOnOpen 預設 true）。
+- **使用者要做**：重貼 Code.gs 發新版本；`npx.cmd vercel --prod` 重發 linebot。

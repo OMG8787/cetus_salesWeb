@@ -7389,6 +7389,7 @@ function botCsConfig_(cs) {
       color: color,
       position: web.position === 'left' ? 'left' : 'right',
       autoOpen: web.autoOpen === true,
+      formOnOpen: web.formOnOpen !== false, // 預設：訪客一打開視窗就跳出公司與聯繫資料表單（已留過資料不跳）
       resetOnReload: web.resetOnReload !== false, // 預設：訪客按 F5 重新整理網頁就重新開始對話
       trackTraffic: web.trackTraffic === true, // 網站流量擷取：預設關閉，後台勾選才開始記錄
       allowedOrigins: String(web.allowedOrigins || ''),
@@ -8504,6 +8505,7 @@ function csWidgetConfig_() {
     color: cs.web.color,
     position: cs.web.position,
     autoOpen: cs.web.autoOpen,
+    formOnOpen: cs.web.formOnOpen !== false,
     resetOnReload: cs.web.resetOnReload,
     trackTraffic: cs.web.trackTraffic === true,
     allowedOrigins: cs.web.allowedOrigins,

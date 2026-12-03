@@ -53,6 +53,7 @@ test("視窗設定：公開資訊、不含金鑰；未啟用 → 403；同網站
   assert.equal(r.status, 200);
   const j = (await r.json()) as Record<string, unknown>;
   assert.equal(j.title, "線上客服");
+  assert.equal(j.formOnOpen, true, "沒設定 → 打開就跳留資料表單（預設開）");
   assert.deepEqual(j.welcome, { text: "您好", choices: ["產品介紹"] });
   assert.equal("allowedOrigins" in j, false);
   assert.equal(r.headers.get("access-control-allow-origin"), "https://www.cetus.tw");
