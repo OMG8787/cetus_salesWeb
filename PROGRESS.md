@@ -75,3 +75,9 @@
 - 動到：`apps-script/Code.gs`（BOT_DEFAULT_TEXTS、botCsConfig_、csStart_）、`linebot/src/cs.ts`（withContactAsk、handoffReply、gate）、`linebot/src/gas.ts`（型別）、`frontend/bot.html`/`bot.js`/`demo.js`、README、測試。
 - **使用者要做**：重貼 Code.gs 發新版本；`npx.cmd vercel --prod` 重發 linebot；BOT 設定 → 客服設定把「聊到第 N 段」改成 **1** 後按儲存（之前存過 3，預設值改了不會蓋掉已存的設定）。
 - 驗證：後端 38 檔全過；linebot typecheck＋159 項全過（新增 2 項）；示範模式 BOT 設定頁讀取 / 讀表單正常、無 console 錯誤。
+
+## 2026-12-03 網站客服視窗：一打開就跳留資料表單（要重發 linebot，不用重貼 Code.gs）
+- 使用者原話：「改成一但開啟小機器人就跳出填寫公司跟聯繫資訊的表單」。
+- 做了：`linebot/public/widget.js` 的 `open()` 在載入對話後，訪客還沒留過資料、畫面上沒有別的表單時，跳出 `contactCard({ start: true })`（標題「📇 開始前，請先留下公司與聯絡方式」，游標停在公司欄，不會停用歡迎訊息的按鈕）。按「稍後再說」可直接提問，下次打開再跳；`formOnOpen:false` 可關（目前後台沒有開關，預設開）。
+- 驗證：本機假後端＋無頭 Chrome（CDP）：打開前無表單、打開後有表單且焦點在公司、稍後再說後消失、重開再跳、已留資料不跳、`AoiChat.contact()` 只出現 1 張；linebot typecheck＋159 項全過。
+- **使用者要做**：`cd /d D:\claude\CetusSalesWeb\linebot` → `npx.cmd vercel --prod` 重發（可和上一筆一起發）。

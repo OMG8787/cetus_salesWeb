@@ -404,7 +404,7 @@
     if (cardOpen) return;
     if (opt.more && store.get(leadKey())) { add("ai", "您已經留下聯繫資料了，專人會依您的需求提供更多適合的方案 🙏", { noHand: true }); return; }
     cardOpen = true;
-    if (!opt.more) disableChips(); // 「看更多」按鈕留著，填到一半取消還可以再按
+    if (!opt.more && !opt.start) disableChips(); // 「看更多」與打招呼的按鈕留著，填到一半取消還可以再按
     var row = document.createElement("div");
     row.className = "row ai";
     var col = document.createElement("div");
@@ -416,6 +416,8 @@
     card.innerHTML =
       (g
         ? "<b>🙋 轉接專人前，請先留下需求與聯絡方式</b><p>送出後馬上幫您轉接，專人看到需求就能直接協助您。</p>"
+        : opt.start
+        ? "<b>📇 開始前，請先留下公司與聯絡方式</b><p>專人可以更快協助您；也可以按「稍後再說」直接提問。</p>"
         : opt.more
         ? "<b>🔎 想看更多適合的方案？</b><p>留下聯繫資料，專人會依您剛才的需求整理更多型號與建議，主動與您聯繫。</p>"
         : "<b>📇 方便留下聯繫資料嗎？</b><p>之後有新的資訊或需要進一步討論，專人可以主動聯繫您。</p>") +
@@ -480,7 +482,12 @@
     panel.setAttribute("aria-hidden", "false"); launch.setAttribute("aria-expanded", "true");
     unread = 0; badge.classList.remove("on");
     try { window.dispatchEvent(new CustomEvent("aoichat:open")); } catch (e) { /* 舊瀏覽器略過 */ }
-    restore().then(function () { setTimeout(function () { input.focus(); }, 120); scrollDown(); });
+    restore().then(function () {
+      // 一打開視窗就跳出「公司與聯繫資料」表單（還沒留過資料才跳；已有別的表單在畫面上就不重複；後台 formOnOpen:false 可關）
+      if (cfg && cfg.formOnOpen !== false && !store.get(leadKey()) && !cardOpen) contactCard({ start: true });
+      setTimeout(function () { var c = cardRow && cardRow.querySelector('input[name="company"]'); (cardOpen && c ? c : input).focus(); }, 120);
+      scrollDown();
+    });
   }
   /* 轉真人後、還沒留聯繫資料就要關閉視窗：先再問一次要不要留下資料（文字與按鈕在後台「客服設定」可改；每次轉真人只問一次） */
   function askLeave() {
