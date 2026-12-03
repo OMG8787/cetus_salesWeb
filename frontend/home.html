@@ -5,7 +5,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>首頁 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261111d" />
+<link rel="stylesheet" href="style.css?v=20261203c" />
 <link rel="stylesheet" href="dark.css?v=20261109b" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
@@ -154,6 +154,11 @@
           <button onclick="addMemo()">新增備忘</button>
         </div>
       </div>
+      <div class="memo-tools">
+        <input id="memo-search" type="search" placeholder="🔍 搜尋備忘錄（標題、內容、分享人）" oninput="renderMemos()" />
+        <button type="button" class="btn-mini" id="memo-toggle-all" onclick="toggleAllMemos()">全部展開</button>
+      </div>
+      <div id="memo-count" class="calc-hint"></div>
       <div id="memo-list"></div>
     </div>
   </div>
@@ -174,6 +179,6 @@
 <script src="share.js?v=20261109b"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
-<script src="home.js?v=20261109b"></script>
+<script src="home.js?v=20261203a"></script>
 </body>
 </html>

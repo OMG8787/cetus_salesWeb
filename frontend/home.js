@@ -245,23 +245,69 @@ async function loadMemos() {
   renderMemos();
 }
 
-function renderMemos() {
+/** 展開中的備忘錄（記在這台瀏覽器，重新整理後維持；預設全部收合，只看標題與第一行） */
+const MEMO_OPEN_KEY = 'home_memo_open';
+let memoOpen = new Set();
+try { memoOpen = new Set(JSON.parse(localStorage.getItem(MEMO_OPEN_KEY) || '[]')); } catch (e) {}
+const memoKey = (m) => String(m.RowIndex) + '|' + (m.LastUpdated || '');
+function saveMemoOpen() {
+  try { localStorage.setItem(MEMO_OPEN_KEY, JSON.stringify(Array.from(memoOpen).slice(-200))); } catch (e) {}
+}
+
+/** 目前篩選＋搜尋後的備忘錄 */
+function filteredMemos() {
   const filter = document.getElementById('memo-filter').value;
+  const words = (document.getElementById('memo-search').value || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return memos.filter((m) => {
+    if (filter === 'mine' ? !m.IsMine : filter === 'shared' ? m.IsMine : false) return false;
+    if (!words.length) return true;
+    const hay = [m.Title, m.Content, m.OwnerName, m.ShareLabel, m.LastUpdated].join(' ').toLowerCase();
+    return words.every((w) => hay.indexOf(w) > -1);
+  });
+}
+
+/** 搜尋字加底色 */
+function memoMark(text, words) {
+  let html = esc(text);
+  words.forEach((w) => {
+    const ew = esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    html = html.replace(new RegExp('(' + ew + ')(?![^<]*>)', 'gi'), '<mark>$1</mark>');
+  });
+  return html;
+}
+
+function renderMemos() {
   const box = document.getElementById('memo-list');
   box.innerHTML = '';
-  const list = memos.filter((m) => (filter === 'mine' ? m.IsMine : filter === 'shared' ? !m.IsMine : true));
+  const list = filteredMemos();
+  const words = (document.getElementById('memo-search').value || '').trim().split(/\s+/).filter(Boolean);
+  const total = memos.length;
+  document.getElementById('memo-count').textContent = total ? (list.length === total ? `共 ${total} 則（點一則可展開 / 收合）` : `找到 ${list.length} 則／共 ${total} 則`) : '';
+  const allOpen = list.length && list.every((m) => memoOpen.has(memoKey(m)));
+  document.getElementById('memo-toggle-all').textContent = allOpen ? '全部收合' : '全部展開';
   if (!list.length) {
-    box.innerHTML = '<span class="calc-hint">沒有備忘錄。</span>';
+    box.innerHTML = `<span class="calc-hint">${total ? '沒有符合的備忘錄。' : '沒有備忘錄。'}</span>`;
     return;
   }
   list.forEach((m) => {
+    // 有搜尋字時，內容裡有符合的那則自動展開，方便看到在哪裡
+    const hitBody = words.length && words.some((w) => String(m.Content || '').toLowerCase().indexOf(w.toLowerCase()) > -1);
+    const open = memoOpen.has(memoKey(m)) || hitBody;
     const div = document.createElement('div');
-    div.className = 'memo-item' + (m.ShareMode && m.ShareMode !== 'self' ? ' shared' : '');
+    div.className = 'memo-item' + (m.ShareMode && m.ShareMode !== 'self' ? ' shared' : '') + (open ? ' open' : '');
     const tag = m.IsMine ? (m.ShareMode && m.ShareMode !== 'self' ? '我的・已分享：' + esc(m.ShareLabel) : '我的・僅自己') : `${esc(m.OwnerName)} 分享（只能看）`;
+    const firstLine = String(m.Content || '').split('\n').map((t) => t.trim()).filter(Boolean)[0] || '';
     div.innerHTML = `
-      <div class="memo-head"><span><strong>${esc(m.Title || '（無標題）')}</strong> <span class="memo-tag">${tag}</span></span><span>${esc(m.LastUpdated || '')}</span></div>
-      <div class="memo-body">${esc(m.Content)}</div>`;
-    if (m.IsMine) {
+      <div class="memo-head" title="點一下展開 / 收合"><span><span class="memo-caret">${open ? '▾' : '▸'}</span> <strong>${memoMark(m.Title || '（無標題）', words)}</strong> <span class="memo-tag">${tag}</span></span><span>${esc(m.LastUpdated || '')}</span></div>
+      ${open ? `<div class="memo-body">${memoMark(m.Content, words)}</div>` : firstLine ? `<div class="memo-preview">${memoMark(firstLine, words)}</div>` : ''}`;
+    div.querySelector('.memo-head').addEventListener('click', () => {
+      const k = memoKey(m);
+      if (open) memoOpen.delete(k);
+      else memoOpen.add(k);
+      saveMemoOpen();
+      renderMemos();
+    });
+    if (m.IsMine && open) {
       const actions = document.createElement('div');
       actions.className = 'toolbar';
       actions.innerHTML = `
@@ -272,6 +318,15 @@ function renderMemos() {
     }
     box.appendChild(div);
   });
+}
+
+/** 目前列出的（篩選＋搜尋後）全部展開或全部收合 */
+function toggleAllMemos() {
+  const list = filteredMemos();
+  const allOpen = list.length && list.every((m) => memoOpen.has(memoKey(m)));
+  list.forEach((m) => (allOpen ? memoOpen.delete(memoKey(m)) : memoOpen.add(memoKey(m))));
+  saveMemoOpen();
+  renderMemos();
 }
 
 async function addMemo() {

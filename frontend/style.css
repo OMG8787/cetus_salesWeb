@@ -373,6 +373,14 @@ th.sortable.desc::after { content: ' ▼'; color: #2c5aa0; }
 .memo-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #667; }
 .memo-body { white-space: pre-wrap; margin: 4px 0; font-size: 14px; }
 .memo-tag { font-size: 12px; padding: 0 6px; border-radius: 4px; background: #e6f0ff; color: #23406e; }
+.memo-tools { display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+.memo-tools input { flex: 1; min-width: 0; }
+.memo-head { cursor: pointer; user-select: none; }
+.memo-caret { display: inline-block; width: 1em; color: #2c5aa0; }
+.memo-preview { font-size: 13px; opacity: 0.75; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.memo-item mark { background: #fde68a; color: inherit; border-radius: 2px; padding: 0 1px; }
+html[data-theme="dark"] .memo-item mark { background: rgba(250, 204, 21, 0.35); }
+html[data-theme="dark"] .memo-caret { color: #9cc0f5; }
 .tab-content button.btn-danger { background: #dc3545; }
 .tab-content button.btn-outline-danger { background: white; color: #dc3545; border: 1px solid #dc3545; }
 .home-card label { display: block; font-size: 14px; margin-top: 6px; }
