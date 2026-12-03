@@ -5,7 +5,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>客戶替代方案建議 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261203c" />
+<link rel="stylesheet" href="style.css?v=20261204a" />
 <link rel="stylesheet" href="dark.css?v=20261109b" />
 <link rel="stylesheet" href="altplan.css?v=20261203b" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
@@ -159,8 +159,10 @@
 
     <div class="ap-right">
       <div class="panel ap-out">
-        <button type="button" onclick="apDoPrint()">🖨 列印 / 另存 PDF</button>
-        <button type="button" class="btn-secondary" onclick="apDoDownload()">⬇ 下載 HTML</button>
+        <button type="button" onclick="apOpenFormal()" title="轉到報告編輯器：可改標題、浮水印、頁首頁尾、看分頁線，每個大小區塊都能自由命名、增刪、排序">📄 編排正式建議書</button>
+        <button type="button" class="btn-secondary" onclick="apDoPrint()">🖨 快速列印 / PDF</button>
+        <button type="button" class="btn-secondary" onclick="apDoDownload()">⬇ 快速下載 HTML</button>
+        <div class="calc-hint">要調整版面、標題、浮水印、頁首頁尾或自由增刪區塊，請按「編排正式建議書」；右邊是快速版預覽。</div>
         <div id="ap-warn" class="ap-warn" style="display:none;"></div>
       </div>
       <div class="ap-preview-wrap"><div id="ap-preview"></div></div>
@@ -175,7 +177,7 @@
 <script src="alerts.js?v=20261112d"></script>
 <script src="draftstore.js?v=20261203a"></script>
 <script src="evalreport-annotate.js?v=20261203b"></script>
-<script src="altplan-render.js?v=20261203b"></script>
-<script src="altplan.js?v=20261203b"></script>
+<script src="altplan-render.js?v=20261204a"></script>
+<script src="altplan.js?v=20261204a"></script>
 </body>
 </html>

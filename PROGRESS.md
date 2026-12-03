@@ -112,3 +112,10 @@
 - 根因：dark.css 的 `html[data-theme="dark"] table` 背景蓋過報告樣式；報告表格選擇器改成 `.ap-doc.ap-doc` 加權重並明訂底色與字色。
 - 新增「報告顏色」：主色（標題、區塊條）、表格左欄底色、表格內容底色＋恢復預設；字黑／白依底色自動切換；顏色存在草稿（colorMain/colorTh/colorTd），下載 HTML 與列印一起帶出（列印加 print-color-adjust）。
 - 驗證：無頭 Chrome 深色模式預覽表格為白底深字；改色後預覽、下載 HTML、重新整理後都保留；恢復預設正常；無 console 錯誤。
+
+## 2026-12-04 替代方案建議書改用評估報告編輯器排版（只動前端）
+- 使用者原話：「建議書也需要項評估報告一樣，標題、浮水印、頁首頁尾、每頁分隔線，填寫區塊要可以命名標題跟內容，藥可以自由刪減或增加，每一個大區塊跟小區塊都需要可以自由度做修改編輯」
+- 做法：不重寫一套編輯器，altplan 新增「📄 編排正式建議書」→ `apToReport()`（altplan-render.js）轉成評估報告區塊 → 存 `evalreport_替代方案_<id>` → 開 `evalreport.html?altplan=<id>`。evalreport.js 加 `loadAltplan`、`backToAltplan`、`altplanConfirmSafe`（下載 / 列印前檢查 report.leakWords 與沒遮蓋的圖）。
+- 評估報告編輯器新增區塊「▤ 多欄表格」（grid：head + rows，可加欄 / 刪欄 / 左移、加列 / 刪列 / 上移），評估報告也能用。
+- 原本的快速預覽、快速列印 / 下載保留。apLeakCheck 抽出 `apLeakWords` 共用。
+- 驗證（無頭 Chrome 示範模式）：轉換後 11 個區塊、5 個章節自動編號、浮水印、頁尾、分頁線都有；改章節名稱、多欄表格加欄加列、刪區塊、新增文字區塊都反映在預覽；沒遮蓋的圖與「供應商A」文字都會跳警告；重新整理仍是建議書模式；回替代方案頁與再次開啟（保留修改）正常；一般評估報告自由製作不受影響；無 console 錯誤。

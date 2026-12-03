@@ -7,7 +7,7 @@
  *
  * report 結構：
  *   { caseId, theme: {...}, meta: {...}, blocks: [ { id, type, ... } ] }
- * block.type：cover / heading / table / text / images / imageText / callout / signature / pagebreak
+ * block.type：cover / heading / table / grid（多欄表格）/ text / images / imageText / callout / signature / pagebreak
  * ------------------------------------------------------------
  */
 
@@ -222,6 +222,16 @@ function buildReportHtml(report, options) {
           const badge = b.badge ? `<span class="rp-badge">${escHtml(b.badge)}</span>` : '';
           return `<div class="rp-card rp-avoid"${attr(b)}>${b.title || badge ? `<h3 class="rp-h3">${badge}${escHtml(b.title || '')}</h3>` : ''}${renderKvTable(b.rows, tint)}</div>`;
         }
+        case 'grid': {
+          // 多欄表格：head＝表頭各欄、rows＝每列各格；第一欄當項目名稱（淡底色）
+          const head = (b.head || []).map((h) => String(h == null ? '' : h));
+          const n = Math.max(head.length, ...(b.rows || []).map((r) => (r || []).length), 1);
+          const cellHtml = (v) => (String(v == null ? '' : v).trim() ? textToHtml(v) : '<span class="rp-empty">-</span>');
+          const badge = b.badge ? `<span class="rp-badge">${escHtml(b.badge)}</span>` : '';
+          const thead = head.some((h) => h.trim()) ? `<thead><tr>${Array.from({ length: n }, (_, i) => `<th>${textToHtml(head[i] || '')}</th>`).join('')}</tr></thead>` : '';
+          const tbody = (b.rows || []).filter((r) => (r || []).some((c) => String(c || '').trim())).map((r) => `<tr>${Array.from({ length: n }, (_, i) => `<td${i === 0 ? ` class="rp-label" style="background:${tint}"` : ' class="rp-value"'}>${cellHtml(r[i])}</td>`).join('')}</tr>`).join('');
+          return `<div class="rp-card rp-avoid"${attr(b)}>${b.title || badge ? `<h3 class="rp-h3">${badge}${escHtml(b.title || '')}</h3>` : ''}<table class="rp-table rp-gridtable${n === 2 ? ' rp-grid2' : ''}">${thead}<tbody>${tbody}</tbody></table></div>`;
+        }
         case 'text': {
           const size = b.fontSize ? `font-size:${safeNum(b.fontSize, 9, 48, baseSize)}px;` : '';
           const color = b.color ? `color:${safeColor(b.color, textColor)};` : '';
@@ -346,6 +356,10 @@ body{margin:0;padding:28px 0;font-family:${font.css};color:var(--txt);font-size:
 .rp-table td{border:1px solid #e2e8f0;padding:8px 10px;vertical-align:top;word-break:break-word}
 .rp-table tr{break-inside:avoid;page-break-inside:avoid}
 .rp-label{font-weight:700;color:var(--d)}
+.rp-gridtable th{border:1px solid #e2e8f0;padding:8px 10px;background:var(--p);color:#fff;font-weight:700;text-align:center;vertical-align:middle;word-break:break-word}
+.rp-gridtable td.rp-value{text-align:center}
+.rp-gridtable.rp-grid2 td.rp-value{text-align:left}
+.rp-gridtable.rp-grid2 td.rp-label{width:35%}
 .rp-empty{color:#cbd5e1}
 /* 內文 */
 .rp-text{margin:0 0 14px}

@@ -262,6 +262,11 @@ th.sortable.desc::after { content: ' ▼'; color: #2c5aa0; }
 .er-row { display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; }
 .er-row > .er-field { min-width: 120px; }
 
+.er-grid-edit { display: grid; gap: 4px; align-items: start; margin: 6px 0; overflow-x: auto; }
+.er-grid-edit textarea { width: 100%; min-width: 0; resize: vertical; font-size: 13px; }
+.er-grid-edit .er-grid-head { font-weight: 700; }
+.er-grid-colhead { display: flex; flex-direction: column; gap: 2px; }
+.er-grid-colbtns, .er-grid-rowbtns { display: flex; gap: 2px; }
 .er-kv { display: grid; grid-template-columns: 110px 1fr auto auto auto; gap: 4px; align-items: start; margin-bottom: 4px; }
 .tab-content .er-kv input, .tab-content .er-kv textarea { margin: 0; padding: 5px 7px; font-size: 13px; min-height: 0; }
 .er-kv-wide { font-size: 11px; color: #667; white-space: nowrap; display: flex; align-items: center; gap: 2px; padding-top: 6px; }

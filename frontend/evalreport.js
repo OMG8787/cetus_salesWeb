@@ -20,6 +20,7 @@ const BLOCK_TYPES = {
   cover: { label: '封面', icon: '📘' },
   heading: { label: '章節標題', icon: '🔖' },
   table: { label: '表格', icon: '▦' },
+  grid: { label: '多欄表格', icon: '▤' },
   text: { label: '文字', icon: '✎' },
   images: { label: '圖片', icon: '🖼' },
   imageText: { label: '圖文並排', icon: '◧' },
@@ -315,7 +316,77 @@ function newFreeReport() {
 
 /** 草稿 / 檔名用的代號：有案件用案件編號，自由製作用「自由製作」。 */
 function reportKey() {
+  if (report && report.altplanId) return ALTPLAN_KEY_PREFIX + report.altplanId;
   return (report && report.caseId) || '自由製作';
+}
+
+// ------------------------------------------------------------
+// 客戶替代方案建議書：由 altplan.html「編排正式建議書」產生草稿（evalreport_替代方案_<id>），
+// 用同一套編輯器排版（標題、浮水印、頁首頁尾、分頁線、區塊增刪改）。
+// 輸出前檢查原廠型號 / 供應商（report.leakWords）與還沒遮蓋型號的圖片。
+// ------------------------------------------------------------
+const ALTPLAN_KEY_PREFIX = '替代方案_';
+
+/** 切換案件 / 自由製作時，網址上的 altplan 參數要拿掉 */
+function clearAltplanParam(url) {
+  url.searchParams.delete('altplan');
+  const back = $('er-altplan-back');
+  if (back) back.style.display = 'none';
+}
+
+async function loadAltplan(id) {
+  const draft = await DraftStore.get(DRAFT_PREFIX + ALTPLAN_KEY_PREFIX + id);
+  if (!draft || !draft.blocks) {
+    alert('找不到這份替代方案建議書，請回「客戶替代方案建議」頁按「編排正式建議書」重新產生');
+    return loadFree(false);
+  }
+  caseData = null;
+  report = draft;
+  report.theme = Object.assign(defaultTheme(), report.theme);
+  activeBlockId = null;
+  collapsed.clear();
+  $('er-case').value = '';
+  $('er-save-status').textContent = `客戶替代方案建議書${report.altplanCustomer ? '：' + report.altplanCustomer : ''}（草稿存在這台電腦）`;
+  const back = $('er-altplan-back');
+  if (back) back.style.display = '';
+  fillBrandPanel();
+  renderBlocks();
+  renderPreview();
+}
+
+function backToAltplan() {
+  if (!report || !report.altplanId) return;
+  clearTimeout(saveTimer);
+  saveDraft().then(() => { location.href = 'altplan.html?id=' + encodeURIComponent(report.altplanId); });
+}
+
+/** 圖片有沒有用過「遮蓋型號」 */
+function imageHasCover(annot) {
+  const objs = (annot && annot.scene && annot.scene.objects) || [];
+  return objs.some((o) => o.annoKind === 'cover');
+}
+
+/** 建議書輸出前：文字出現原廠型號 / 供應商、或圖片還沒遮蓋型號，就列出來讓使用者決定 */
+function altplanConfirmSafe() {
+  if (!report || !report.altplanId) return true;
+  const text = finalHtml().replace(/src="data:[^"]*"/g, '').replace(/<[^>]+>/g, ' ').toLowerCase();
+  const leaks = (report.leakWords || []).filter((w) => w && text.indexOf(String(w).toLowerCase()) > -1);
+  const uncovered = [];
+  let no = 0;
+  report.blocks.forEach((b) => {
+    const list = b.type === 'images' ? (b.items || []).map((it) => ({ src: it.src, annot: it.annot, noModel: it.noModel })) : b.type === 'imageText' ? [{ src: b.src, annot: b.annot, noModel: b.noModel }] : b.type === 'cover' ? [{ src: b.image, annot: b.imageAnnot, noModel: b.noModel }] : [];
+    list.forEach((im) => {
+      if (!im.src) return;
+      no++;
+      if (!im.noModel && !imageHasCover(im.annot)) uncovered.push(`圖 ${no}`);
+    });
+  });
+  if (!leaks.length && !uncovered.length) return true;
+  const lines = ['輸出前請確認（避免客戶看到原廠資訊）：', ''];
+  if (leaks.length) lines.push(`⚠ 建議書文字裡出現原廠型號 / 供應商：${leaks.join('、')}`, '　→ 請改成對外名稱或刪掉', '');
+  if (uncovered.length) lines.push(`⚠ 這些圖片沒有用「■ 遮蓋型號」處理過：${uncovered.join('、')}`, '　→ 圖上若有原廠型號，請按圖片的「✏ 標註」用「■ 遮蓋型號」蓋掉', '');
+  lines.push('仍要繼續輸出嗎？');
+  return confirm(lines.join('\n'));
 }
 
 async function loadFree(forceNew) {
@@ -337,6 +408,7 @@ async function loadFree(forceNew) {
   collapsed.clear();
   const url = new URL(location.href);
   url.searchParams.delete('caseId');
+  clearAltplanParam(url);
   history.replaceState(null, '', url);
   $('er-case').value = '';
   fillBrandPanel();
@@ -462,6 +534,8 @@ function blockDefaults(type) {
       return { text: '新章節' };
     case 'table':
       return { title: '', badge: '', rows: [{ k: '項目', v: '' }, { k: '項目', v: '' }] };
+    case 'grid':
+      return { title: '', badge: '', head: ['項目', '欄位 1', '欄位 2'], rows: [['', '', ''], ['', '', '']] };
     case 'text':
       return { html: '' };
     case 'images':
@@ -580,6 +654,8 @@ function blockSummary(b) {
       return b.text;
     case 'table':
       return [b.badge, b.title].filter(Boolean).join(' ') || `${(b.rows || []).length} 列`;
+    case 'grid':
+      return [b.badge, b.title].filter(Boolean).join(' ') || `${(b.head || []).length} 欄 × ${(b.rows || []).length} 列`;
     case 'text':
     case 'callout':
       return (b.title ? b.title + '：' : '') + stripHtml(b.html).slice(0, 30);
@@ -1056,6 +1132,41 @@ const BLOCK_EDITORS = {
     body.append(list, el('button', { class: 'btn-mini', text: '＋ 加一列', onclick: () => { b.rows.push({ k: '', v: '' }); renderBlocks(); changed(); } }));
   },
 
+  grid(b, body) {
+    body.append(el('div', { class: 'er-row' }, [field('標籤（選填）', b, 'badge'), field('表格標題', b, 'title')]));
+    b.head = b.head || [];
+    b.rows = b.rows || [];
+    const n = Math.max(b.head.length, ...b.rows.map((r) => r.length), 1);
+    const cellInput = (arr, i, ph, isHead) => {
+      const t = el('textarea', { rows: 1, placeholder: ph, class: isHead ? 'er-grid-head' : '' });
+      t.value = arr[i] == null ? '' : arr[i];
+      t.addEventListener('input', () => { arr[i] = t.value; changed(); updateSummary(b); });
+      return t;
+    };
+    const table = el('div', { class: 'er-grid-edit', style: `grid-template-columns:repeat(${n}, minmax(90px, 1fr)) auto` });
+    for (let i = 0; i < n; i++) {
+      table.append(el('div', { class: 'er-grid-colhead' }, [
+        cellInput(b.head, i, i === 0 ? '項目欄名稱' : `第 ${i + 1} 欄標題`, true),
+        el('div', { class: 'er-grid-colbtns' }, [
+          el('button', { class: 'btn-mini', text: '◀', title: '這欄往左', disabled: i === 0, onclick: () => { [b.head, ...b.rows].forEach((r) => { [r[i - 1], r[i]] = [r[i], r[i - 1]]; }); renderBlocks(); changed(); } }),
+          el('button', { class: 'btn-mini er-del', text: '✕', title: '刪除這一欄', disabled: n <= 1, onclick: () => { if (!confirm('確定刪除這一欄？')) return; [b.head, ...b.rows].forEach((r) => r.splice(i, 1)); renderBlocks(); changed(); } }),
+        ]),
+      ]));
+    }
+    table.append(el('div'));
+    b.rows.forEach((r, ri) => {
+      for (let i = 0; i < n; i++) table.append(cellInput(r, i, i === 0 ? '項目' : '內容', false));
+      table.append(el('div', { class: 'er-grid-rowbtns' }, [
+        el('button', { class: 'btn-mini', text: '↑', title: '上移', disabled: ri === 0, onclick: () => { [b.rows[ri - 1], b.rows[ri]] = [b.rows[ri], b.rows[ri - 1]]; renderBlocks(); changed(); } }),
+        el('button', { class: 'btn-mini er-del', text: '✕', title: '刪除此列', onclick: () => { b.rows.splice(ri, 1); renderBlocks(); changed(); } }),
+      ]));
+    });
+    body.append(table, el('div', { class: 'er-row' }, [
+      el('button', { class: 'btn-mini', text: '＋ 加一列', onclick: () => { b.rows.push(Array(n).fill('')); renderBlocks(); changed(); } }),
+      el('button', { class: 'btn-mini', text: '＋ 加一欄', onclick: () => { b.head[n] = `欄位 ${n}`; b.rows.forEach((r) => { r[n] = ''; }); renderBlocks(); changed(); } }),
+    ]));
+  },
+
   text(b, body) {
     body.append(el('div', { class: 'er-row' }, [
       field('整段字級', b, 'fontSize', { options: { '': '預設', 12: '12px', 13: '13px', 14: '14px', 15: '15px', 16: '16px', 18: '18px', 20: '20px', 24: '24px' } }),
@@ -1442,6 +1553,7 @@ function reportFilename(ext) {
 
 function downloadReportHtml() {
   if (!report) return alert('請先選擇案件');
+  if (!altplanConfirmSafe()) return;
   const blob = new Blob([finalHtml()], { type: 'text/html;charset=utf-8' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -1455,6 +1567,7 @@ function downloadReportHtml() {
 /** 用隱藏的 iframe 放乾淨版本（沒有編輯用的外框）再叫出列印視窗，可選「另存為 PDF」。 */
 function printReport() {
   if (!report) return alert('請先選擇案件');
+  if (!altplanConfirmSafe()) return;
   const frame = el('iframe', { style: 'position:fixed;right:0;bottom:0;width:0;height:0;border:0', title: 'print' });
   document.body.appendChild(frame);
   const doc = frame.contentDocument;
@@ -1543,6 +1656,7 @@ async function loadCase(caseId) {
   collapsed.clear();
   const url = new URL(location.href);
   url.searchParams.set('caseId', caseId);
+  clearAltplanParam(url);
   history.replaceState(null, '', url);
   fillBrandPanel();
   renderBlocks();
@@ -1594,10 +1708,12 @@ window.addEventListener('DOMContentLoaded', async () => {
   renderBlocks();
 
   const caseId = new URL(location.href).searchParams.get('caseId') || '';
+  const altplanId = new URL(location.href).searchParams.get('altplan') || '';
   await loadDefaultLogo();
   loadCaseList(caseId);
   loadProductCatalog();
-  if (caseId) await loadCase(caseId);
+  if (altplanId) await loadAltplan(altplanId);
+  else if (caseId) await loadCase(caseId);
   else await loadFree(false);
 });
 

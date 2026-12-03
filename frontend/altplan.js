@@ -650,6 +650,29 @@ function apDoDownload() {
   apDownload(apPlan);
 }
 
+/**
+ * 編排正式建議書：轉成評估報告編輯器的區塊（標題、浮水印、頁首頁尾、分頁線、區塊自由增刪改）。
+ * 已經編排過的，問要「打開上次編排的」還是「用目前資料重新產生」。
+ */
+async function apOpenFormal() {
+  if (!apPlan) return;
+  await apSave(true);
+  const key = 'evalreport_替代方案_' + apPlan.id;
+  const old = await DraftStore.get(key);
+  if (old && old.blocks && !confirm('這份已經編排過正式建議書。\n\n按「確定」＝打開上次編排的（保留在編輯器裡改過的版面與文字）\n按「取消」＝用目前的資料重新產生（編輯器裡改過的會被蓋掉）')) {
+    if (!confirm('確定要用目前的資料重新產生正式建議書嗎？編輯器裡改過的版面與文字會被蓋掉。')) return;
+  } else if (old && old.blocks) {
+    location.href = 'evalreport.html?altplan=' + encodeURIComponent(apPlan.id);
+    return;
+  }
+  try {
+    await DraftStore.set(key, apToReport(apPlan, apCatalog));
+  } catch (e) {
+    return alert('存不下正式建議書（瀏覽器儲存空間不足，常見原因是圖片太大）');
+  }
+  location.href = 'evalreport.html?altplan=' + encodeURIComponent(apPlan.id);
+}
+
 async function apNew() {
   if (apDirty) await apSave(true);
   apStart(apNewPlan());
@@ -674,7 +697,10 @@ window.addEventListener('beforeunload', (e) => {
   apInitStyle();
   apBindForm();
   const list = await apLoadIndex();
-  const last = list[0] && (await DraftStore.get(AP_PREFIX + list[0].id));
+  // 從正式建議書按「← 回替代方案資料」回來時，網址帶 ?id= 指定要打開哪一份
+  const wantId = new URL(location.href).searchParams.get('id');
+  const want = wantId && (await DraftStore.get(AP_PREFIX + wantId));
+  const last = want || (list[0] && (await DraftStore.get(AP_PREFIX + list[0].id)));
   apStart(last || apNewPlan());
   apLoadCatalog();
 })();
