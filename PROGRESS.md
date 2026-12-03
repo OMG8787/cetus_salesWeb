@@ -60,3 +60,11 @@
   - cetus.tw SEO 修改清單。
   - 使用者在「⚙️ 寄信設定」貼四個 Drive 附件連結。
 - 測試現況：後端 `node apps-script/tests/run-all.js` 38 檔全過；linebot `npm run typecheck && npm test` 157 項全過（2026-11-25）。
+
+## 2026-12-03 評估報告編輯器優化（commit 2f8af40，已推，只動前端，不用重貼 Code.gs、不用重發 linebot）
+- 使用者原話：「新增區塊應該要在左邊…不要一直滑到最下方」「雙擊報告區塊也可以修改」「多一個換頁功能」「報告資訊的標題也是可以改的」「在圖中做標註或是圖案數字…希望可以直接在這邊完成」。
+- 做了：新增區塊改左側固定工具列；雙擊預覽→打開該區塊；區塊標題列「⤓」一鍵換頁；報告資訊欄位名稱可改（theme.metaLabels，會跟「存成我的預設」一起存）；新檔 `frontend/evalreport-annotate.js` 圖片標註（Fabric.js 7.4.0，從 jsDelivr 載入）。
+- 決策：2026-12-03｜標註底層用 Fabric.js 自己做視窗｜marker.js 免費版有 logo（拿掉要 $499）、Filerobot 最後版 2024-12 且沒有自動編號｜github.com/fabricjs/fabric.js、markerjs.com。
+- 驗證：示範模式 Playwright 實測四項改動與標註（編號遞增、框、箭頭、文字、復原、重開還原、雙擊改號、換色、刪除、合成圖像素）全過；後端 38 檔全過。
+- 待使用者實測：正式站 Ctrl+F5 後試一次標註（需要能連 cdn.jsdelivr.net）。
+- 可再做（未做）：標註視窗加「裁切」、馬賽克遮蔽。
