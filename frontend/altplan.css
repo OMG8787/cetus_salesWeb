@@ -61,3 +61,9 @@
   .ap-side { width: 100%; }
   .ap-grid3, .ap-grid2, .ap-rec-specs { grid-template-columns: 1fr; }
 }
+
+/* 報告顏色選擇 */
+.ap-colors { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; font-size: 14px; }
+.ap-colors label { display: inline-flex; align-items: center; gap: 6px; }
+.ap-colors input[type="color"] { width: 40px; height: 28px; padding: 0; border: 1px solid #cbd5e1; border-radius: 4px; cursor: pointer; }
+.ap-colors .ap-hint { color: #6b7280; font-size: 12px; }

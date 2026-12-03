@@ -41,24 +41,44 @@ function apSpecKeys(plan) {
   });
 }
 
-/** 報告本體的樣式（只作用在 .ap-doc 裡面，頁面預覽也直接用這份） */
+/** 報告顏色預設值（使用者可在頁面上自己選） */
+const AP_COLOR_DEFAULTS = { colorMain: '#005cb9', colorTh: '#eef4fb', colorTd: '#ffffff' };
+
+/** 依底色決定字要黑還是白（避免選了深色底字看不到） */
+function apTextOn(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || '').trim());
+  if (!m) return '#1f2937';
+  const n = parseInt(m[1], 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+  return (0.299 * r + 0.587 * g + 0.114 * b) > 150 ? '#1f2937' : '#ffffff';
+}
+
+/** 報告的顏色變數（套在 .ap-doc 的 style 上） */
+function apColorVars(plan) {
+  const c = (k) => (/^#[0-9a-f]{6}$/i.test(plan[k] || '') ? plan[k] : AP_COLOR_DEFAULTS[k]);
+  const main = c('colorMain'), th = c('colorTh'), td = c('colorTd');
+  return `--ap-main:${main};--ap-main-text:${apTextOn(main)};--ap-th:${th};--ap-th-text:${apTextOn(th)};--ap-td:${td};--ap-td-text:${apTextOn(td)}`;
+}
+
+/** 報告本體的樣式（只作用在 .ap-doc 裡面，頁面預覽也直接用這份）。
+ *  表格選擇器重複寫 .ap-doc 加權重，避免網站深色模式（dark.css 的 table/th）蓋過報告顏色 */
 const AP_DOC_CSS = `
   .ap-doc { font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", Arial, sans-serif; color: #1f2937; background: #fff; max-width: 190mm; margin: 0 auto; padding: 10mm 0; font-size: 14px; line-height: 1.65; }
-  .ap-doc h1 { font-size: 24px; margin: 0 0 4px; color: #005cb9; }
+  .ap-doc h1 { font-size: 24px; margin: 0 0 4px; color: var(--ap-main, #005cb9); }
   .ap-doc .ap-sub { color: #6b7280; font-size: 13px; margin-bottom: 14px; }
-  .ap-doc h2 { font-size: 17px; color: #fff; background: #005cb9; padding: 5px 10px; border-radius: 4px; margin: 20px 0 10px; }
-  .ap-doc h3 { font-size: 15px; margin: 14px 0 6px; color: #005cb9; }
-  .ap-doc table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; page-break-inside: avoid; }
-  .ap-doc th, .ap-doc td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; }
-  .ap-doc th { background: #eef4fb; width: 26%; font-weight: 600; }
-  .ap-doc .ap-cmp th { width: auto; text-align: center; }
-  .ap-doc .ap-cmp td:first-child { background: #f8fafc; font-weight: 600; }
+  .ap-doc h2 { font-size: 17px; color: var(--ap-main-text, #fff); background: var(--ap-main, #005cb9); padding: 5px 10px; border-radius: 4px; margin: 20px 0 10px; }
+  .ap-doc h3 { font-size: 15px; margin: 14px 0 6px; color: var(--ap-main, #005cb9); }
+  .ap-doc.ap-doc table { width: 100%; border-collapse: collapse; margin: 6px 0 10px; page-break-inside: avoid; background: var(--ap-td, #fff); }
+  .ap-doc.ap-doc th, .ap-doc.ap-doc td { border: 1px solid #cbd5e1; padding: 6px 8px; text-align: left; vertical-align: top; background: var(--ap-td, #fff); color: var(--ap-td-text, #1f2937); }
+  .ap-doc.ap-doc th { background: var(--ap-th, #eef4fb); color: var(--ap-th-text, #1f2937); width: 26%; font-weight: 600; }
+  .ap-doc.ap-doc .ap-cmp th { width: auto; text-align: center; }
+  .ap-doc.ap-doc .ap-cmp td:first-child { background: var(--ap-th, #f8fafc); color: var(--ap-th-text, #1f2937); font-weight: 600; }
   .ap-doc .ap-rec { border: 1px solid #dbe4f0; border-radius: 6px; padding: 10px 12px; margin: 10px 0; page-break-inside: avoid; }
   .ap-doc .ap-imgs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
   .ap-doc figure { margin: 0; flex: 1 1 45%; max-width: 100%; text-align: center; page-break-inside: avoid; }
   .ap-doc figure img { max-width: 100%; max-height: 110mm; border: 1px solid #e5e7eb; }
   .ap-doc figcaption { font-size: 12px; color: #6b7280; }
   .ap-doc .ap-note { font-size: 12px; color: #6b7280; border-top: 1px solid #e5e7eb; margin-top: 24px; padding-top: 8px; }
+  @media print { .ap-doc h2, .ap-doc.ap-doc th, .ap-doc.ap-doc td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 `;
 /** 輸出成獨立 HTML / 列印時才加的外框樣式 */
 const AP_REPORT_CSS = AP_DOC_CSS + `
@@ -128,7 +148,7 @@ function apBuildBody(plan) {
     out.push(`<p>${apMultiline(plan.conclusion)}</p>`);
   }
   if (String(plan.footer || '').trim()) out.push(`<div class="ap-note">${apMultiline(plan.footer)}</div>`);
-  return `<div class="ap-doc">${out.join('\n')}</div>`;
+  return `<div class="ap-doc" style="${apColorVars(plan)}">${out.join('\n')}</div>`;
 }
 
 function apBuildHtml(plan) {

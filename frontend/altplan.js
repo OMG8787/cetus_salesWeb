@@ -158,11 +158,13 @@ function apStart(plan) {
 // 表單 ↔ 資料
 // ------------------------------------------------------------
 const AP_FIELDS = [['ap-title', 'title'], ['ap-customer', 'customer'], ['ap-project', 'project'], ['ap-date', 'date'], ['ap-no', 'no'], ['ap-author', 'author'], ['ap-conclusion', 'conclusion'], ['ap-footer', 'footer']];
+const AP_COLOR_FIELDS = [['ap-color-main', 'colorMain'], ['ap-color-th', 'colorTh'], ['ap-color-td', 'colorTd']];
 const AP_NEED_FIELDS = [['ap-need-model', 'model'], ['ap-need-brand', 'brand'], ['ap-need-category', 'category'], ['ap-need-note', 'note']];
 
 function apFillForm() {
   AP_FIELDS.forEach(([id, k]) => ($ap(id).value = apPlan[k] || ''));
   AP_NEED_FIELDS.forEach(([id, k]) => ($ap(id).value = apPlan.need[k] || ''));
+  AP_COLOR_FIELDS.forEach(([id, k]) => ($ap(id).value = apPlan[k] || AP_COLOR_DEFAULTS[k]));
   $ap('ap-search-result').innerHTML = '';
   apRenderSpecs();
   apRenderQuestions();
@@ -172,10 +174,17 @@ function apFillForm() {
 function apBindForm() {
   AP_FIELDS.forEach(([id, k]) => $ap(id).addEventListener('input', (e) => { apPlan[k] = e.target.value; apChanged(); }));
   AP_NEED_FIELDS.forEach(([id, k]) => $ap(id).addEventListener('input', (e) => { apPlan.need[k] = e.target.value; apChanged(); }));
+  AP_COLOR_FIELDS.forEach(([id, k]) => $ap(id).addEventListener('input', (e) => { apPlan[k] = e.target.value; apChanged(); }));
   $ap('ap-need-category').addEventListener('change', () => apApplyCategory(false));
   $ap('ap-need-model').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); apSearchModel(); } });
   const cat = $ap('ap-need-category');
   cat.innerHTML = '<option value="">（選類別）</option>' + AP_CATEGORIES.map((c) => `<option>${c}</option>`).join('');
+}
+
+/** 報告顏色恢復預設 */
+function apResetColors() {
+  AP_COLOR_FIELDS.forEach(([id, k]) => { delete apPlan[k]; $ap(id).value = AP_COLOR_DEFAULTS[k]; });
+  apChanged();
 }
 
 /** 選了類別：補上該類別的規格項目與問題（已經有的不重複加）；force = 使用者按按鈕重新套用 */

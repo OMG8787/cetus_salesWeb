@@ -7,7 +7,7 @@
 <title>客戶替代方案建議 - AOI 業務系統</title>
 <link rel="stylesheet" href="style.css?v=20261203c" />
 <link rel="stylesheet" href="dark.css?v=20261109b" />
-<link rel="stylesheet" href="altplan.css?v=20261203a" />
+<link rel="stylesheet" href="altplan.css?v=20261203b" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
 <link rel="apple-touch-icon" href="img/icon-192.png" />
@@ -147,6 +147,13 @@
         <h3 style="margin-top:0;">④ 結論與建議</h3>
         <textarea id="ap-conclusion" rows="4" placeholder="例如：建議採用方案 1，規格相容可直接替換；可安排樣品測試。"></textarea>
         <label class="ap-field">頁尾聲明<input id="ap-footer" /></label>
+        <div class="ap-colors">報告顏色：
+          <label>主色（標題、區塊條）<input type="color" id="ap-color-main" /></label>
+          <label>表格左欄底色<input type="color" id="ap-color-th" /></label>
+          <label>表格內容底色<input type="color" id="ap-color-td" /></label>
+          <button type="button" onclick="apResetColors()">恢復預設顏色</button>
+          <span class="ap-hint">字的黑／白會依底色自動切換</span>
+        </div>
       </div>
     </div>
 
@@ -168,7 +175,7 @@
 <script src="alerts.js?v=20261112d"></script>
 <script src="draftstore.js?v=20261203a"></script>
 <script src="evalreport-annotate.js?v=20261203b"></script>
-<script src="altplan-render.js?v=20261203a"></script>
-<script src="altplan.js?v=20261203a"></script>
+<script src="altplan-render.js?v=20261203b"></script>
+<script src="altplan.js?v=20261203b"></script>
 </body>
 </html>
