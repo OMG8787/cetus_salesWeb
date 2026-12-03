@@ -320,74 +320,7 @@ function reportKey() {
   return (report && report.caseId) || '自由製作';
 }
 
-// ------------------------------------------------------------
-// 客戶替代方案建議書：由 altplan.html「編排正式建議書」產生草稿（evalreport_替代方案_<id>），
-// 用同一套編輯器排版（標題、浮水印、頁首頁尾、分頁線、區塊增刪改）。
-// 輸出前檢查原廠型號 / 供應商（report.leakWords）與還沒遮蓋型號的圖片。
-// ------------------------------------------------------------
-const ALTPLAN_KEY_PREFIX = '替代方案_';
-
-/** 切換案件 / 自由製作時，網址上的 altplan 參數要拿掉 */
-function clearAltplanParam(url) {
-  url.searchParams.delete('altplan');
-  const back = $('er-altplan-back');
-  if (back) back.style.display = 'none';
-}
-
-async function loadAltplan(id) {
-  const draft = await DraftStore.get(DRAFT_PREFIX + ALTPLAN_KEY_PREFIX + id);
-  if (!draft || !draft.blocks) {
-    alert('找不到這份替代方案建議書，請回「客戶替代方案建議」頁按「編排正式建議書」重新產生');
-    return loadFree(false);
-  }
-  caseData = null;
-  report = draft;
-  report.theme = Object.assign(defaultTheme(), report.theme);
-  activeBlockId = null;
-  collapsed.clear();
-  $('er-case').value = '';
-  $('er-save-status').textContent = `客戶替代方案建議書${report.altplanCustomer ? '：' + report.altplanCustomer : ''}（草稿存在這台電腦）`;
-  const back = $('er-altplan-back');
-  if (back) back.style.display = '';
-  fillBrandPanel();
-  renderBlocks();
-  renderPreview();
-}
-
-function backToAltplan() {
-  if (!report || !report.altplanId) return;
-  clearTimeout(saveTimer);
-  saveDraft().then(() => { location.href = 'altplan.html?id=' + encodeURIComponent(report.altplanId); });
-}
-
-/** 圖片有沒有用過「遮蓋型號」 */
-function imageHasCover(annot) {
-  const objs = (annot && annot.scene && annot.scene.objects) || [];
-  return objs.some((o) => o.annoKind === 'cover');
-}
-
-/** 建議書輸出前：文字出現原廠型號 / 供應商、或圖片還沒遮蓋型號，就列出來讓使用者決定 */
-function altplanConfirmSafe() {
-  if (!report || !report.altplanId) return true;
-  const text = finalHtml().replace(/src="data:[^"]*"/g, '').replace(/<[^>]+>/g, ' ').toLowerCase();
-  const leaks = (report.leakWords || []).filter((w) => w && text.indexOf(String(w).toLowerCase()) > -1);
-  const uncovered = [];
-  let no = 0;
-  report.blocks.forEach((b) => {
-    const list = b.type === 'images' ? (b.items || []).map((it) => ({ src: it.src, annot: it.annot, noModel: it.noModel })) : b.type === 'imageText' ? [{ src: b.src, annot: b.annot, noModel: b.noModel }] : b.type === 'cover' ? [{ src: b.image, annot: b.imageAnnot, noModel: b.noModel }] : [];
-    list.forEach((im) => {
-      if (!im.src) return;
-      no++;
-      if (!im.noModel && !imageHasCover(im.annot)) uncovered.push(`圖 ${no}`);
-    });
-  });
-  if (!leaks.length && !uncovered.length) return true;
-  const lines = ['輸出前請確認（避免客戶看到原廠資訊）：', ''];
-  if (leaks.length) lines.push(`⚠ 建議書文字裡出現原廠型號 / 供應商：${leaks.join('、')}`, '　→ 請改成對外名稱或刪掉', '');
-  if (uncovered.length) lines.push(`⚠ 這些圖片沒有用「■ 遮蓋型號」處理過：${uncovered.join('、')}`, '　→ 圖上若有原廠型號，請按圖片的「✏ 標註」用「■ 遮蓋型號」蓋掉', '');
-  lines.push('仍要繼續輸出嗎？');
-  return confirm(lines.join('\n'));
-}
+// 客戶替代方案建議書模式（evalreport.html?altplan=<id>）的程式在 evalreport-altplan.js
 
 async function loadFree(forceNew) {
   if (report) {
@@ -842,7 +775,8 @@ async function annotateImage(blockId, idx) {
   const b = report && report.blocks.find((x) => x.id === blockId);
   const ref = b && imageRef(b, +idx || 0);
   if (!ref || !ref.obj[ref.srcKey]) return;
-  const result = await openImageAnnotator({ src: ref.obj[ref.srcKey], annot: ref.obj[ref.annotKey] });
+  // 替代方案建議書：圖上常有原廠型號，打開就直接是「遮蓋型號」工具
+  const result = await openImageAnnotator(Object.assign({ src: ref.obj[ref.srcKey], annot: ref.obj[ref.annotKey] }, report.altplanId ? { startTool: 'cover' } : {}));
   if (!result) return;
   ref.obj[ref.srcKey] = await compressDataUrl(result.src);
   if (result.annot) ref.obj[ref.annotKey] = result.annot;
@@ -1184,13 +1118,23 @@ const BLOCK_EDITORS = {
       field('對齊', b, 'align', { options: { center: '置中', left: '靠左', right: '靠右' } }),
     ]));
     if (+b.columns === 1) body.append(field('圖片寬度', b, 'width', { type: 'range', min: 20, max: 100, step: 5 }));
+    else body.append(field('圖片比例', b, 'fit', { options: { '': '統一 4:3 框（整齊）', natural: '保持原圖比例（規格圖、長圖適用）' } }));
     const thumbs = el('div', { class: 'er-thumbs' });
     (b.items || []).forEach((it, i) => {
       const cap = el('input', { value: it.caption || '', placeholder: `圖說（圖 ${i + 1}）` });
       cap.addEventListener('input', () => { it.caption = cap.value; changed(); });
+      // 替代方案建議書：圖上本來就沒有原廠型號的，勾起來輸出前就不會提醒
+      let noModel = null;
+      if (report.altplanId) {
+        const cb = el('input', { type: 'checkbox' });
+        cb.checked = !!it.noModel;
+        cb.addEventListener('change', () => { if (cb.checked) it.noModel = true; else delete it.noModel; changed(); });
+        noModel = el('label', { class: 'er-check er-nomodel', title: '圖上本來就沒有原廠型號，不用遮蓋' }, [cb, it.annot && it.annot.scene && (it.annot.scene.objects || []).some((o) => o.annoKind === 'cover') ? ' 已遮蓋型號 ✓' : ' 圖上沒有型號']);
+      }
       thumbs.append(el('div', { class: 'er-thumb' }, [
         thumbImg(b, i),
         cap,
+        noModel,
         el('div', { class: 'er-thumb-actions' }, [
           annotButton(b, i),
           el('button', { class: 'btn-mini', text: '◀', title: '往前', disabled: i === 0, onclick: () => { [b.items[i - 1], b.items[i]] = [b.items[i], b.items[i - 1]]; renderBlocks(); changed(); } }),
@@ -1249,8 +1193,10 @@ const BLOCK_EDITORS = {
 function switchEditorTab(tab) {
   $('er-panel-content').style.display = tab === 'content' ? '' : 'none';
   $('er-panel-brand').style.display = tab === 'brand' ? '' : 'none';
+  $('er-panel-aptools').style.display = tab === 'aptools' ? '' : 'none';
   $('er-tab-content').classList.toggle('active', tab === 'content');
   $('er-tab-brand').classList.toggle('active', tab === 'brand');
+  $('er-tab-aptools').classList.toggle('active', tab === 'aptools');
 }
 
 const BRAND_FIELDS = [
@@ -1420,12 +1366,22 @@ function paginatePreview(doc) {
   const posInPage = (y) => y - Math.floor((y + TOL) / PAGE) * PAGE;
 
   // 在 el 前面塞一段空白，讓 el 剛好從下一頁頂端開始
-  const pushToNextPage = (el) => {
+  const pushToNextPage = (target0) => {
+    let el = target0;
+    // 多張並排的圖片：空白要佔滿整列、插在該列第一張前面，不然會擠進格子把圖片排歪
+    let fullRow = false;
+    if (el.classList.contains('rp-figure') && el.parentNode && doc.defaultView.getComputedStyle(el.parentNode).display === 'grid') {
+      const figs = [...el.parentNode.children].filter((n) => n.classList.contains('rp-figure'));
+      const cols = doc.defaultView.getComputedStyle(el.parentNode).gridTemplateColumns.split(' ').filter(Boolean).length || 1;
+      el = figs[Math.floor(figs.indexOf(el) / cols) * cols] || el;
+      fullRow = true;
+    }
     const y = topOf(el);
     const target = (Math.floor((y + TOL) / PAGE) + 1) * PAGE;
     const isRow = el.tagName === 'TR';
     const sp = doc.createElement(isRow ? 'tr' : 'div');
     sp.className = 'rp-sim-spacer';
+    if (fullRow) sp.style.gridColumn = '1 / -1';
     let cell = sp;
     if (isRow) {
       cell = doc.createElement('td');
@@ -1534,6 +1490,7 @@ async function saveDraft() {
   report.savedAt = new Date().toISOString();
   try {
     await DraftStore.set(DRAFT_PREFIX + reportKey(), report);
+    if (report.altplanId) await apUpdateIndex();
     $('er-save-status').textContent = `草稿已自動儲存（本機）${new Date().toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' })}`;
   } catch (e) {
     $('er-save-status').textContent = '⚠ 草稿無法自動儲存（瀏覽器空間不足），完成後請記得「存到案件附件」';
@@ -1708,11 +1665,11 @@ window.addEventListener('DOMContentLoaded', async () => {
   renderBlocks();
 
   const caseId = new URL(location.href).searchParams.get('caseId') || '';
-  const altplanId = new URL(location.href).searchParams.get('altplan') || '';
+  const params = new URL(location.href).searchParams;
   await loadDefaultLogo();
   loadCaseList(caseId);
   loadProductCatalog();
-  if (altplanId) await loadAltplan(altplanId);
+  if (params.has('altplan')) await loadAltplan(params.get('altplan'));
   else if (caseId) await loadCase(caseId);
   else await loadFree(false);
 });

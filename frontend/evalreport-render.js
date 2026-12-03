@@ -245,7 +245,7 @@ function buildReportHtml(report, options) {
           const width = cols === 1 ? safeNum(b.width, 20, 100, 80) : 100;
           const align = ['left', 'center', 'right'].includes(b.align) ? b.align : 'center';
           const title = b.title ? `<h3 class="rp-h3">${escHtml(b.title)}</h3>` : '';
-          return `<div class="rp-images rp-cols-${cols}"${attr(b)} style="text-align:${align}">${title}<div class="rp-grid" style="grid-template-columns:repeat(${cols},1fr)">${items.map((x) => figure(x.it, width, x.i)).join('')}</div></div>`;
+          return `<div class="rp-images rp-cols-${cols}${b.fit === 'natural' ? ' rp-fit-natural' : ''}"${attr(b)} style="text-align:${align}">${title}<div class="rp-grid" style="grid-template-columns:repeat(${cols},1fr)">${items.map((x) => figure(x.it, width, x.i)).join('')}</div></div>`;
         }
         case 'imageText': {
           const imgHtml = safeImgSrc(b.src) ? figure({ src: b.src, caption: b.caption }, 100, 0) : opt.forEditor ? '<div class="rp-placeholder">（尚未加入圖片）</div>' : '';
@@ -372,6 +372,8 @@ body{margin:0;padding:28px 0;font-family:${font.css};color:var(--txt);font-size:
 .rp-figure{margin:0 0 6px;break-inside:avoid;page-break-inside:avoid}
 .rp-figure img{max-width:100%;height:auto;border-radius:8px;border:1px solid #e2e8f0}
 .rp-cols-2 .rp-figure img,.rp-cols-3 .rp-figure img{width:100%!important;aspect-ratio:4/3;object-fit:contain;background:#f8fafc}
+.rp-fit-natural .rp-grid{align-items:start}
+.rp-cols-2.rp-fit-natural .rp-figure img,.rp-cols-3.rp-fit-natural .rp-figure img{width:auto!important;max-width:100%;aspect-ratio:auto;max-height:110mm;background:none}
 .rp-figure figcaption{font-size:12.5px;color:#64748b;margin-top:4px;text-align:center}
 .rp-imagetext{display:flex;gap:18px;align-items:flex-start;margin:6px 0 18px}
 .rp-it-text{flex:1;min-width:0}

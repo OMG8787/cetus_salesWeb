@@ -5,7 +5,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>評估報告編輯器 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261204a" />
+<link rel="stylesheet" href="style.css?v=20261204b" />
 <link rel="stylesheet" href="dark.css?v=20261203a" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
@@ -46,7 +46,7 @@
     <div class="nav-dropdown">
       <button class="tab-btn active" data-block="files" onclick="location.href='evalreport.html'">評估報告（自由製作）</button>
       <button class="tab-btn" data-block="files" onclick="location.href='marketing.html'">行銷宣傳製作</button>
-      <button class="tab-btn" data-block="files" onclick="location.href='altplan.html'">客戶替代方案建議</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html?altplan=last'">客戶替代方案建議</button>
       <button class="tab-btn" data-block="copy" onclick="location.href='copy.html'">文案製作</button>
     </div>
   </div>
@@ -80,20 +80,22 @@
   <!-- 上方工具列 -->
   <div class="er-topbar">
     <div class="er-topbar-title">
-      <a href="cases.html" class="er-back">← 案件管理</a>
-      <h2>評估報告編輯器</h2>
-      <select id="er-case" title="選擇案件"><option value="">選擇案件...</option></select>
-      <button class="btn-secondary" onclick="newFreeFromScratch()" title="清空目前自由製作的內容，重新從空白報告開始">＋ 新的自由報告</button>
-      <button id="er-altplan-back" class="btn-secondary" style="display:none" onclick="backToAltplan()" title="回到客戶替代方案建議頁（找型號、應用問答、建議產品）">← 回替代方案資料</button>
+      <a href="cases.html" class="er-back er-case-only">← 案件管理</a>
+      <h2 id="er-page-title">評估報告編輯器</h2>
+      <select id="er-case" class="er-case-only" title="選擇案件"><option value="">選擇案件...</option></select>
+      <button class="btn-secondary er-case-only" onclick="newFreeFromScratch()" title="清空目前自由製作的內容，重新從空白報告開始">＋ 新的自由報告</button>
+      <select id="er-ap-list" class="er-ap-only" title="選擇建議書" onchange="apSwitchDraft(this.value)"></select>
+      <button class="btn-secondary er-ap-only" onclick="apNewDraft()" title="開一份新的客戶替代方案建議書">＋ 新建議書</button>
+      <button class="btn-secondary er-ap-only" onclick="apDeleteDraft()" title="刪除目前這份建議書">🗑 刪除這份</button>
       <span id="er-save-status" class="calc-hint"></span>
     </div>
     <div class="er-topbar-actions">
-      <button class="btn-secondary" onclick="refillFromCase()" title="用案件最新資料更新自動產生的表格（自己加的區塊不受影響）">↻ 重新帶入案件資料</button>
-      <button class="btn-secondary" onclick="importCaseImages()" title="把案件附件中的圖片帶進報告">🖼 帶入案件圖片</button>
+      <button class="btn-secondary er-case-only" onclick="refillFromCase()" title="用案件最新資料更新自動產生的表格（自己加的區塊不受影響）">↻ 重新帶入案件資料</button>
+      <button class="btn-secondary er-case-only" onclick="importCaseImages()" title="把案件附件中的圖片帶進報告">🖼 帶入案件圖片</button>
       <button class="btn-secondary" onclick="toggleQuotePanel()" title="偵測報告中「相機型號/鏡頭型號/光源/光源控制器」欄位填的型號，直接產生詢價信或報價單">💰 詢價 / 報價</button>
       <button onclick="printReport()" title="開啟列印視窗，可選「另存為 PDF」">🖨 列印 / 另存 PDF</button>
       <button onclick="downloadReportHtml()">⬇ 下載 HTML</button>
-      <button onclick="saveReportToCase()" title="把報告存成 HTML 檔放進案件附件（Google 雲端硬碟）">☁ 存到案件附件</button>
+      <button class="er-case-only" onclick="saveReportToCase()" title="把報告存成 HTML 檔放進案件附件（Google 雲端硬碟）">☁ 存到案件附件</button>
     </div>
   </div>
 
@@ -134,6 +136,7 @@
     <div class="er-editor">
       <div class="er-tabs">
         <button id="er-tab-content" class="er-tab active" onclick="switchEditorTab('content')">報告內容</button>
+        <button id="er-tab-aptools" class="er-tab er-ap-only" onclick="switchEditorTab('aptools')">🔎 替代方案工具</button>
         <button id="er-tab-brand" class="er-tab" onclick="switchEditorTab('brand')">版面與品牌</button>
       </div>
 
@@ -157,6 +160,30 @@
         <div class="er-content-main">
           <div id="er-blocks"></div>
           <div class="calc-hint">小技巧：雙擊右邊預覽的內容就能直接修改那一塊；每個區塊右上的「⤓」可在它後面換頁；圖片可以拖曳到圖片區塊，或截圖後在圖片區塊按 Ctrl+V 貼上；雙擊圖片（或按「✏ 標註」）可以直接在圖上加編號、文字、箭頭、框線。</div>
+        </div>
+      </div>
+
+      <!-- 客戶替代方案工具（只有 ?altplan= 模式顯示）：找客戶型號、帶入規格與問題、加建議方案 -->
+      <div id="er-panel-aptools" style="display:none;">
+        <div class="er-form">
+          <h4>① 客戶原本使用 / 指定的型號</h4>
+          <div class="er-row">
+            <input id="ap-need-model" list="er-model-datalist" placeholder="例如 TEC-M2065MPC、DH65-2F26X" />
+            <button type="button" onclick="apSearchModel()">🔍 找型號</button>
+          </div>
+          <div id="ap-search-result"></div>
+          <h4>② 規格項目與要問客戶的問題</h4>
+          <div class="er-row">
+            <select id="ap-category"></select>
+            <button type="button" class="btn-secondary" onclick="apApplyCategory()" title="把這個類別常用的規格項目加進「需求規格」與「規格比較」，常見問題加進「應用問答」（已經有的不重複加）">帶入規格項目與問題</button>
+          </div>
+          <button type="button" class="btn-secondary" onclick="apCopyQuestions()" title="把「應用問答」表裡還沒填回覆的問題整理成一段文字，貼到 LINE / Email 問客戶">📋 複製還沒回答的問題</button>
+          <h4>③ 建議替代產品</h4>
+          <div class="er-row">
+            <input id="ap-rec-model" list="er-model-datalist" placeholder="我們的產品型號（可從產品資料表選）" />
+            <button type="button" onclick="apAddRecFromInput()">＋ 加為建議方案</button>
+          </div>
+          <div class="calc-hint">加入後會新增「方案表格＋圖片區」，規格比較表也會多一欄。圖片按「✏ 標註」會直接用「■ 遮蓋型號」，把原廠型號塗掉；圖上本來就沒有型號的，勾「圖上沒有型號」。<br>原廠型號與供應商只會在這裡給你看，下載 / 列印前會再檢查一次。</div>
         </div>
       </div>
 
@@ -231,9 +258,11 @@
 <script src="common.js?v=20261203a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
-<script src="evalreport-render.js?v=20261204a"></script>
+<script src="evalreport-render.js?v=20261204b"></script>
 <script src="draftstore.js?v=20261203a"></script>
 <script src="evalreport-annotate.js?v=20261203b"></script>
-<script src="evalreport.js?v=20261204a"></script>
+<script src="evalreport.js?v=20261204b"></script>
+<script src="altplan-render.js?v=20261204b"></script>
+<script src="evalreport-altplan.js?v=20261204a"></script>
 </body>
 </html>

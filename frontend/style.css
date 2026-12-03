@@ -1174,3 +1174,18 @@ html[data-theme="dark"] .lv-badge.none { background: #2a323d; color: #9aa5b4; }
 .an-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; background: #e2e8f0 repeating-conic-gradient(#e2e8f0 0 25%, #eef2f7 0 50%) 0 0 / 20px 20px; overflow: auto; }
 .an-stage .canvas-container { box-shadow: 0 4px 18px rgba(0,0,0,.25); }
 .er-thumb img[title] { cursor: zoom-in; }
+
+/* 評估報告編輯器：客戶替代方案建議書模式（evalreport-altplan.js） */
+body:not(.er-altplan-mode) .er-ap-only { display: none !important; }
+body.er-altplan-mode .er-case-only { display: none !important; }
+#er-ap-list { max-width: 280px; }
+#er-panel-aptools .er-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+#er-panel-aptools .er-row input, #er-panel-aptools .er-row select { flex: 1; min-width: 0; }
+.ap-hit { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 1px solid #dbe4f0; border-radius: 6px; margin: 4px 0; flex-wrap: wrap; }
+.ap-hit small { display: block; color: #6b7280; }
+.ap-hit-note { white-space: pre-wrap; }
+.ap-hit-acts { display: flex; gap: 4px; flex-wrap: wrap; align-items: flex-start; }
+.ap-tag { font-size: 11px; background: #fff3b0; color: #7a5b00; border-radius: 4px; padding: 0 5px; }
+.er-nomodel { font-size: 12px; }
+html[data-theme="dark"] .ap-hit { border-color: #323b48; }
+html[data-theme="dark"] .ap-hit small { color: #9aa5b4; }
