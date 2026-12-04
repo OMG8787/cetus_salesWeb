@@ -149,3 +149,9 @@
 - 前端：預覽視窗加「信件版本」下拉、「📋 複製內文」；沒 Email 也顯示按鈕（「預覽/複製信件」）並提示貼官網表單。
 - 改到既有行為：找官網勾寫信時，沒信箱的公司現在也會呼叫 AI 寫草稿（多用 AI 次數）；沒 Email 的名單也會出現信件按鈕。批次寄信仍會略過沒信箱的。
 - 驗證：prospects-mail 97 項（新增切換款式、附件跟著換、AI 提示用指定款式、已有草稿不被蓋、沒信箱也寫草稿與預覽）、全套 38 個檔通過；預覽視窗在無頭 Chrome 檢查（切換送出 tpl、改過內容切換會先確認、複製到剪貼簿）。
+
+## 2026-12-04（五）本機撈客戶記錄 token 用量（不用部署）
+- 使用者原話：「然後爬蟲完畢可以記錄消耗多少token嗎」
+- `tools/prospect-finder/server.js`：從 claude 的 result 事件取 usage（input / output / cache_read / cache_creation）、total_cost_usd、num_turns；結束（完成或失敗）時進度區寫「本次用量」，當天第二次起加「今天累計」；每次記一行到 `tools/prospect-finder/usage-log.jsonl`（已加進 .gitignore）。`index.html` 結束後計時欄改成「花了 X 分・用了 N tokens」。按「停止」的那次沒有 result 事件，不記。
+- 驗證：假 claude 離線測試 17 項全過（含用量摘要、日誌文字、紀錄檔 3 行、累計 187,800）。沒用真的 Claude 跑。
+- 待辦不變：800 行以上的 9 個檔拆檔（等使用者同意，建議從 evalreport.js 開始）。

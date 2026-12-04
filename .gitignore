@@ -21,3 +21,6 @@ apps-script/ImportData.gs
 
 # Claude 專用金鑰（本機 Claude Code 用，永不 commit）
 .claude/claude-key.txt
+
+# 本機撈客戶的用量紀錄（每台電腦自己的）
+tools/prospect-finder/usage-log.jsonl

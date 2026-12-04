@@ -214,6 +214,55 @@ const EFFORT_NAMES = { low: '低', medium: '中', high: '高', xhigh: '很高', 
 
 const jobs = new Map();
 
+// ------------------------------------------------------------
+// 用量紀錄：每次搜尋結束記一行到 usage-log.jsonl（本機檔，不進 git）
+// ------------------------------------------------------------
+const USAGE_LOG = process.env.PF_USAGE_LOG || path.join(__dirname, 'usage-log.jsonl');
+const fmtN = (n) => Number(n || 0).toLocaleString('en-US');
+
+/** claude 的 result 事件 → { input, output, cacheRead, cacheWrite, total, costUsd, turns, apiMs } */
+function usageOf(ev) {
+  const u = ev.usage || {};
+  const x = {
+    input: Number(u.input_tokens) || 0,
+    output: Number(u.output_tokens) || 0,
+    cacheRead: Number(u.cache_read_input_tokens) || 0,
+    cacheWrite: Number(u.cache_creation_input_tokens) || 0,
+    costUsd: Number(ev.total_cost_usd) || 0,
+    turns: Number(ev.num_turns) || 0,
+    apiMs: Number(ev.duration_api_ms) || 0,
+  };
+  x.total = x.input + x.output + x.cacheRead + x.cacheWrite;
+  return x;
+}
+
+function usageText(u) {
+  return `共 ${fmtN(u.total)} tokens（輸入 ${fmtN(u.input)}・輸出 ${fmtN(u.output)}・快取讀 ${fmtN(u.cacheRead)}・快取寫 ${fmtN(u.cacheWrite)}）`;
+}
+
+/** 記一筆，回今天（本機日期）累計 { runs, total, costUsd } */
+function recordUsage(entry) {
+  try { fs.appendFileSync(USAGE_LOG, JSON.stringify(entry) + '\n', 'utf8'); } catch (e) { return null; }
+  const sum = { runs: 0, total: 0, costUsd: 0 };
+  try {
+    fs.readFileSync(USAGE_LOG, 'utf8').split('\n').forEach((l) => {
+      if (!l.trim()) return;
+      let r;
+      try { r = JSON.parse(l); } catch (e) { return; }
+      if (r.date !== entry.date || !r.usage) return;
+      sum.runs++;
+      sum.total += r.usage.total || 0;
+      sum.costUsd += r.usage.costUsd || 0;
+    });
+  } catch (e) { /* 讀不到就只回本次 */ }
+  return sum;
+}
+
+function localDate(t) {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function startJob(q) {
   const id = Date.now().toString(36);
   const job = { id, status: 'running', log: [], startedAt: Date.now(), result: null, error: '', proc: null, usage: null };
@@ -283,7 +332,7 @@ function startJob(q) {
             else if (c.name === 'StructuredOutput') say('📝 整理結果中…');
           });
         } else if (ev.type === 'result') {
-          job.usage = ev.usage || null;
+          job.usage = usageOf(ev);
           if (ev.is_error || !ev.structured_output) {
             job.error = ev.result || ev.subtype || '沒有拿到結果';
           } else {
@@ -296,6 +345,13 @@ function startJob(q) {
     p.on('error', (e) => { job.error = '無法執行 Claude Code：' + e.message; });
     p.on('close', (code) => {
       clearTimeout(timer);
+      const logUsage = (status, found) => {
+        if (!job.usage) return;
+        const u = job.usage;
+        say(`本次用量：${usageText(u)}，${u.turns} 輪；換算 API 價約 US$${u.costUsd.toFixed(2)}（Pro 方案不另收費，只佔用量額度）`);
+        const day = recordUsage({ date: localDate(job.startedAt), at: new Date(job.startedAt).toISOString(), seconds: Math.round((Date.now() - job.startedAt) / 1000), status, type: q.type, keyword: q.keyword, region: q.region, count: q.count, found, model: q.model, effort: q.effort, mail: !!q.mail, usage: u });
+        if (day && day.runs > 1) say(`今天累計 ${day.runs} 次、${fmtN(day.total)} tokens（約 US$${day.costUsd.toFixed(2)}）`);
+      };
       if (job.status === 'cancelled') return;
       if (job.result) {
         const list = markDuplicates(job.result.companies || [], index);
@@ -306,6 +362,7 @@ function startJob(q) {
           c.mailLabel = t ? t.label : '';
         });
         say(`完成：找到 ${list.length} 家，其中 ${list.filter((c) => c.dup).length} 家系統已有`);
+        logUsage('done', list.length);
         job.status = 'done';
       } else {
         job.status = 'error';
@@ -313,6 +370,7 @@ function startJob(q) {
         if (/login|log in|auth|401/i.test(job.error)) job.error += '\n→ 請先在命令提示字元執行 claude，用 /login 登入你的 Claude 帳號';
         if (/limit|usage|quota|429/i.test(job.error)) job.error += '\n→ 可能是 Pro 方案的用量上限到了，等額度重置後再試';
         say('❌ ' + job.error.split('\n')[0]);
+        logUsage('error', 0);
       }
     });
   })();

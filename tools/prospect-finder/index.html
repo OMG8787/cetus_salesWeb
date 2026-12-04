@@ -91,7 +91,7 @@
       <span id="elapsed" class="hint"></span>
     </div>
     <div id="log"></div>
-    <p class="hint">每次搜尋會用掉 Claude 方案的用量（家數越多、用 Opus 越多）。到上限時要等額度重置。<br>
+    <p class="hint">每次搜尋會用掉 Claude 方案的用量（家數越多、用 Opus 越多）。到上限時要等額度重置。結束時會顯示這次用了多少 tokens，每次都記在 tools/prospect-finder/usage-log.jsonl。<br>
       系統裡已經有的公司會標「系統已有」並預設不勾；匯入時系統還會再擋一次重複，只新增、不覆蓋，已是客戶或隱藏的自動略過。</p>
   </div>
 
@@ -172,6 +172,7 @@
     clearInterval(timer);
     $('go').disabled = false;
     $('stop').disabled = true;
+    if (r.usage) $('elapsed').textContent = `花了 ${Math.floor(r.elapsed / 60)} 分 ${r.elapsed % 60} 秒・用了 ${Number(r.usage.total).toLocaleString('en-US')} tokens（輸出 ${Number(r.usage.output).toLocaleString('en-US')}）`;
     if (r.status === 'error') msg(r.error);
     if (r.status === 'done' && r.result) {
       companies = r.result.companies || [];
