@@ -170,6 +170,9 @@ function buildPrompt(q, exclude) {
     .join('\n');
 }
 
+// 思考深度（claude --effort）：越高越仔細、越花額度
+const EFFORT_NAMES = { low: '低', medium: '中', high: '高', xhigh: '很高', max: '最高' };
+
 const jobs = new Map();
 
 function startJob(q) {
@@ -203,7 +206,8 @@ function startJob(q) {
       '--no-session-persistence',
     ];
     if (q.model) args.push('--model', q.model);
-    say(`開始請 Claude 找 ${q.count} 家（${q.model || '預設模型'}），通常要幾分鐘…`);
+    if (q.effort) args.push('--effort', q.effort);
+    say(`開始請 Claude 找 ${q.count} 家（${q.model || '預設模型'}・思考深度 ${EFFORT_NAMES[q.effort] || '預設'}），通常要幾分鐘…`);
     const p = spawn(CLAUDE, args, { cwd: WORK, windowsHide: true });
     job.proc = p;
     p.stdin.end(buildPrompt(q, exclude), 'utf8');
@@ -316,6 +320,7 @@ function makeServer(port) {
         extra: String(body.extra || '').slice(0, 500),
         count: Math.min(30, Math.max(1, parseInt(body.count, 10) || 10)),
         model: ['sonnet', 'opus', 'haiku'].includes(body.model) ? body.model : '',
+        effort: Object.keys(EFFORT_NAMES).includes(body.effort) ? body.effort : '',
       };
       return send(res, 200, { success: true, id: startJob(q).id });
     }

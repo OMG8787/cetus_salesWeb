@@ -64,6 +64,16 @@
           <option value="haiku">Haiku（最省）</option>
         </select>
       </label>
+      <label style="flex:1">思考深度
+        <select id="effort" title="越高越仔細（查證多、比較不會漏），但越慢、越花額度">
+          <option value="">預設</option>
+          <option value="low">低（快、省）</option>
+          <option value="medium">中</option>
+          <option value="high">高</option>
+          <option value="xhigh">很高</option>
+          <option value="max">最高（最慢最貴）</option>
+        </select>
+      </label>
     </div>
     <label>其他要求 <small>（選填）</small>
       <textarea id="extra" rows="3" placeholder="例如：要有業務信箱、員工 50 人以上、只要上市櫃、排除貿易商"></textarea>
@@ -127,7 +137,7 @@
   }
 
   async function startSearch() {
-    const body = { type: $('type').value, keyword: $('keyword').value.trim(), region: $('region').value.trim(), count: $('count').value, model: $('model').value, extra: $('extra').value.trim() };
+    const body = { type: $('type').value, keyword: $('keyword').value.trim(), region: $('region').value.trim(), count: $('count').value, model: $('model').value, effort: $('effort').value, extra: $('extra').value.trim() };
     msg('');
     const r = await api('/api/search', body);
     if (!r.success) return msg(r.message);
