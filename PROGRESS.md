@@ -155,3 +155,15 @@
 - `tools/prospect-finder/server.js`：從 claude 的 result 事件取 usage（input / output / cache_read / cache_creation）、total_cost_usd、num_turns；結束（完成或失敗）時進度區寫「本次用量」，當天第二次起加「今天累計」；每次記一行到 `tools/prospect-finder/usage-log.jsonl`（已加進 .gitignore）。`index.html` 結束後計時欄改成「花了 X 分・用了 N tokens」。按「停止」的那次沒有 result 事件，不記。
 - 驗證：假 claude 離線測試 17 項全過（含用量摘要、日誌文字、紀錄檔 3 行、累計 187,800）。沒用真的 Claude 跑。
 - 待辦不變：800 行以上的 9 個檔拆檔（等使用者同意，建議從 evalreport.js 開始）。
+
+## 交接（2026-12-04 收尾，下一個對話從這裡接）
+- 已完成並 push（最新 949b853）：建議書顏色可選、建議書改用評估報告編輯器並合併一頁、本機撈客戶視窗（撈客戶.bat＋思考深度）、開發信 4 款模板、沒 Email 也寫信＋預覽切換版本、撈客戶記錄 token 用量。工作區乾淨（`Mail檔案(寄信用)/`、`kb-source/` 是使用者的檔，永不 commit）。
+- **使用者要做的**：
+  1. `apps-script/Code.gs` 整份重貼 → 執行 `setup` → 發新部署版本（12-04（三）（四）的模板與切換版本才會生效；本機撈客戶的「一起寫草稿」也要靠它的 `mailCfg`）。
+  2. 前端 push 後 Ctrl+F5。
+  3. 第一次在撈客戶.bat 按「匯入」自己確認（之前沒有實際按過，會寫進正式名單）；順便看用量顯示是否正常（只用假 claude 測過）。
+- **未完成／等使用者**：
+  - 報價信件匯入：等使用者回答需求問題。
+  - 拆檔（hook 要求）：超過 800 行的 9 個檔（prospects.js 1746、evalreport.js 1683、bot.js 1616、demo.js 1503、calc.js 1393 等）。建議時程：一次拆一個，先 evalreport.js → prospects.js → bot.js → calc.js → demo.js，每個拆完跑全套測試＋無頭 Chrome 示範模式。使用者同意才開拆。
+  - 盤點索引過期（盤點後改過 66 個檔）：下次開工跑 `project-scan.py . --check`，照 cds-project-audit 更新 docs/PROJECT-INVENTORY.md。
+- **測試指令**：後端 `node apps-script/tests/run-all.js`（上次 38 個檔全過）；本機撈客戶的假 claude 測試腳本在暫存區（pf-fake.js／pf-test.js，重開機可能不見），重寫時用環境變數 PF_PORT、PF_FAKE_LOG、PF_USAGE_LOG、CLAUDE_EXE、PF_NO_OPEN=1。
