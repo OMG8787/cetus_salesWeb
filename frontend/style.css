@@ -1189,3 +1189,7 @@ body.er-altplan-mode .er-case-only { display: none !important; }
 .er-nomodel { font-size: 12px; }
 html[data-theme="dark"] .ap-hit { border-color: #323b48; }
 html[data-theme="dark"] .ap-hit small { color: #9aa5b4; }
+.pmc-tpl { border: 1px solid var(--border, #d0d7de); border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.pmc-tpl summary { cursor: pointer; font-weight: 600; }
+.pmc-tpl input, .pmc-tpl textarea { width: 100%; box-sizing: border-box; }
+.pmc-tpl .btn-small { margin-top: 6px; }

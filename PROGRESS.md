@@ -133,3 +133,12 @@
 - 新檔：`撈客戶.bat`、`tools/prospect-finder/server.js`（Node 內建模組、只聽 127.0.0.1、檢查 Host、POST 要帶 X-PF 標頭）、`tools/prospect-finder/index.html`。claude 參數：stream-json＋--json-schema 結構化輸出、只開 WebSearch / WebFetch、--setting-sources "" ＋ --strict-mcp-config ＋ --disable-slash-commands（每次固定內容從約 52k 降到約 11k token）、工作資料夾是暫存空資料夾。比對重複用 claude-api `index`（名稱 / 官網網域 / 統編），匯入用 claude-api `import`（只新增不覆蓋）。
 - 驗證：實際跑 haiku 找 2 家點膠機設備商，140 秒，2 家都開過官網、1 家標可能同業、0 家重複；畫面在無頭 Chrome 檢查（系統已有預設不勾、網頁資料用 textContent 不會插入 HTML）。**匯入沒有實際按**（會寫進正式名單），請使用者第一次用時自己確認。
 - 待辦（hook 提醒）：超過 800 行的 9 個檔（bot.js、evalreport.js、demo.js、calc.js、prospects.js 等）要拆，等使用者同意後一次拆一個。
+
+## 2026-12-04（三）開發信 4 款信件模板＋本機撈客戶一起寫草稿（要重貼 Code.gs）
+- 使用者原話：「還要可以設定信件模板，寫幾款基本版信件 1.同業(相機鏡頭光源、推運動控制) 2.設備商(推軟硬體、推客製化、順便自薦合作整合商) 3.一般客戶(推薦視覺可以做到的事) 4.其他(公版)」
+- 後端 `Code.gs`：`PS_MAIL_TPLS`／`PS_MAIL_TPL_DEFAULTS`（4 款預設主旨＋內文，代入字 {公司}{寄件人}{產品}）、設定鍵 `tpl<Key>Subject/Body` 存在 PS_MAIL_CFG（留空＝預設）；`psMailTplKind_`（Peer→同業、D→設備商、U→一般客戶、其他→公版）；AI 寫信 prompt 加入該款模板；預覽沒草稿時直接套模板（回傳 template 名稱）；匯入接受 `Peer`（只在原本空白時補）；claude-api `mailCfg` 多回 templates。
+- 前端：寄信設定視窗加 4 款模板編輯（主旨、內文、恢復預設）；預覽顯示「已套用模板」；prospects.js、style.css 版本參數更新。
+- 本機撈客戶：「一起寫開發信草稿」勾選框（預設勾）→ 讀 mailCfg 模板 → schema 加 mailTemplate／mailSubject／mailBody → 匯入帶 MailSubject、MailBody（＋署名）、Peer。讀不到模板就降級只找客戶。
+- 改到既有行為：預覽沒草稿時原本是空白「您好：」，現在是套好的模板；AI 寫信會參考模板。
+- 驗證：後端全套 38 個檔通過（prospects-mail 88 項、claude-key 37 項）；寄信設定視窗在無頭 Chrome 檢查（4 款載入、恢復預設、儲存送出 8 個模板欄位）；本機工具用假 claude／假系統 API 跑 13 項全過（模板選擇、署名、Peer、沒勾不寫、沒模板降級），畫面截圖確認。**沒有用真的 Claude 跑寫信**（正式系統的 Code.gs 要先重貼才有模板）。
+- 待部署：`Code.gs` 整份重貼＋發新版本；前端 push 後 Ctrl+F5。

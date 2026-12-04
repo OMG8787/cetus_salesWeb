@@ -55,6 +55,7 @@ ok(r.success && r.rows.length === 5 && r.rows.some((x) => x[0] === '隱藏工業
 // ---- mailCfg：給寫信用的設定，不給附件 ----
 r = api('mailCfg');
 ok(r.success && /AOI/.test(r.cfg.strategy) && r.cfg.signature && !('attach' in r.cfg), 'mailCfg：寫信原則、署名；不含附件');
+ok(r.cfg.templates.length === 4 && r.cfg.templates.every((t) => t.key && t.label && t.subject && /\{公司\}/.test(t.body)), 'mailCfg：附上 4 款信件模板（本機撈客戶寫草稿用）');
 
 // ---- import：不重複、不覆蓋、略過客戶與隱藏 ----
 r = api('import', { source: '2026 測試', rows: [

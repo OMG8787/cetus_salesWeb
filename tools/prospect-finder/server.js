@@ -143,6 +143,44 @@ const SCHEMA = {
   required: ['companies'],
 };
 
+// 開發信草稿：用系統「寄信設定」裡的 4 款模板（同業 / 設備商 / 一般客戶 / 公版）
+const MAIL_KINDS = ['peer', 'equip', 'user', 'other'];
+const MAIL_FIELDS = {
+  mailTemplate: { type: 'string', enum: MAIL_KINDS, description: '用哪款模板：peer 同業 / equip 設備商 / user 一般客戶 / other 公版' },
+  mailSubject: { type: 'string', description: '開發信主旨' },
+  mailBody: { type: 'string', description: '開發信內文（不含署名）' },
+};
+function schemaFor(q) {
+  if (!q.mail) return SCHEMA;
+  const s = JSON.parse(JSON.stringify(SCHEMA));
+  const item = s.properties.companies.items;
+  Object.assign(item.properties, MAIL_FIELDS);
+  item.required = item.required.concat(Object.keys(MAIL_FIELDS));
+  return s;
+}
+
+/** 這家該用哪款模板：可能同業 → peer；搜尋時指定設備商 / 一般使用者 → equip / user；其他照 Claude 判斷，判斷不了 → other */
+function mailKindFor(c, type) {
+  if (c.peerRisk) return 'peer';
+  if (type === '設備商') return 'equip';
+  if (type === '一般使用者') return 'user';
+  return MAIL_KINDS.includes(c.mailTemplate) ? c.mailTemplate : 'other';
+}
+
+function mailPrompt(mc) {
+  const tpls = mc.templates.map((t) => `### ${t.key}：${t.label}\n主旨：${t.subject}\n內文：\n${t.body}`).join('\n\n');
+  return [
+    '## 開發信草稿（每一家都要寫 mailTemplate / mailSubject / mailBody）',
+    '1. 選模板：peerRisk 為 true → peer；自己蓋機台、可整合視覺的設備商 → equip；自己工廠要用檢測的製造業 → user；判斷不了 → other。',
+    '2. 以選到的模板為骨架，保留它的重點與語氣；依你在官網查到的產品、製程，改寫 1～2 句讓信是針對這家寫的。',
+    `3. {公司} 換成對方公司簡稱（照官網寫法，不可自己翻譯）、{寄件人} 換成「${mc.sender || '鑫堡業務'}」、{產品} 換成對方的產品。`,
+    '4. 不要寫署名（系統會自動接在最後）；不可捏造合作案例、客戶名稱、數字或對方沒寫的需求。繁體中文（台灣用語）。',
+    '',
+    '### 模板',
+    tpls,
+  ].join('\n');
+}
+
 function buildPrompt(q, exclude) {
   const type = q.type === '一般使用者' ? '一般使用者（自己工廠會用到 AOI 檢測的製造業）' : q.type === '設備商' ? '設備商（自己蓋機台、可以把 AOI 整合進設備的公司）' : '設備商或一般使用者皆可';
   return [
@@ -164,6 +202,7 @@ function buildPrompt(q, exclude) {
     '6. reason 要寫具體依據（例如：生產 PCB、自製點膠機台需要對位檢測），不要寫空話。',
     exclude.length ? `7. 下面這些公司系統裡已經有了，不要再列：${exclude.join('、')}` : '',
     '',
+    q.mail ? mailPrompt(q.mail) : '',
     `找滿 ${q.count} 家就停；真的找不到那麼多，就把找到的交出來並在 note 說明原因。最後用指定的結構化格式回覆。`,
   ]
     .filter((l) => l !== '')
@@ -191,13 +230,25 @@ function startJob(q) {
       say('⚠ 讀不到系統名單（' + e.message + '），找到後無法比對重複，匯入時系統仍會擋重複');
     }
     // 只把關鍵字相關的既有公司名稱放進提示，避免提示太長浪費額度
+    if (q.wantMail) {
+      say('讀取系統的信件模板與署名…');
+      const r = await systemApi('mailCfg');
+      const mc = r.success && r.cfg;
+      if (mc && Array.isArray(mc.templates) && mc.templates.length) {
+        q.mail = mc;
+        mailCache = mc;
+        say(`信件模板 ${mc.templates.length} 款，會一起寫開發信草稿`);
+      } else {
+        say('⚠ 讀不到信件模板（' + ((r && r.message) || '系統的 Code.gs 可能還沒更新') + '），這次只找客戶、不寫信');
+      }
+    }
     const kw = String(q.keyword || '').split(/[\s,，、]+/).filter((w) => w.length >= 2);
     const exclude = kw.length ? index.map((r) => String(r[0] || '')).filter((n) => n && kw.some((w) => n.indexOf(w) > -1)).slice(0, 150) : [];
 
     const args = [
       '-p',
       '--output-format', 'stream-json', '--verbose',
-      '--json-schema', JSON.stringify(SCHEMA),
+      '--json-schema', JSON.stringify(schemaFor(q)),
       '--tools', 'WebSearch', 'WebFetch',
       '--allowedTools', 'WebSearch', 'WebFetch',
       '--setting-sources', '',
@@ -248,6 +299,12 @@ function startJob(q) {
       if (job.status === 'cancelled') return;
       if (job.result) {
         const list = markDuplicates(job.result.companies || [], index);
+        list.forEach((c) => {
+          if (!q.mail || !c.mailBody) return;
+          c.mailTemplate = mailKindFor(c, q.type);
+          const t = q.mail.templates.find((x) => x.key === c.mailTemplate);
+          c.mailLabel = t ? t.label : '';
+        });
         say(`完成：找到 ${list.length} 家，其中 ${list.filter((c) => c.dup).length} 家系統已有`);
         job.status = 'done';
       } else {
@@ -265,13 +322,18 @@ function startJob(q) {
 // ------------------------------------------------------------
 // 匯入：轉成系統開發名單欄位
 // ------------------------------------------------------------
-function toRow(c, type) {
+let mailCache = null; // 最近一次讀到的寄信設定（匯入時接署名用）
+
+function toRow(c, type, signature) {
   const notes = [c.reason && '適合原因：' + c.reason, c.peerRisk && '⚠ 可能是同業（也賣 AOI / 機器視覺 / 檢測設備），聯繫前先確認', c.sourceUrl && '來源：' + c.sourceUrl, c.nameEn && c.nameEn !== c.name && '英文名：' + c.nameEn]
     .filter(Boolean)
     .join('\n');
   return {
     Name: c.name, TaxId: c.taxId || '', Website: c.website || '', Phone: c.phone || '', Email: c.email || '', Address: c.address || '',
     Category: c.category || '', Products: c.products || '', Contact: c.contact || '', Notes: notes, Type: type === '一般使用者' || type === '設備商' ? type : '',
+    MailSubject: c.mailBody ? String(c.mailSubject || '').slice(0, 120) : '',
+    MailBody: c.mailBody ? String(c.mailBody).trim() + (signature ? '\n\n' + signature : '') : '',
+    Peer: c.peerRisk ? ('可能同業（本機撈客戶）：' + (c.products || c.category || '')).slice(0, 120) : '',
   };
 }
 
@@ -321,6 +383,7 @@ function makeServer(port) {
         count: Math.min(30, Math.max(1, parseInt(body.count, 10) || 10)),
         model: ['sonnet', 'opus', 'haiku'].includes(body.model) ? body.model : '',
         effort: Object.keys(EFFORT_NAMES).includes(body.effort) ? body.effort : '',
+        wantMail: body.mail === true,
       };
       return send(res, 200, { success: true, id: startJob(q).id });
     }
@@ -338,7 +401,15 @@ function makeServer(port) {
       const source = String(body.source || '').trim().slice(0, 40);
       if (!list.length) return send(res, 200, { success: false, message: '沒有勾選要匯入的公司' });
       if (!source) return send(res, 200, { success: false, message: '請填來源' });
-      const r = await systemApi('import', { source, rows: list.map((c) => toRow(c, body.type)) });
+      let sig = '';
+      if (list.some((c) => c.mailBody)) {
+        if (!mailCache) {
+          const m = await systemApi('mailCfg');
+          if (m.success && m.cfg) mailCache = m.cfg;
+        }
+        sig = (mailCache && mailCache.signature) || '';
+      }
+      const r = await systemApi('import', { source, rows: list.map((c) => toRow(c, body.type, sig)) });
       indexCache.at = 0; // 匯入後重新讀名單
       return send(res, 200, r);
     }

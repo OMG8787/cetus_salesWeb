@@ -33,6 +33,12 @@
   .tag.peer { background: #fee2e2; color: #991b1b; }
   .tablewrap { max-height: calc(100vh - 260px); overflow: auto; margin-top: 10px; }
   a { color: #005cb9; }
+  label.chk { display: flex; gap: 6px; align-items: flex-start; font-weight: 400; }
+  label.chk input { width: auto; margin-top: 3px; }
+  tr.mailrow td { background: #f8fafc; padding: 4px 6px 10px 40px; }
+  tr.mailrow summary { cursor: pointer; color: #005cb9; }
+  tr.mailrow textarea { font-size: 13px; }
+  .tag.mail { background: #dbeafe; color: #1e40af; }
 </style>
 </head>
 <body>
@@ -78,6 +84,7 @@
     <label>其他要求 <small>（選填）</small>
       <textarea id="extra" rows="3" placeholder="例如：要有業務信箱、員工 50 人以上、只要上市櫃、排除貿易商"></textarea>
     </label>
+    <label class="chk"><input type="checkbox" id="mail" checked /> <span>一起寫開發信草稿<br><small>照系統「寄信設定」的 4 款模板（同業／設備商／一般客戶／公版），依每家官網改寫；匯入後在開發名單按「寄信」就能看到草稿，署名自動接上。會多用一點額度。</small></span></label>
     <div class="row">
       <button id="go" onclick="startSearch()">開始找</button>
       <button id="stop" class="sec" onclick="stopSearch()" disabled>停止</button>
@@ -137,7 +144,7 @@
   }
 
   async function startSearch() {
-    const body = { type: $('type').value, keyword: $('keyword').value.trim(), region: $('region').value.trim(), count: $('count').value, model: $('model').value, effort: $('effort').value, extra: $('extra').value.trim() };
+    const body = { type: $('type').value, keyword: $('keyword').value.trim(), region: $('region').value.trim(), count: $('count').value, model: $('model').value, effort: $('effort').value, extra: $('extra').value.trim(), mail: $('mail').checked };
     msg('');
     const r = await api('/api/search', body);
     if (!r.success) return msg(r.message);
@@ -210,8 +217,25 @@
         el('td', {}, [el('div', { text: c.category || '' }), el('small', { text: c.products || '' })]),
         el('td', {}, [el('div', { text: c.reason || '' }), src ? el('small', {}, ['來源：', el('a', { href: src, target: '_blank', rel: 'noopener', text: '開啟' })]) : null]),
       ]));
+      if (c.mailBody !== undefined && c.mailBody !== '') tb.append(mailRow(c));
     });
     updateSummary();
+  }
+
+  /** 開發信草稿（可以先改再匯入） */
+  function mailRow(c) {
+    const subj = el('input', {});
+    subj.value = c.mailSubject || '';
+    subj.oninput = () => (c.mailSubject = subj.value);
+    const body = el('textarea', { rows: '9' });
+    body.value = c.mailBody || '';
+    body.oninput = () => (c.mailBody = body.value);
+    const det = el('details', {}, [
+      el('summary', {}, [el('span', { class: 'tag mail', text: '✉ 開發信草稿' }), ' ', c.mailLabel ? '模板：' + c.mailLabel : '', '（可以先改，匯入後署名自動接上）']),
+      el('label', { text: '主旨' }, [subj]),
+      el('label', { text: '內文' }, [body]),
+    ]);
+    return el('tr', { class: 'mailrow' + (c.dup ? ' dup' : '') }, [el('td', { colspan: '5' }, [det])]);
   }
 
   function updateSummary() {
@@ -230,7 +254,8 @@
     const list = companies.filter((c) => c._on);
     if (!list.length) return;
     const peers = list.filter((c) => c.peerRisk).length;
-    if (!confirm(`要把勾選的 ${list.length} 家匯入開發名單庫嗎？${peers ? `\n其中 ${peers} 家可能是同業，會在備註標明。` : ''}\n（只新增，不覆蓋既有資料）`)) return;
+    const mails = list.filter((c) => c.mailBody).length;
+    if (!confirm(`要把勾選的 ${list.length} 家匯入開發名單庫嗎？${peers ? `\n其中 ${peers} 家可能是同業，會標成同業。` : ''}${mails ? `\n${mails} 家附開發信草稿（不會自動寄出）。` : ''}\n（只新增，不覆蓋既有資料）`)) return;
     $('importBtn').disabled = true;
     const r = await api('/api/import', { companies: list, source: $('source').value.trim(), type: searchType });
     $('importBtn').disabled = false;

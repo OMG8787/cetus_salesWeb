@@ -12139,6 +12139,7 @@ function psIncoming_(o, source) {
     Website: psWebsite_(o.Website), Phone: psClean_(o.Phone, 60), Email: psEmail_(o.Email), Contact: psClean_(o.Contact, 80), Notes: psClean_(o.Notes, 500, true),
     Source: source, Stage: '', Optout: '', AssignedTo: '',
     MailSubject: psClean_(o.MailSubject, 120), MailBody: psClean_(o.MailBody, 4000, true),
+    Peer: psClean_(o.Peer, 120),
   };
   if (!r.Name) return null;
   r.Contacts = JSON.stringify(psContactsClean_(o.Contacts));
@@ -12173,6 +12174,10 @@ function psMergeInto_(ex, inc, update) {
   if (inc.Contacts && psContactsMerge_(ex, inc.Contacts)) changed = true;
   if (!ex.Notes && inc.Notes) {
     ex.Notes = inc.Notes;
+    changed = true;
+  }
+  if (!ex.Peer && inc.Peer) {
+    ex.Peer = inc.Peer; // 可能是同業的說明：只補空白
     changed = true;
   }
   if (!ex.MailBody && inc.MailBody) {
@@ -13159,6 +13164,61 @@ var PS_MAIL_DEFAULTS = {
   strategy: '如果評估後發現對方與鑫堡在機械設備、運動控制、技術整合或專案配合上沒有明確的互補合作機會，就不勉強尋找合作切入點，直接以 AOI 生產線瑕疵檢測作為主要推廣方向。\n依照以下原則撰寫：\n1. 有明確合作互補性：主打雙方技術整合、機械設備合作、運動控制或客戶轉介。\n2. 對方本身是設備商或自動化廠商：主打 AOI 作為設備選配模組，協助客戶增加視覺檢測功能。\n3. 對方是製造商或工廠：直接推廣 AOI 生產線檢測，包含外觀瑕疵、尺寸量測、異物檢測、OCR／條碼辨識及自動化分選。\n4. 雙方沒有明確合作關聯：不硬談合作，直接介紹鑫堡的 AOI 檢測方案，爭取產線檢測需求。\n核心原則：以實際商業機會為主，不為了談合作而談合作；AOI 是主要業務，優先爭取檢測設備導入機會。',
 };
 
+// 開發信模板（4 款）：依名單「同業 / 設備商 / 一般使用者 / 其他」自動選一款。
+// {公司} = 對方公司簡稱（去掉「股份有限公司」）、{寄件人} = 寄信設定的自我介紹名字、{產品} = 名單上的產品（沒有就寫「相關產品」）。
+// 署名不寫在模板裡，系統會自動接在最後。AI 寫信時以模板為骨架、依官網內容個人化；沒有 AI 或 AI 失敗時直接套模板。
+var PS_MAIL_TPLS = [
+  { key: 'peer', label: '同業（推相機鏡頭光源、運動控制）' },
+  { key: 'equip', label: '設備商（推軟硬體整合、客製化、自薦視覺整合商）' },
+  { key: 'user', label: '一般客戶（介紹視覺可以做到的事）' },
+  { key: 'other', label: '其他（公版）' },
+];
+var PS_MAIL_TPL_DEFAULTS = {
+  peer: {
+    subject: '鑫堡 CETUS｜工業相機、鏡頭、光源與運動控制產品供應合作',
+    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}。\n\n鑫堡長期供應與整合工業相機、鏡頭、光源等機器視覺零組件，同時也提供運動控制產品，包含運動控制卡、EtherCAT 控制器、線性馬達及伺服驅動。了解到貴公司同樣深耕視覺檢測領域，想向您介紹我們在零組件與運動控制上可以提供的協助：\n\n1. 相機、鏡頭、光源：多品牌、多規格可選，可依專案協助選型與替代料評估，交期與價格具競爭力。\n2. 運動控制：運動控制卡、EtherCAT 控制器、線性馬達與伺服驅動，可搭配貴公司的檢測設備做整機整合。\n3. 技術支援：提供樣品借測、打光與成像評估，協助縮短專案開發時間。\n\n若貴公司在專案上有備料、替代料或運動控制整合的需求，歡迎提供規格清單，我們協助評估報價，也很希望有機會安排時間交流。',
+  },
+  equip: {
+    subject: '鑫堡 CETUS｜為貴公司設備加上 AOI 視覺檢測的合作提案',
+    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}。\n\n鑫堡專注於工業機器視覺與 AOI 檢測系統整合，提供相機、鏡頭、光源等硬體，以及視覺演算法與客製化檢測軟體。了解到貴公司專精於{產品}，想跟您分享幾個合作方向：\n\n1. 軟硬體整合：依設備的檢測需求，提供從取像硬體選型到檢測軟體的完整方案，讓設備直接具備瑕疵檢測、尺寸量測、定位對位、OCR／條碼辨識等功能。\n2. 客製化開發：針對特殊工件、材質或產線節拍客製檢測流程與操作介面，並可與設備的 PLC／運動控制整合。\n3. 視覺整合合作夥伴：貴公司的客戶有視覺檢測需求時，鑫堡可以擔任貴公司的視覺整合商，從評估、打樣測試到現場導入全程配合，讓設備多一項附加價值。\n\n附件為公司 AOI 檢測系統簡介，若方便，希望能安排時間拜訪或線上交流，了解貴公司設備與客戶的需求。',
+  },
+  user: {
+    subject: '鑫堡 CETUS｜用 AOI 視覺檢測提升產線品質與效率',
+    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}。\n\n鑫堡專注於工業機器視覺與 AOI 檢測系統整合。了解到貴公司生產{產品}，產線上的人工目檢、量測與記錄工作，很多都可以交給視覺系統完成，例如：\n\n1. 外觀瑕疵檢測：刮傷、髒污、缺料、變形、異物等，即時判定並剔除不良品。\n2. 尺寸量測：非接觸式量測長度、孔徑、間距、平整度，數據自動記錄、可追溯。\n3. 定位與辨識：工件定位對位、OCR 字元與條碼辨識、混料防呆。\n4. 自動化分選：搭配輸送與分料機構，自動分出良品與不良品，減少人力負擔。\n\n我們可以先用貴公司的樣品做打光與取像測試，確認可行後再提出方案。若產線上有想改善的檢測項目，歡迎回信或安排時間交流。',
+  },
+  other: {
+    subject: '鑫堡 CETUS｜工業機器視覺與 AOI 檢測方案介紹',
+    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}。\n\n鑫堡股份有限公司（CETUS）主要從事工業機器視覺及 AOI 檢測系統整合，提供工業相機、鏡頭、光源、視覺演算法與客製化檢測軟體開發，也提供運動控制卡、EtherCAT 控制器、線性馬達及伺服驅動等運動控制產品。\n\nAOI 可處理的項目包含外觀瑕疵檢測、尺寸量測、定位辨識、異物檢測、OCR／條碼辨識及自動化分選。不論是產線導入檢測，或是設備整合視覺功能，我們都能從評估、打樣測試到現場導入提供完整協助。\n\n附件為公司簡介，若貴公司有相關需求或想進一步了解，歡迎回信或來電，我們很樂意安排時間交流。',
+  },
+};
+// 存在寄信設定裡的欄位名稱：tplPeerSubject / tplPeerBody …
+function psTplField_(key, part) {
+  return 'tpl' + key.charAt(0).toUpperCase() + key.slice(1) + (part === 'subject' ? 'Subject' : 'Body');
+}
+PS_MAIL_TPLS.forEach(function (t) {
+  PS_MAIL_DEFAULTS[psTplField_(t.key, 'subject')] = PS_MAIL_TPL_DEFAULTS[t.key].subject;
+  PS_MAIL_DEFAULTS[psTplField_(t.key, 'body')] = PS_MAIL_TPL_DEFAULTS[t.key].body;
+});
+
+/** 這家用哪一款模板：標了同業 → peer；設備商 → equip；一般使用者 → user；其他 → other。 */
+function psMailTplKind_(o) {
+  if (o && o.Peer) return 'peer';
+  var t = psTypeLetter_(o && o.Type);
+  return t === 'D' ? 'equip' : t === 'U' ? 'user' : 'other';
+}
+
+/** 模板套上這家的資料，回 { kind, label, subject, body（不含署名） }。 */
+function psMailTplFor_(cfg, o) {
+  var kind = psMailTplKind_(o);
+  var name = String((o && o.Name) || '').replace(/(股份)?有限公司$/, '') || '貴公司';
+  var prod = String((o && o.Products) || '').split(/[\n,，、;；]/)[0].trim().slice(0, 30) || '相關產品';
+  var fill = function (s) {
+    return String(s || '').replace(/\{公司\}/g, name).replace(/\{寄件人\}/g, cfg.sender).replace(/\{產品\}/g, prod);
+  };
+  var label = PS_MAIL_TPLS.filter(function (t) { return t.key === kind; })[0].label;
+  return { kind: kind, label: label, subject: fill(cfg[psTplField_(kind, 'subject')]), body: fill(cfg[psTplField_(kind, 'body')]) };
+}
+
 function psMailCfg_() {
   var o = {};
   try {
@@ -13251,15 +13311,19 @@ function psMailAttachOf_(link) {
 function handleProspectMailCfg(body) {
   var cfg = psMailCfg_();
   var att = psMailAttach_(cfg);
-  return { success: true, cfg: cfg, defaults: PS_MAIL_DEFAULTS, attach: att, attaches: psMailAttachList_(cfg) };
+  return { success: true, cfg: cfg, defaults: PS_MAIL_DEFAULTS, tpls: PS_MAIL_TPLS, attach: att, attaches: psMailAttachList_(cfg) };
 }
 
 function handleProspectMailCfgSave(body) {
   var inc = body.cfg || {};
   var next = {};
   var lim = { sender: 40, fromName: 60, signature: 600, attach: 300, attachUser: 300, attachSupplier: 300, attachMotion: 300, intro: 1500, strategy: 2500 };
+  PS_MAIL_TPLS.forEach(function (t) {
+    lim[psTplField_(t.key, 'subject')] = 120;
+    lim[psTplField_(t.key, 'body')] = 3000;
+  });
   Object.keys(lim).forEach(function (k) {
-    next[k] = typeof inc[k] === 'string' ? psClean_(inc[k], lim[k], k === 'signature' || k === 'intro' || k === 'strategy') : '';
+    next[k] = typeof inc[k] === 'string' ? psClean_(inc[k], lim[k], k === 'signature' || k === 'intro' || k === 'strategy' || /^tpl.*Body$/.test(k)) : '';
   });
   var badAtt = PS_MAIL_ATTACHES.filter(function (a) { return next[a.field] && !psDriveId_(next[a.field]); })[0];
   if (badAtt) return { success: false, message: '「' + badAtt.label + '」附件請貼 Google Drive 的檔案連結（或檔案 ID）；電腦上的路徑（例如 D:\\...）Apps Script 讀不到' };
@@ -13277,8 +13341,10 @@ function psMailDraft_(rec, pageText) {
   var cfg = psMailCfg_();
   var typeLetter = psTypeLetter_(rec.Type);
   var system = '你是鑫堡股份有限公司的業務開發信寫手。使用繁體中文，語氣專業、誠懇、簡潔，不誇大。只根據提供的官網文字談對方的能力，文字裡沒有寫的事一律不要編造。';
+  var tpl = psMailTplFor_(cfg, rec);
   var prompt = '【鑫堡簡介與可提供項目】\n' + cfg.intro +
     '\n\n【寫信原則】\n' + cfg.strategy +
+    '\n\n【這類對象的信件範本：' + tpl.label + '】（照範本的架構、段落與重點寫，依對方官網內容把介紹與合作方式改得具體；範本沒提到、官網也沒寫的事不要編）\n主旨：' + tpl.subject + '\n正文：\n' + tpl.body +
     '\n\n【對方資料】\n公司名稱：' + rec.Name + '\n類型：' + (PS_MAIL_TYPE_TEXT[typeLetter] || '未分類（請依官網內容判斷是設備商還是製造商）') +
     (rec.Products ? '\n登記產品：' + String(rec.Products).slice(0, 200) : '') + (rec.Category ? '\n產業類別：' + String(rec.Category).slice(0, 120) : '') +
     '\n\n【對方官網文字（節錄）】\n' + String(pageText || '').slice(0, PS_MAIL_TEXT_MAX) +
@@ -13367,14 +13433,18 @@ function handleProspectMailPreview(body) {
       genError = String(e.message || e).slice(0, 200);
     }
   }
+  var tplUsed = '';
   if (!o.MailBody) {
-    o.MailSubject = '鑫堡 AOI 檢測方案｜' + o.Name;
-    o.MailBody = '您好：\n\n\n' + cfg.signature;
+    // 沒有草稿（還沒產生或 AI 失敗）：直接套這類對象的模板，讓人改了就能寄
+    var t0 = psMailTplFor_(cfg, o);
+    o.MailSubject = t0.subject;
+    o.MailBody = t0.body + '\n\n' + cfg.signature;
+    tplUsed = t0.label;
   }
   var att = psMailAttach_(cfg);
   var toList = psMailTo_(o);
   var more = psEmailList_(o.ExtraContacts).filter(function (x) { return toList.indexOf(x) < 0; });
-  return { success: true, to: toList.join(', '), moreEmails: more, name: o.Name, subject: o.MailSubject, body: o.MailBody, generated: generated, hasDraft: hasDraft, genError: genError, draftAt: o.MailAt || '', sentAt: o.MailSentAt || '', attach: { configured: !!cfg.attach, ok: att.ok, name: att.name, message: att.message }, attaches: psMailAttachList_(cfg), attachDefault: psMailAttachDefault_(cfg, o), peer: o.Peer || '', myEmail: psMyEmail_(body), fromName: cfg.fromName };
+  return { success: true, to: toList.join(', '), moreEmails: more, name: o.Name, subject: o.MailSubject, body: o.MailBody, generated: generated, hasDraft: hasDraft, genError: genError, template: tplUsed, draftAt: o.MailAt || '', sentAt: o.MailSentAt || '', attach: { configured: !!cfg.attach, ok: att.ok, name: att.name, message: att.message }, attaches: psMailAttachList_(cfg), attachDefault: psMailAttachDefault_(cfg, o), peer: o.Peer || '', myEmail: psMyEmail_(body), fromName: cfg.fromName };
 }
 
 /** 登入者自己的 Email（測試寄出的預設收件人）。 */
@@ -14352,7 +14422,10 @@ function handleClaudeApi(body) {
     if (op === 'index') return claudeIndex_();
     if (op === 'mailCfg') {
       var cfg = psMailCfg_();
-      return { success: true, cfg: { sender: cfg.sender, intro: cfg.intro, strategy: cfg.strategy, signature: cfg.signature } };
+      var tpls = PS_MAIL_TPLS.map(function (t) {
+        return { key: t.key, label: t.label, subject: cfg[psTplField_(t.key, 'subject')], body: cfg[psTplField_(t.key, 'body')] };
+      });
+      return { success: true, cfg: { sender: cfg.sender, intro: cfg.intro, strategy: cfg.strategy, signature: cfg.signature, templates: tpls } };
     }
     if (op === 'importCheck') return handleProspectImportCheck({ rows: body.rows });
     if (op === 'import') return claudeImport_(body);

@@ -1245,6 +1245,7 @@ async function loadMail(regen) {
   mailHasDraft = !!res.hasDraft;
   if (res.generated) st.push('✨ 已依官網內容產生草稿，請確認後再寄出');
   else if (res.draftAt) st.push('草稿產生於 ' + res.draftAt);
+  else if (res.template) st.push('📄 已套用模板「' + res.template + '」，可直接改，或按「✨ 一鍵生成文案」讓 AI 依官網改寫');
   else if (!res.hasDraft && !res.genError) st.push('還沒有文案：按「✨ 一鍵生成文案」讀官網用 AI 寫一封（約 10～30 秒），或直接在下面手寫');
   if (res.genError) st.push('⚠️ 沒有產生文案：' + res.genError + '（可以直接在下面手寫）');
   if (res.sentAt) st.push('📨 這家已在 ' + res.sentAt + ' 寄過信，再寄會再寄一封');
@@ -1391,7 +1392,50 @@ async function openMailCfg() {
   document.getElementById('pmc-sig').value = c.signature;
   document.getElementById('pmc-intro').value = c.intro;
   document.getElementById('pmc-strategy').value = c.strategy;
+  renderMailTpls(r.tpls || [], c, r.defaults || {});
   showMailAttach(r.attaches);
+}
+
+/** 信件模板欄位名稱，和後端 psTplField_ 一致：tplPeerSubject / tplPeerBody。 */
+function tplField(key, part) {
+  return 'tpl' + key.charAt(0).toUpperCase() + key.slice(1) + (part === 'subject' ? 'Subject' : 'Body');
+}
+let pmcTplKeys = [];
+function renderMailTpls(tpls, cfg, defaults) {
+  const box = document.getElementById('pmc-tpls');
+  if (!box) return;
+  pmcTplKeys = tpls.map((t) => t.key);
+  box.innerHTML = tpls
+    .map(
+      (t, i) => `<details class="pmc-tpl" ${i === 0 ? 'open' : ''}>
+  <summary>${i + 1}. ${e(t.label)}</summary>
+  <label class="ps-label">主旨</label>
+  <input type="text" id="pmc-tpl-${e(t.key)}-subject" maxlength="120">
+  <label class="ps-label">內文</label>
+  <textarea id="pmc-tpl-${e(t.key)}-body" rows="10"></textarea>
+  <button type="button" class="btn-small" data-tpl-reset="${e(t.key)}">恢復預設</button>
+</details>`
+    )
+    .join('');
+  tpls.forEach((t) => {
+    document.getElementById(`pmc-tpl-${t.key}-subject`).value = cfg[tplField(t.key, 'subject')] || '';
+    document.getElementById(`pmc-tpl-${t.key}-body`).value = cfg[tplField(t.key, 'body')] || '';
+  });
+  box.querySelectorAll('[data-tpl-reset]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const k = b.dataset.tplReset;
+      document.getElementById(`pmc-tpl-${k}-subject`).value = defaults[tplField(k, 'subject')] || '';
+      document.getElementById(`pmc-tpl-${k}-body`).value = defaults[tplField(k, 'body')] || '';
+    })
+  );
+}
+function readMailTpls() {
+  const out = {};
+  pmcTplKeys.forEach((k) => {
+    out[tplField(k, 'subject')] = document.getElementById(`pmc-tpl-${k}-subject`).value.trim();
+    out[tplField(k, 'body')] = document.getElementById(`pmc-tpl-${k}-body`).value.trim();
+  });
+  return out;
 }
 
 const PMC_ATT = [['pmc-att-equip', 'attach', 'equip'], ['pmc-att-user', 'attachUser', 'user'], ['pmc-att-supplier', 'attachSupplier', 'supplier'], ['pmc-att-motion', 'attachMotion', 'motion']];
@@ -1415,6 +1459,7 @@ async function saveMailCfg() {
     signature: document.getElementById('pmc-sig').value.trim(),
     intro: document.getElementById('pmc-intro').value.trim(),
     strategy: document.getElementById('pmc-strategy').value.trim(),
+    ...readMailTpls(),
   };
   const r = await callApi('prospectMailCfgSave', { cfg });
   if (!r || !r.success) {

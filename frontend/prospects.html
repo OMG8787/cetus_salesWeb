@@ -5,7 +5,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>開發名單庫 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261204b" />
+<link rel="stylesheet" href="style.css?v=20261204c" />
 <link rel="stylesheet" href="dark.css?v=20261111b" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
@@ -290,6 +290,9 @@
     <textarea id="pmc-intro" rows="5" maxlength="1500"></textarea>
     <label class="ps-label" for="pmc-strategy">寫信原則（AI 依對方是設備商、製造商或沒有關聯，決定主打什麼）</label>
     <textarea id="pmc-strategy" rows="9" maxlength="2500"></textarea>
+    <div class="ps-label" style="margin-top:14px;">信件模板（4 款，依名單自動選：標了同業 → 同業；設備商 → 設備商；一般使用者 → 一般客戶；其他 → 公版）</div>
+    <div class="calc-hint">可用的代入字：<b>{公司}</b> 對方公司簡稱、<b>{寄件人}</b> 上面的自我介紹名字、<b>{產品}</b> 名單上的產品。署名會自動接在最後，模板裡不用寫。AI 寫信時以模板為骨架、依對方官網改寫；沒有 AI 時預覽直接套模板。</div>
+    <div id="pmc-tpls"></div>
     <div class="pcv-btns" style="margin-top:10px;"><button type="button" class="ps-btn ps-btn-primary" onclick="saveMailCfg()">💾 儲存</button> <span id="pmc-msg" class="calc-hint"></span></div>
   </div>
 </div>
@@ -363,6 +366,6 @@
 <script src="alerts.js?v=20261112d"></script>
 <script src="prospects-lib.js?v=20261118a"></script>
 <script src="cardpeople.js?v=20261119a"></script>
-<script src="prospects.js?v=20261119a"></script>
+<script src="prospects.js?v=20261204a"></script>
 </body>
 </html>

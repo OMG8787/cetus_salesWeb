@@ -76,7 +76,7 @@ const a = find('翔笙');
 ok(a.HasMail === 0 && a.MailBody === undefined, '列表：不帶信件全文，只有 HasMail 旗標');
 const n0 = calls.ai;
 r = call('handleProspectMailPreview', { key: a.Key, row: a.RowIndex });
-ok(r.success && !r.generated && !r.hasDraft && calls.ai === n0 && /MY-SIG/.test(r.body) && r.to === 'sales@cam.com.tw', '開啟預覽不呼叫 AI：沒有草稿就給空白信件（只有署名）');
+ok(r.success && !r.generated && !r.hasDraft && calls.ai === n0 && /MY-SIG/.test(r.body) && r.to === 'sales@cam.com.tw', '開啟預覽不呼叫 AI：沒有草稿就套模板（署名接在最後）');
 ok(find('翔笙').HasMail === 0, '只開預覽不會存草稿');
 r = call('handleProspectMailPreview', { key: a.Key, row: a.RowIndex, regen: true });
 ok(r.success && r.generated && r.hasDraft && r.to === 'sales@cam.com.tw' && /AOI 視覺/.test(r.subject) && /翔笙精密機械團隊您好/.test(r.body), '預覽：產生草稿（收件人、主旨、內容）');
@@ -273,5 +273,38 @@ ctx.CacheService.getScriptCache().remove('psmail:' + mc.Key); // 前面剛寄過
 nb2 = sent.length;
 r = call('handleProspectMailSend', { key: mc.Key, row: mc.RowIndex, to: 'sales@multi.com.tw、qa@multi.com.tw', subject: '多窗口主旨', body: BODY, attachKey: 'none' });
 ok(r.success && sent[nb2].to === 'sales@multi.com.tw,qa@multi.com.tw', '確認寄出：頓號分隔也會寄給全部');
+
+// ---- 信件模板（4 款）：依同業 / 設備商 / 一般使用者 / 其他自動選 ----
+ok(/設備商（推軟硬體整合/.test(prompt1) && /視覺整合合作夥伴/.test(prompt1), '給 AI 的提示：附上這類對象（設備商）的信件範本');
+cfg = call('handleProspectMailCfg', {});
+ok(cfg.tpls.length === 4 && ['peer', 'equip', 'user', 'other'].every((k) => cfg.tpls.some((t) => t.key === k)) && /相機、鏡頭、光源/.test(cfg.cfg.tplPeerBody) && /運動控制/.test(cfg.cfg.tplPeerBody) && /視覺整合/.test(cfg.cfg.tplEquipBody) && /外觀瑕疵/.test(cfg.cfg.tplUserBody) && cfg.cfg.tplOtherSubject, '預設 4 款模板：同業推相機鏡頭光源＋運動控制、設備商自薦整合商、一般客戶介紹視覺能做的事、公版');
+ok(ctx.psMailTplKind_({ Peer: '也做 AOI', Type: '設備商' }) === 'peer' && ctx.psMailTplKind_({ Type: '設備商' }) === 'equip' && ctx.psMailTplKind_({ Type: '一般使用者' }) === 'user' && ctx.psMailTplKind_({}) === 'other', '選模板：同業優先，其次設備商 / 一般使用者，其他用公版');
+call('handleProspectImport', { source: '模板測試', rows: [
+  rec('模板同業視覺股份有限公司', { RegNo: 'T1', Email: 'a@t1.com.tw', Type: '設備商', Peer: '本身也賣 AOI' }),
+  rec('模板設備股份有限公司', { RegNo: 'T2', Email: 'a@t2.com.tw', Type: '設備商', Products: '點膠機、塗佈機' }),
+  rec('模板工廠股份有限公司', { RegNo: 'T3', Email: 'a@t3.com.tw', Type: '一般使用者', Products: '射出成型零件' }),
+  rec('模板其他有限公司', { RegNo: 'T4', Email: 'a@t4.com.tw' }),
+] });
+const tp = (q) => { const x = find(q); return call('handleProspectMailPreview', { key: x.Key, row: x.RowIndex }); };
+r = tp('模板同業');
+ok(r.success && !r.hasDraft && /同業/.test(r.template) && /相機、鏡頭、光源/.test(r.body) && /^模板同業視覺團隊您好/.test(r.body) && /Austin/.test(r.body) && r.body.endsWith(call('handleProspectMailCfg', {}).cfg.signature) && r.subject === ctx.PS_MAIL_DEFAULTS.tplPeerSubject, '沒有草稿：同業套同業模板，換上公司簡稱、寄件人，接署名');
+r = tp('模板設備');
+ok(/設備商/.test(r.template) && /專精於點膠機/.test(r.body) && /視覺整合合作夥伴/.test(r.body), '設備商模板：{產品} 換成名單產品的第一項');
+r = tp('模板工廠');
+ok(/一般客戶/.test(r.template) && /生產射出成型零件/.test(r.body) && /外觀瑕疵檢測/.test(r.body), '一般客戶模板');
+r = tp('模板其他');
+ok(/公版/.test(r.template) && /AOI 可處理的項目/.test(r.body) && !/\{/.test(r.body), '其他用公版；沒有留下未替換的 {變數}');
+ok(find('模板其他').HasMail === 0, '套模板只是預覽，不會自動存成草稿');
+const cfgNow = call('handleProspectMailCfg', {}).cfg;
+const sigNow = cfgNow.signature;
+r = call('handleProspectMailCfgSave', { cfg: Object.assign({}, call('handleProspectMailCfg', {}).cfg, { tplOtherSubject: '自訂主旨', tplOtherBody: '{公司}您好，我是{寄件人}，自訂內容。' }) });
+ok(r.success && r.cfg.tplOtherBody === '{公司}您好，我是{寄件人}，自訂內容。' && r.cfg.signature === sigNow && r.cfg.attach === cfgNow.attach && r.cfg.attachUser === cfgNow.attachUser, '模板可以改，存模板不會弄丟署名與附件');
+r = tp('模板其他');
+ok(r.subject === '自訂主旨' && /^模板其他您好，我是Austin，自訂內容。/.test(r.body), '預覽用改過的模板');
+call('handleProspectMailCfgSave', { cfg: Object.assign({}, call('handleProspectMailCfg', {}).cfg, { tplOtherSubject: '', tplOtherBody: '' }) });
+ok(call('handleProspectMailCfg', {}).cfg.tplOtherBody === ctx.PS_MAIL_DEFAULTS.tplOtherBody, '模板清空 = 恢復預設');
+ok(find('模板同業').Peer === '本身也賣 AOI', '匯入時可帶「可能同業」說明（Peer）');
+call('handleProspectImport', { source: '模板測試2', rows: [rec('模板同業視覺股份有限公司', { RegNo: 'T1', Peer: '別的說明' }), rec('模板設備股份有限公司', { RegNo: 'T2', Peer: '後來發現也做檢測' })] });
+ok(find('模板同業').Peer === '本身也賣 AOI' && find('模板設備').Peer === '後來發現也做檢測', '再匯入：同業說明只補空白，不覆蓋');
 
 console.log('prospects-mail checks passed: ' + pass);
