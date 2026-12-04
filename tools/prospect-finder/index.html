@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<title>撈客戶（本機版）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; background: #f1f5f9; color: #1f2937; font-size: 14px; }
+  header { background: #005cb9; color: #fff; padding: 12px 20px; display: flex; align-items: center; gap: 14px; }
+  header h1 { font-size: 18px; margin: 0; }
+  header small { opacity: .85; }
+  main { max-width: 1300px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+  .panel { background: #fff; border: 1px solid #dbe4f0; border-radius: 8px; padding: 14px; }
+  label { display: block; margin: 0 0 10px; font-weight: 600; }
+  label small { font-weight: 400; color: #6b7280; }
+  input, select, textarea { width: 100%; padding: 7px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; margin-top: 4px; }
+  textarea { resize: vertical; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 0; background: #005cb9; color: #fff; cursor: pointer; }
+  button.sec { background: #e2e8f0; color: #1f2937; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #log { background: #0f172a; color: #cbd5e1; font-family: Consolas, monospace; font-size: 12px; height: 220px; overflow: auto; padding: 8px; border-radius: 6px; white-space: pre-wrap; margin-top: 10px; }
+  .hint { color: #6b7280; font-size: 12px; line-height: 1.6; }
+  .warn { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; padding: 8px 10px; border-radius: 6px; margin: 8px 0; white-space: pre-wrap; }
+  .ok { background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; padding: 8px 10px; border-radius: 6px; margin: 8px 0; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border-bottom: 1px solid #e5e7eb; padding: 6px; text-align: left; vertical-align: top; }
+  th { background: #f8fafc; position: sticky; top: 0; }
+  td small { display: block; color: #6b7280; }
+  tr.dup td { color: #9ca3af; }
+  .tag { display: inline-block; font-size: 11px; border-radius: 4px; padding: 0 5px; margin: 1px 2px 1px 0; }
+  .tag.dup { background: #e5e7eb; color: #374151; }
+  .tag.peer { background: #fee2e2; color: #991b1b; }
+  .tablewrap { max-height: calc(100vh - 260px); overflow: auto; margin-top: 10px; }
+  a { color: #005cb9; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🔎 撈客戶（本機版）</h1>
+  <small>用你電腦上登入的 Claude Code（Pro 方案額度）上網找潛在客戶，勾選後匯入系統「開發名單庫」</small>
+</header>
+<main>
+  <div class="panel">
+    <div id="env"></div>
+    <label>客戶類型
+      <select id="type">
+        <option value="設備商">設備商（自己蓋機台，可整合 AOI）</option>
+        <option value="一般使用者">一般使用者（工廠自己要用 AOI）</option>
+        <option value="">都可以</option>
+      </select>
+    </label>
+    <label>產業 / 關鍵字 <small>例如：PCB 鑽孔機、點膠機、鋰電池、食品包裝</small>
+      <input id="keyword" placeholder="空白＝讓 Claude 自己挑適合 AOI 的產業" />
+    </label>
+    <label>地區 <input id="region" value="台灣" /></label>
+    <div class="row">
+      <label style="flex:1">家數 <small>（1–30）</small><input id="count" type="number" min="1" max="30" value="10" /></label>
+      <label style="flex:1">模型
+        <select id="model">
+          <option value="">預設</option>
+          <option value="sonnet">Sonnet（省額度）</option>
+          <option value="opus">Opus（較仔細）</option>
+          <option value="haiku">Haiku（最省）</option>
+        </select>
+      </label>
+    </div>
+    <label>其他要求 <small>（選填）</small>
+      <textarea id="extra" rows="3" placeholder="例如：要有業務信箱、員工 50 人以上、只要上市櫃、排除貿易商"></textarea>
+    </label>
+    <div class="row">
+      <button id="go" onclick="startSearch()">開始找</button>
+      <button id="stop" class="sec" onclick="stopSearch()" disabled>停止</button>
+      <span id="elapsed" class="hint"></span>
+    </div>
+    <div id="log"></div>
+    <p class="hint">每次搜尋會用掉 Claude 方案的用量（家數越多、用 Opus 越多）。到上限時要等額度重置。<br>
+      系統裡已經有的公司會標「系統已有」並預設不勾；匯入時系統還會再擋一次重複，只新增、不覆蓋，已是客戶或隱藏的自動略過。</p>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <b id="summary">還沒有結果</b>
+      <span style="flex:1"></span>
+      <label style="margin:0;font-weight:400" class="row">來源 <input id="source" style="width:200px;margin:0" /></label>
+      <button id="importBtn" onclick="doImport()" disabled>匯入勾選的到開發名單</button>
+    </div>
+    <div id="msg"></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th><input type="checkbox" id="all" onclick="toggleAll(this.checked)" /></th><th>公司</th><th>聯絡方式</th><th>產業 / 產品</th><th>為什麼適合</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let jobId = '';
+  let companies = [];
+  let searchType = '';
+  let timer = null;
+
+  async function api(path, body) {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PF': '1' }, body: JSON.stringify(body || {}) });
+    return r.json();
+  }
+
+  function el(tag, attrs, kids) {
+    const n = document.createElement(tag);
+    Object.entries(attrs || {}).forEach(([k, v]) => { if (k === 'text') n.textContent = v; else if (k === 'class') n.className = v; else n.setAttribute(k, v); });
+    (kids || []).forEach((c) => c && n.append(c));
+    return n;
+  }
+
+  function msg(text, kind) {
+    $('msg').innerHTML = '';
+    if (text) $('msg').append(el('div', { class: kind || 'warn', text }));
+  }
+
+  async function checkEnv() {
+    const r = await (await fetch('/api/status')).json();
+    const box = $('env');
+    box.innerHTML = '';
+    if (!r.claude) box.append(el('div', { class: 'warn', text: '找不到 Claude Code。請先安裝（npm i -g @anthropic-ai/claude-code），在命令提示字元執行 claude，用 /login 登入你的 Pro 帳號，再重開這個視窗。' }));
+    if (!r.hasKey) box.append(el('div', { class: 'warn', text: '找不到系統的 Claude 專用金鑰（.claude/claude-key.txt），可以找客戶，但不能比對重複、不能匯入。' }));
+  }
+
+  async function startSearch() {
+    const body = { type: $('type').value, keyword: $('keyword').value.trim(), region: $('region').value.trim(), count: $('count').value, model: $('model').value, extra: $('extra').value.trim() };
+    msg('');
+    const r = await api('/api/search', body);
+    if (!r.success) return msg(r.message);
+    jobId = r.id;
+    searchType = body.type;
+    $('source').value = '本機撈客戶：' + (body.keyword || '自選產業');
+    $('go').disabled = true;
+    $('stop').disabled = false;
+    $('log').textContent = '';
+    clearInterval(timer);
+    timer = setInterval(poll, 1500);
+  }
+
+  async function stopSearch() {
+    await api('/api/cancel', { id: jobId });
+  }
+
+  async function poll() {
+    const r = await (await fetch('/api/job?id=' + encodeURIComponent(jobId))).json();
+    if (!r.success) return;
+    $('log').textContent = r.log.join('\n');
+    $('log').scrollTop = $('log').scrollHeight;
+    $('elapsed').textContent = `已經 ${Math.floor(r.elapsed / 60)} 分 ${r.elapsed % 60} 秒`;
+    if (r.status === 'running') return;
+    clearInterval(timer);
+    $('go').disabled = false;
+    $('stop').disabled = true;
+    if (r.status === 'error') msg(r.error);
+    if (r.status === 'done' && r.result) {
+      companies = r.result.companies || [];
+      render();
+      if (r.result.note) msg('Claude 的說明：' + r.result.note, 'ok');
+    }
+  }
+
+  function safeUrl(u) {
+    const s = String(u || '').trim();
+    if (!s) return '';
+    return /^https?:\/\//i.test(s) ? s : 'https://' + s;
+  }
+
+  function render() {
+    const tb = $('rows');
+    tb.innerHTML = '';
+    companies.forEach((c, i) => {
+      c._on = c._on === undefined ? !c.dup : c._on;
+      const cb = el('input', { type: 'checkbox' });
+      cb.checked = c._on;
+      cb.onchange = () => { c._on = cb.checked; updateSummary(); };
+      const web = safeUrl(c.website);
+      const nameCell = el('td', {}, [
+        el('b', { text: c.name }),
+        c.nameEn && c.nameEn !== c.name ? el('small', { text: c.nameEn }) : null,
+        c.dup ? el('span', { class: 'tag dup', text: '系統已有（' + c.dup + '）' }) : null,
+        c.peerRisk ? el('span', { class: 'tag peer', text: '可能是同業' }) : null,
+        web ? el('small', {}, [el('a', { href: web, target: '_blank', rel: 'noopener', text: c.website })]) : null,
+        c.taxId ? el('small', { text: '統編 ' + c.taxId }) : null,
+      ]);
+      const contact = el('td', {}, [
+        c.phone ? el('div', { text: '☎ ' + c.phone }) : null,
+        c.email ? el('div', { text: '✉ ' + c.email }) : null,
+        c.contact ? el('div', { text: '👤 ' + c.contact }) : null,
+        c.address ? el('small', { text: c.address }) : null,
+      ]);
+      const src = safeUrl(c.sourceUrl);
+      tb.append(el('tr', { class: c.dup ? 'dup' : '' }, [
+        el('td', {}, [cb]),
+        nameCell,
+        contact,
+        el('td', {}, [el('div', { text: c.category || '' }), el('small', { text: c.products || '' })]),
+        el('td', {}, [el('div', { text: c.reason || '' }), src ? el('small', {}, ['來源：', el('a', { href: src, target: '_blank', rel: 'noopener', text: '開啟' })]) : null]),
+      ]));
+    });
+    updateSummary();
+  }
+
+  function updateSummary() {
+    const on = companies.filter((c) => c._on).length;
+    $('summary').textContent = companies.length ? `找到 ${companies.length} 家，系統已有 ${companies.filter((c) => c.dup).length} 家，勾選 ${on} 家` : '還沒有結果';
+    $('importBtn').disabled = !on;
+    $('all').checked = on && on === companies.length;
+  }
+
+  function toggleAll(v) {
+    companies.forEach((c) => (c._on = v));
+    render();
+  }
+
+  async function doImport() {
+    const list = companies.filter((c) => c._on);
+    if (!list.length) return;
+    const peers = list.filter((c) => c.peerRisk).length;
+    if (!confirm(`要把勾選的 ${list.length} 家匯入開發名單庫嗎？${peers ? `\n其中 ${peers} 家可能是同業，會在備註標明。` : ''}\n（只新增，不覆蓋既有資料）`)) return;
+    $('importBtn').disabled = true;
+    const r = await api('/api/import', { companies: list, source: $('source').value.trim(), type: searchType });
+    $('importBtn').disabled = false;
+    if (!r.success) return msg('匯入失敗：' + (r.message || ''));
+    const skipped = (r.skipped || []).map((s) => `${s.name}（${({ customer: '已是客戶', hidden: '已隱藏', exist: '系統已有', dup: '這批重複', invalid: '資料不完整' })[s.status] || s.status}）`);
+    msg(`匯入完成：新增 ${r.added || 0} 家${r.merged ? `、補資料 ${r.merged} 家` : ''}${skipped.length ? `\n略過：${skipped.join('、')}` : ''}`, 'ok');
+    list.forEach((c) => { c.dup = c.dup || '剛匯入'; c._on = false; });
+    render();
+  }
+
+  checkEnv();
+</script>
+</body>
+</html>

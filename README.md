@@ -391,3 +391,4 @@ cd linebot && npm run typecheck && npm test   # 機器人伺服器：檢索 / �
 - **能做的**（`action: claudeApi` + `op`）：`list` 讀未處理名單（可只看設備商 / 沒草稿的）、`index` 全部名單的名稱 / 官網 / 統編（匯入前比對）、`mailCfg` 寫信原則與署名、`importCheck` 匯入前檢查、`import` 匯入（只新增不存在的，已存在的只補空白；已是客戶、隱藏名單一律略過；來源標「Claude代查：…」）、`fill` 寫回官網 / 電話 / Email / 聯絡人 / 產品（只補空白）與開發信草稿（已有草稿不覆蓋）。
 - **不能做的**：刪除、寄信、改開發狀態、覆蓋已有資料、取消隱藏。
 - **本機工具**：`node tools/claude-api.js <op> [JSON 或 @檔案]`，金鑰放環境變數 `CLAUDE_KEY` 或 `.claude/claude-key.txt`（已 gitignore）。
+- **本機撈客戶視窗**：雙擊根目錄 `撈客戶.bat`（需要 Node 20 以上、已安裝並用 `/login` 登入的 Claude Code）。會開一個只在本機的網頁（`tools/prospect-finder/`，127.0.0.1:18940 起）：選客戶類型、產業關鍵字、地區、家數（1–30）、模型 → 呼叫本機 `claude -p`（用你登入的 Pro / Max 訂閱額度，不用 API 金鑰；只開 WebSearch / WebFetch，工作資料夾是暫存空資料夾）上網找公司並開官網確認 → 用 `index` 比對系統名單（名稱 / 官網網域 / 統編）標出「系統已有」→ 勾選後用 `import` 匯入（來源「Claude代查：…」，備註寫適合原因、資料來源、可能同業警告）。關掉黑色視窗就停止。每次搜尋都會用掉訂閱方案的用量。

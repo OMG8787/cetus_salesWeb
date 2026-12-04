@@ -126,3 +126,10 @@
 - 修正：空白改成佔滿整列（grid-column 1/-1）並插在該列第一張前面；圖片區塊新增「圖片比例：保持原圖比例」（fit=natural），建議書預設用原比例。實測 40 種文字長度（31 種有推頁）圖片都同列、順序正確。
 - 合併：altplan.html 改成轉跳 `evalreport.html?altplan=<id|last>`；刪 altplan.js、altplan.css（功能搬進 evalreport-altplan.js 的「🔎 替代方案工具」分頁）；altplan-render.js 只留舊草稿轉換 apToReport；導覽列連結全部改成 evalreport.html?altplan=last。建議書模式隱藏案件相關按鈕，上方改成建議書清單＋新建議書＋刪除。
 - 驗證（無頭 Chrome 示範模式）：舊網址轉跳、新範本、找型號填入需求、帶入類別（規格 / 問題 / 比較列）、加兩個方案（比較表多兩欄）、圖片並排、勾沒有型號、原廠供應商警告、複製問題、新增 / 切換 / 重新整理 / 刪除、舊版草稿轉換、一般評估報告不受影響；無 console 錯誤。
+
+## 2026-12-05 本機「撈客戶」視窗（撈客戶.bat，不用部署）
+- 使用者原話：「幫我做一個本機板的撈客戶視窗，直接在此專案多一個.bat直接執行，連接你的pro方案來使用token」
+- 說明：Pro 訂閱不能直接呼叫 API（API 另計費）；做法是呼叫本機已登入的 Claude Code `claude -p`（實測 init 的 apiKeySource = none，即用訂閱登入）。
+- 新檔：`撈客戶.bat`、`tools/prospect-finder/server.js`（Node 內建模組、只聽 127.0.0.1、檢查 Host、POST 要帶 X-PF 標頭）、`tools/prospect-finder/index.html`。claude 參數：stream-json＋--json-schema 結構化輸出、只開 WebSearch / WebFetch、--setting-sources "" ＋ --strict-mcp-config ＋ --disable-slash-commands（每次固定內容從約 52k 降到約 11k token）、工作資料夾是暫存空資料夾。比對重複用 claude-api `index`（名稱 / 官網網域 / 統編），匯入用 claude-api `import`（只新增不覆蓋）。
+- 驗證：實際跑 haiku 找 2 家點膠機設備商，140 秒，2 家都開過官網、1 家標可能同業、0 家重複；畫面在無頭 Chrome 檢查（系統已有預設不勾、網頁資料用 textContent 不會插入 HTML）。**匯入沒有實際按**（會寫進正式名單），請使用者第一次用時自己確認。
+- 待辦（hook 提醒）：超過 800 行的 9 個檔（bot.js、evalreport.js、demo.js、calc.js、prospects.js 等）要拆，等使用者同意後一次拆一個。
