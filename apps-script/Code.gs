@@ -13128,8 +13128,8 @@ function handleProspectEnrich(body) {
       wrote = o;
       results.push({ key: o.Key, name: o.Name, status: res.status, note: res.note, website: o.Website, email: o.Email, phone: o.Phone, extra: o.ExtraContacts });
     });
-    // 同時產生寄信內容：要有信箱、讀到官網文字、沒標拒絕聯絡、還沒有草稿才寫（AI 呼叫在鎖外面）
-    if (wrote && body.mail && res.pageText && wrote.Email && !wrote.Optout && !wrote.MailBody) {
+    // 同時產生寄信內容：讀到官網文字、沒標拒絕聯絡、還沒有草稿才寫（沒有信箱也寫，可以貼到官網聯絡表單；AI 呼叫在鎖外面）
+    if (wrote && body.mail && res.pageText && !wrote.Optout && !wrote.MailBody) {
       var last = results[results.length - 1];
       try {
         var d = psMailDraft_(wrote, res.pageText);
@@ -13207,9 +13207,15 @@ function psMailTplKind_(o) {
   return t === 'D' ? 'equip' : t === 'U' ? 'user' : 'other';
 }
 
-/** 模板套上這家的資料，回 { kind, label, subject, body（不含署名） }。 */
-function psMailTplFor_(cfg, o) {
-  var kind = psMailTplKind_(o);
+/** 前端指定的模板款式（peer / equip / user / other），不合法回空字串。 */
+function psMailTplPick_(k) {
+  k = String(k || '');
+  return PS_MAIL_TPLS.some(function (t) { return t.key === k; }) ? k : '';
+}
+
+/** 模板套上這家的資料，回 { kind, label, subject, body（不含署名） }。kind 有指定（業務手動切換）就用指定的，否則依名單自動選。 */
+function psMailTplFor_(cfg, o, kind) {
+  kind = psMailTplPick_(kind) || psMailTplKind_(o);
   var name = String((o && o.Name) || '').replace(/(股份)?有限公司$/, '') || '貴公司';
   var prod = String((o && o.Products) || '').split(/[\n,，、;；]/)[0].trim().slice(0, 30) || '相關產品';
   var fill = function (s) {
@@ -13260,8 +13266,9 @@ function psMailAttachList_(cfg) {
 }
 
 /** 這家預設帶哪個附件：同業 → 供應廠商、設備商 → 設備商推 AOI、其他 → 一般客戶 AOI；沒設定的就往下找有設定的，都沒有 → 不附。 */
-function psMailAttachDefault_(cfg, o) {
-  var want = o && o.Peer ? 'supplier' : psTypeLetter_(o && o.Type) === 'D' ? 'equip' : 'user';
+function psMailAttachDefault_(cfg, o, kind) {
+  kind = psMailTplPick_(kind);
+  var want = kind ? { peer: 'supplier', equip: 'equip', user: 'user', other: 'user' }[kind] : o && o.Peer ? 'supplier' : psTypeLetter_(o && o.Type) === 'D' ? 'equip' : 'user';
   var order = [want, 'equip', 'user', 'supplier', 'motion'];
   for (var i = 0; i < order.length; i++) {
     var a = PS_MAIL_ATTACHES.filter(function (x) { return x.key === order[i]; })[0];
@@ -13335,17 +13342,20 @@ function handleProspectMailCfgSave(body) {
 var PS_MAIL_TYPE_TEXT = { D: '設備商 / 自動化廠商', U: '一般使用者（製造商 / 工廠）' };
 
 /** 依官網文字寫一封開發信，回 { subject, body（已含署名）, angle, model }。失敗丟出錯誤。 */
-function psMailDraft_(rec, pageText) {
+var PS_MAIL_KIND_TEXT = { peer: '同業（本身也做視覺 / 檢測相關，我們以零組件供應與合作為主）', equip: '設備商 / 自動化廠商', user: '一般使用者（製造商 / 工廠）' };
+
+function psMailDraft_(rec, pageText, kind) {
   var list = botAiList_();
   if (!list.length) throw new Error('還沒有設定 AI 模型：請到「BOT 設定 → AI 模型」填入 API Key');
   var cfg = psMailCfg_();
   var typeLetter = psTypeLetter_(rec.Type);
   var system = '你是鑫堡股份有限公司的業務開發信寫手。使用繁體中文，語氣專業、誠懇、簡潔，不誇大。只根據提供的官網文字談對方的能力，文字裡沒有寫的事一律不要編造。';
-  var tpl = psMailTplFor_(cfg, rec);
+  var tpl = psMailTplFor_(cfg, rec, kind);
+  var typeText = (psMailTplPick_(kind) && PS_MAIL_KIND_TEXT[kind]) || PS_MAIL_TYPE_TEXT[typeLetter] || '未分類（請依官網內容判斷是設備商還是製造商）';
   var prompt = '【鑫堡簡介與可提供項目】\n' + cfg.intro +
     '\n\n【寫信原則】\n' + cfg.strategy +
     '\n\n【這類對象的信件範本：' + tpl.label + '】（照範本的架構、段落與重點寫，依對方官網內容把介紹與合作方式改得具體；範本沒提到、官網也沒寫的事不要編）\n主旨：' + tpl.subject + '\n正文：\n' + tpl.body +
-    '\n\n【對方資料】\n公司名稱：' + rec.Name + '\n類型：' + (PS_MAIL_TYPE_TEXT[typeLetter] || '未分類（請依官網內容判斷是設備商還是製造商）') +
+    '\n\n【對方資料】\n公司名稱：' + rec.Name + '\n類型：' + typeText +
     (rec.Products ? '\n登記產品：' + String(rec.Products).slice(0, 200) : '') + (rec.Category ? '\n產業類別：' + String(rec.Category).slice(0, 120) : '') +
     '\n\n【對方官網文字（節錄）】\n' + String(pageText || '').slice(0, PS_MAIL_TEXT_MAX) +
     '\n\n【輸出格式】只輸出一行 JSON，不要加說明或 markdown：{"angle":"collab|equipment|factory|aoi","subject":"信件主旨","body":"信件正文"}\n' +
@@ -13419,11 +13429,12 @@ function handleProspectMailPreview(body) {
   var genError = '';
   var generated = false;
   var hasDraft = !!o.MailBody;
+  var pick = psMailTplPick_(body.tpl);
   if (body.regen === true) {
     try {
       var text = psMailSiteText_(o);
       if (!text) throw new Error(o.Website ? '讀不到官網內容（網站打不開，或 robots.txt 不允許讀取），沒有可以參考的資料' : '這家還沒有官網，沒有可以參考的資料（可以先用「找官網與聯絡方式」）');
-      var d = psMailDraft_(o, text);
+      var d = psMailDraft_(o, text, pick);
       psMailSaveDraft_(found.row, key, d);
       o.MailSubject = d.subject;
       o.MailBody = d.body;
@@ -13434,9 +13445,9 @@ function handleProspectMailPreview(body) {
     }
   }
   var tplUsed = '';
-  if (!o.MailBody) {
-    // 沒有草稿（還沒產生或 AI 失敗）：直接套這類對象的模板，讓人改了就能寄
-    var t0 = psMailTplFor_(cfg, o);
+  if (!o.MailBody || (pick && body.regen !== true)) {
+    // 沒有草稿（還沒產生或 AI 失敗）：直接套這類對象的模板，讓人改了就能寄；業務手動切換模板也走這裡（只回傳，不存）
+    var t0 = psMailTplFor_(cfg, o, pick);
     o.MailSubject = t0.subject;
     o.MailBody = t0.body + '\n\n' + cfg.signature;
     tplUsed = t0.label;
@@ -13444,7 +13455,7 @@ function handleProspectMailPreview(body) {
   var att = psMailAttach_(cfg);
   var toList = psMailTo_(o);
   var more = psEmailList_(o.ExtraContacts).filter(function (x) { return toList.indexOf(x) < 0; });
-  return { success: true, to: toList.join(', '), moreEmails: more, name: o.Name, subject: o.MailSubject, body: o.MailBody, generated: generated, hasDraft: hasDraft, genError: genError, template: tplUsed, draftAt: o.MailAt || '', sentAt: o.MailSentAt || '', attach: { configured: !!cfg.attach, ok: att.ok, name: att.name, message: att.message }, attaches: psMailAttachList_(cfg), attachDefault: psMailAttachDefault_(cfg, o), peer: o.Peer || '', myEmail: psMyEmail_(body), fromName: cfg.fromName };
+  return { success: true, to: toList.join(', '), moreEmails: more, name: o.Name, subject: o.MailSubject, body: o.MailBody, generated: generated, hasDraft: hasDraft, genError: genError, template: tplUsed, tplKind: pick || psMailTplKind_(o), tpls: PS_MAIL_TPLS, website: o.Website || '', draftAt: o.MailAt || '', sentAt: o.MailSentAt || '', attach: { configured: !!cfg.attach, ok: att.ok, name: att.name, message: att.message }, attaches: psMailAttachList_(cfg), attachDefault: psMailAttachDefault_(cfg, o, pick), peer: o.Peer || '', myEmail: psMyEmail_(body), fromName: cfg.fromName };
 }
 
 /** 登入者自己的 Email（測試寄出的預設收件人）。 */

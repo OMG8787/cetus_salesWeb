@@ -378,7 +378,7 @@ function renderRows() {
         <td class="ps-addr"><div><b>${e(r.City || '')}</b> <span class="calc-hint">${e(r.Address || '').replace(e(r.City || ''), '')}</span></div>${r.Owner ? `<div class="calc-hint">負責人 ${e(r.Owner)}</div>` : ''}</td>
         <td class="ps-contact">${contactHtml(r)}</td>
         <td class="ps-stage-cell"><select class="ps-stage" data-stage="${e(r.Stage)}" data-i="${i}" ${ro ? 'disabled' : ''}>${stageOpts}</select>${r.Optout ? '<div><span class="nc-badge">拒絕聯絡</span></div>' : ''}${followHtml(r)}${r.AssignedTo ? `<div class="ps-meta">👤 ${e(r.AssignedTo)}</div>` : ''}</td>
-        <td class="nc-act"><button type="button" class="btn-mini" onclick="openEdit(${i})">${ro ? '查看紀錄' : '📞 聯繫 / 紀錄'}</button>${!ro && r.Email && !r.Optout ? `<div><button type="button" class="btn-mini ps-mailbtn" title="${r.HasMail ? '已有依官網內容寫好的草稿' : '還沒有草稿，開啟後可按「一鍵生成文案」'}" onclick="openMail(${i})">✉️ 預覽/寄信${r.HasMail ? ' ✓' : ''}</button>${r.MailSentAt ? `<div class="calc-hint">已寄 ${e(String(r.MailSentAt).slice(0, 10))}</div>` : ''}</div>` : ''}${r.Hidden && !ro ? `<div><button type="button" class="btn-mini ps-unhide" onclick="setHidden([data.rows[${i}].Key], false)">↩ 取消隱藏</button></div>` : ''}</td>
+        <td class="nc-act"><button type="button" class="btn-mini" onclick="openEdit(${i})">${ro ? '查看紀錄' : '📞 聯繫 / 紀錄'}</button>${!ro && !r.Optout ? `<div><button type="button" class="btn-mini ps-mailbtn" title="${r.HasMail ? '已有依官網內容寫好的草稿' : '還沒有草稿，開啟後可按「一鍵生成文案」'}${psHasEmail(r) ? '' : '（沒有 Email：可以複製內文貼到官網聯絡表單）'}" onclick="openMail(${i})">${psHasEmail(r) ? '✉️ 預覽/寄信' : '✉️ 預覽/複製信件'}${r.HasMail ? ' ✓' : ''}</button>${r.MailSentAt ? `<div class="calc-hint">已寄 ${e(String(r.MailSentAt).slice(0, 10))}</div>` : ''}</div>` : ''}${r.Hidden && !ro ? `<div><button type="button" class="btn-mini ps-unhide" onclick="setHidden([data.rows[${i}].Key], false)">↩ 取消隱藏</button></div>` : ''}</td>
       </tr>`;
     })
     .join('');
@@ -1195,6 +1195,9 @@ function enrichScope() {
 }
 
 // ---------- 開發信：預覽 / 寄信 ----------
+function psHasEmail(r) {
+  return !!r.Email || String(r.Has || '').indexOf('E') > -1;
+}
 let mailRow = null;
 
 async function openMail(i) {
@@ -1216,21 +1219,52 @@ async function openMail(i) {
   document.getElementById('psm-msg').textContent = '';
   document.getElementById('psm-attach-sel').innerHTML = '';
   document.getElementById('psm-attach').textContent = '';
+  document.getElementById('psm-tpl').innerHTML = '';
+  mailTplPicked = '';
   setMailBusy(true);
   document.getElementById('ps-mail-modal').style.display = 'flex';
   await loadMail(false);
 }
 
 function setMailBusy(b) {
-  document.getElementById('psm-send').disabled = b;
-  document.getElementById('psm-test').disabled = b;
-  document.getElementById('psm-draft').disabled = b;
-  document.getElementById('psm-regen').disabled = b;
+  ['psm-send', 'psm-test', 'psm-draft', 'psm-regen', 'psm-tpl', 'psm-copy'].forEach((id) => (document.getElementById(id).disabled = b));
 }
 
-async function loadMail(regen) {
+// 業務手動選的信件版本（空白 = 依名單自動選）；切換只換這封信，不改名單類型
+let mailTplPicked = '';
+let mailLoaded = { subject: '', body: '' };
+async function switchMailTpl() {
+  const sel = document.getElementById('psm-tpl');
+  const changed = document.getElementById('psm-subject').value !== mailLoaded.subject || document.getElementById('psm-body').value !== mailLoaded.body;
+  if (changed && !confirm('換版本會用新版本的模板取代目前的主旨與內容（你在這裡改的會不見），確定嗎？')) {
+    sel.value = mailTplPicked || sel.dataset.cur || '';
+    return;
+  }
+  mailTplPicked = sel.value;
+  setMailBusy(true);
+  document.getElementById('psm-state').textContent = '套用中…';
+  await loadMail(false, true);
+}
+
+async function copyMail() {
+  const text = document.getElementById('psm-subject').value.trim() + '\n\n' + document.getElementById('psm-body').value.trim();
+  const msg = document.getElementById('psm-msg');
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (err) {
+    const ta = document.getElementById('psm-body');
+    ta.focus();
+    ta.select();
+    document.execCommand('copy');
+  }
+  msg.textContent = '✓ 已複製主旨與內容，可以貼到對方官網的聯絡表單';
+}
+
+async function loadMail(regen, useTpl) {
   const row = mailRow;
-  const res = await callApi('prospectMailPreview', { key: row.Key, row: row.RowIndex, regen: !!regen }, { silent: true });
+  const q = { key: row.Key, row: row.RowIndex, regen: !!regen };
+  if (mailTplPicked && (regen || useTpl)) q.tpl = mailTplPicked;
+  const res = await callApi('prospectMailPreview', q, { silent: true });
   if (mailRow !== row) return; // 視窗已經換成別家
   if (!res || !res.success) {
     document.getElementById('psm-state').textContent = '⚠️ ' + ((res && res.message) || '讀取失敗');
@@ -1241,14 +1275,20 @@ async function loadMail(regen) {
   renderMoreEmails(res.moreEmails || []);
   document.getElementById('psm-subject').value = res.subject || '';
   document.getElementById('psm-body').value = res.body || '';
+  mailLoaded = { subject: res.subject || '', body: res.body || '' };
+  const tplSel = document.getElementById('psm-tpl');
+  tplSel.innerHTML = (res.tpls || []).map((t) => `<option value="${e(t.key)}">${e(t.label)}</option>`).join('');
+  tplSel.value = res.tplKind || '';
+  tplSel.dataset.cur = res.tplKind || '';
   const st = [];
   mailHasDraft = !!res.hasDraft;
-  if (res.generated) st.push('✨ 已依官網內容產生草稿，請確認後再寄出');
+  if (res.generated) st.push('✨ 已依官網內容產生草稿（' + (res.tpls || []).filter((t) => t.key === res.tplKind).map((t) => t.label)[0] + '），請確認後再寄出');
+  else if (res.template) st.push('📄 已套用模板「' + res.template + '」，可直接改，或按「✨ 一鍵生成文案」讓 AI 照這個版本依官網改寫' + (res.hasDraft ? '（原本存的草稿還在，沒寄出前不會被蓋掉）' : ''));
   else if (res.draftAt) st.push('草稿產生於 ' + res.draftAt);
-  else if (res.template) st.push('📄 已套用模板「' + res.template + '」，可直接改，或按「✨ 一鍵生成文案」讓 AI 依官網改寫');
   else if (!res.hasDraft && !res.genError) st.push('還沒有文案：按「✨ 一鍵生成文案」讀官網用 AI 寫一封（約 10～30 秒），或直接在下面手寫');
   if (res.genError) st.push('⚠️ 沒有產生文案：' + res.genError + '（可以直接在下面手寫）');
   if (res.sentAt) st.push('📨 這家已在 ' + res.sentAt + ' 寄過信，再寄會再寄一封');
+  if (!res.to && !(res.moreEmails || []).length) st.push('📭 這家沒有 Email：按「📋 複製內文」貼到對方官網的聯絡表單，或在收件人自己填信箱');
   document.getElementById('psm-state').textContent = st.join('　');
   mailAttaches = res.attaches || [];
   const sel = document.getElementById('psm-attach-sel');

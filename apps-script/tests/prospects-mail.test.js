@@ -307,4 +307,34 @@ ok(find('模板同業').Peer === '本身也賣 AOI', '匯入時可帶「可能�
 call('handleProspectImport', { source: '模板測試2', rows: [rec('模板同業視覺股份有限公司', { RegNo: 'T1', Peer: '別的說明' }), rec('模板設備股份有限公司', { RegNo: 'T2', Peer: '後來發現也做檢測' })] });
 ok(find('模板同業').Peer === '本身也賣 AOI' && find('模板設備').Peer === '後來發現也做檢測', '再匯入：同業說明只補空白，不覆蓋');
 
+// ---- 業務手動切換模板（例如系統判成一般客戶，業務認定是設備商） ----
+const tpx = (q, extra) => { const x = find(q); return call('handleProspectMailPreview', Object.assign({ key: x.Key, row: x.RowIndex }, extra)); };
+r = tpx('模板工廠');
+ok(r.tplKind === 'user' && r.tpls.length === 4, '預覽回傳目前用的款式與 4 款清單');
+r = tpx('模板工廠', { tpl: 'equip' });
+ok(r.tplKind === 'equip' && /設備商/.test(r.template) && /視覺整合合作夥伴/.test(r.body) && /^模板工廠團隊您好/.test(r.body) && r.attachDefault === 'equip', '切換成設備商模板：內文換成設備商版、附件預設跟著換');
+r = tpx('模板工廠', { tpl: 'peer' });
+ok(r.tplKind === 'peer' && /相機、鏡頭、光源/.test(r.body), '也可以切成同業模板');
+r = tpx('模板工廠', { tpl: 'xxx' });
+ok(r.tplKind === 'user' && /一般客戶/.test(r.template), '不認得的款式 → 照自動選');
+ok(find('模板工廠').Type === '一般使用者' && find('模板工廠').HasMail === 0, '切換模板只換這封信，不改名單類型、不存草稿');
+const withDraft = find('翔笙');
+const draftBefore = call('handleProspectMailPreview', { key: withDraft.Key, row: withDraft.RowIndex });
+r = call('handleProspectMailPreview', { key: withDraft.Key, row: withDraft.RowIndex, tpl: 'other' });
+ok(draftBefore.hasDraft && /公版/.test(r.template) && r.body !== draftBefore.body && call('handleProspectMailPreview', { key: withDraft.Key, row: withDraft.RowIndex }).body === draftBefore.body, '已有草稿也能切換模板；沒按寄出前不會蓋掉存著的草稿');
+const fac2 = find('大塑膠');
+const nAi = calls.ai;
+r = call('handleProspectMailPreview', { key: fac2.Key, row: fac2.RowIndex, regen: true, tpl: 'equip' });
+const lastPrompt = JSON.stringify(calls.prompts[calls.prompts.length - 1]);
+ok(r.generated && calls.ai === nAi + 1 && /信件範本：設備商/.test(lastPrompt) && /類型：設備商/.test(lastPrompt) && !/類型：一般使用者/.test(lastPrompt), '一鍵生成文案用選的模板；對方類型照業務的判斷寫進 AI 提示');
+
+// ---- 沒有 Email 也要能產生信件（可以到官網聯絡表單貼上） ----
+SITES['https://www.nomail.com.tw/'] = '<body>無信箱機械 自動化組裝設備 線上詢問表單</body>';
+call('handleProspectImport', { source: '沒信箱測試', rows: [rec('無信箱機械股份有限公司', { RegNo: 'NM1', Website: 'https://www.nomail.com.tw', Type: '設備商' })] });
+const nm = find('無信箱機械');
+e = call('handleProspectEnrich', { items: [{ key: nm.Key, row: nm.RowIndex, name: nm.Name }], mail: true });
+ok(e.results[0].mail === 'ok' && find('無信箱機械').HasMail === 1, '找官網時勾寫信：沒有 Email 也寫草稿');
+r = tpx('無信箱機械');
+ok(r.success && r.hasDraft && r.to === '' && r.website === 'https://www.nomail.com.tw', '沒有 Email 也能開預覽（收件人空白、帶官網網址）');
+
 console.log('prospects-mail checks passed: ' + pass);
