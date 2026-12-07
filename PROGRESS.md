@@ -205,7 +205,7 @@
 - 沒做：linebot（Vercel）那邊打 AI 遇到今日額度用完不會回寫標記（只有 Code.gs 這邊記到的會排到最後），linebot 遇 429 仍會先等 1.5 秒重試一次；要的話再改 `linebot/src/ai.ts` 並重新上傳 Vercel。
 - 畫面測試腳本：`C:/Users/jason/AppData/Local/Temp/claude/s/465482780107/scratchpad/cdp.js`（複製 frontend 到同資料夾 fe/、DEMO_MODE=true、本機 8791 埠、Chrome 除錯埠 9333）。
 
-## 交接（2026-12-07 收尾，下一個對話從這裡接）
+## 交接（2026-12-07 收尾，已由 12-08 接手）
 - 已完成並 push（最新 949b853；7082f34 是交接紀錄）：建議書顏色可選、建議書改用評估報告編輯器並合併一頁、本機撈客戶視窗（撈客戶.bat＋思考深度）、開發信 4 款模板、沒 Email 也寫信＋預覽切換版本、撈客戶記錄 token 用量。
 - **已完成但還沒 commit**（12-04（六）～12-07，詳見上面各節）：
   - 12-07 AI 多金鑰、多模型：`apps-script/Code.gs`、`apps-script/tests/ai-chain.test.js`、`frontend/ai-chain.js`、`frontend/bot.js`／`bot.html`、`frontend/copy.js`／`copy.html`、`frontend/demo.js`、`frontend/style.css`、`frontend/dark.css`、`README.md`。
@@ -228,8 +228,25 @@
   - 拆檔（hook 要求）：超過 800 行的 9 個檔（prospects.js 1746、evalreport.js 1683、bot.js 1616、demo.js 1503、calc.js 1393 等）。建議時程：一次拆一個，先 evalreport.js → prospects.js → bot.js → calc.js → demo.js，每個拆完跑全套測試＋無頭 Chrome 示範模式。使用者同意才開拆。
   - 盤點索引過期（盤點後改過 66 個檔，12-05 hook 顯示 74 個）：下次開工跑 `project-scan.py . --check`，照 cds-project-audit 更新 docs/PROJECT-INVENTORY.md。
   - 離線測試腳本還在暫存區（見下），建議搬進 repo（例如 `tools/price-mail/test/`）免得重開機不見；搬之前問使用者。
+
+## 交接（2026-12-08 收尾，下一個對話從這裡接）
+- 使用者原話（12-08）：「部屬完畢，繼續完工」→ Code.gs 已重貼、setup、發新部署版本。
+- 已 commit 並 push：9f03eec（12-04～12-07 全部：AI 多金鑰／多模型、讀價格信整套、產品頁、夜間模式、紀錄檔清理）；GitHub Pages 自動部署。之後的 commit 是盤點索引＋這份交接。
+- 盤點索引已重跑（2026-12-08，`docs/PROJECT-INVENTORY.md`、`.claude/project-scan.json`）：原始碼 73、循環 0、問題 9 項（都是超過 800 行）。
+- **使用者要做的**：
+  1. 前端 Ctrl+F5（BOT 設定、文案製作的 AI 區才會是新版）；到 BOT 設定 → AI 模型按一次「測試」確認每個模型 × 金鑰都 ✓。
+  2. 關掉 讀價格信.bat／撈客戶.bat 黑色視窗重開。
+  3. 讀價格信重讀：2026-11-04 起（抽出結果已存 state.extracted，重跑不再花額度）→ 先截預覽畫面給 Claude 看，**不要先按寫入**。
+  4. 第一次在撈客戶.bat 按「匯入」自己確認（會寫進正式名單）；順便看用量顯示是否正常。
+- **下次接手先做**：使用者回報讀價格信結果 → 讀 `tools/price-mail/logs/<當天>.log` 找問題；檢查預覽裡同型號多筆是否正確標「有較新報價」。
+- **未完成／等使用者**：
+  - linebot 額度回寫（可選）：linebot 遇今日額度用完不會回寫標記；要的話改 `linebot/src/ai.ts` 並重新上傳 Vercel。
+  - 排程讀信：先不做（寫入要使用者確認）；之後可用 Windows 工作排程器只產生待確認清單。
+  - 拆檔（hook 要求）：超過 800 行的 9 個檔——prospects.js 1746、evalreport.js 1683、bot.js 1618、demo.js 1534、common.js 1419、calc.js 1393、products.js 1144、linebot/src/staff.ts 928、cases.js 874。建議時程：一次拆一個，先 evalreport.js → prospects.js → bot.js → calc.js → products.js → cases.js → staff.ts → demo.js，common.js 最後（核心檔，被每頁引用）；每個拆完跑全套測試＋無頭 Chrome 示範模式。使用者同意才開拆。
+  - 離線測試腳本還在暫存區（見下），建議搬進 repo（例如 `tools/price-mail/test/`）免得重開機不見；搬之前問使用者。
+- **不可 commit**：`Mail檔案(寄信用)/`、`kb-source/`、`tools/price-mail/logs/`、`node_modules/`、`.claude/mail-config.json`、`.claude/claude-key.txt`、`tools/prospect-finder/usage-log.jsonl`、`tools/price-mail/state.json`、`data.xlsx`、`客戶.xlsx`、`apps-script/ImportData.gs`。
 - **測試指令**：
-  - 後端 `node apps-script/tests/run-all.js`（12-05 39 個檔全過；上次記 38 個檔）。
+  - 後端 `node apps-script/tests/run-all.js`（12-08 40 個檔全過）。
   - 讀價格信＋撈客戶離線整套：`node C:/Users/jason/AppData/Local/Temp/claude/s/959437693640/scratchpad/pm/run-test.js D:/claude/CetusSalesWeb`（35 項；同資料夾 fake-gas.js、假 claude；用 PM_LOG_DIR、CLAUDE_EXE、CLAUDE_API_URL、PF_NO_OPEN=1）。用量清除測試：同暫存區 `pu/t.js`。
   - 本機撈客戶的假 claude 測試腳本在暫存區（pf-fake.js／pf-test.js，重開機可能不見），重寫時用環境變數 PF_PORT、PF_FAKE_LOG、PF_USAGE_LOG、CLAUDE_EXE、PF_NO_OPEN=1。
   - 畫面：無頭 Chrome `--headless=new --screenshot`（測夜間模式時在 `<script>` 前插 `document.documentElement.classList.add("dark")`）。
