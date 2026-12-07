@@ -8,13 +8,11 @@
  * 不需要安裝任何套件（Node 20 以上）。
  * ------------------------------------------------------------
  */
-const http = require('http');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawn, execFileSync } = require('child_process');
-
-const ROOT = path.join(__dirname, '..', '..');
+const lib = require('../lib/local');
+const { usageText, fmtN, localDate, send, readBody, isSafePost } = lib;
 const PORT0 = Number(process.env.PF_PORT) || 18940;
 const WORK = path.join(os.tmpdir(), 'cetus-prospect-finder'); // claude 的工作資料夾：空的，不會讀到專案檔案
 const JOB_TIMEOUT_MS = 25 * 60 * 1000;
@@ -23,56 +21,8 @@ fs.mkdirSync(WORK, { recursive: true });
 // 本身做 AOI 的同業：不要找
 const PEERS = ['由田', '牧德', '德律', '晶彩', '致茂', '久元'];
 
-// ------------------------------------------------------------
-// 找 claude 執行檔（npm 安裝的是 claude.cmd 外殼，直接執行裡面的 claude.exe，參數才不會被 cmd 弄亂）
-// ------------------------------------------------------------
-function findClaude() {
-  if (process.env.CLAUDE_EXE && fs.existsSync(process.env.CLAUDE_EXE)) return process.env.CLAUDE_EXE;
-  const cands = [];
-  try {
-    execFileSync('where', ['claude'], { encoding: 'utf8' }).split(/\r?\n/).filter(Boolean).forEach((p) => cands.push(p.trim()));
-  } catch (e) {
-    /* 不在 PATH */
-  }
-  cands.push(path.join(os.homedir(), '.local', 'bin', 'claude.exe'));
-  for (const p of cands) {
-    if (/\.exe$/i.test(p) && fs.existsSync(p)) return p;
-    if (/\.cmd$/i.test(p)) {
-      const exe = path.join(path.dirname(p), 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
-      if (fs.existsSync(exe)) return exe;
-    }
-  }
-  return '';
-}
-const CLAUDE = findClaude();
-
-// ------------------------------------------------------------
-// 呼叫系統（tools/claude-api.js：Claude 專用金鑰）
-// ------------------------------------------------------------
-function systemApi(op, payload) {
-  return new Promise((resolve) => {
-    const args = [path.join(ROOT, 'tools', 'claude-api.js'), op];
-    let tmp = '';
-    if (payload) {
-      tmp = path.join(WORK, `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.json`);
-      fs.writeFileSync(tmp, JSON.stringify(payload));
-      args.push('@' + tmp);
-    }
-    const p = spawn(process.execPath, args, { cwd: ROOT });
-    let out = '';
-    let err = '';
-    p.stdout.on('data', (d) => (out += d));
-    p.stderr.on('data', (d) => (err += d));
-    p.on('close', () => {
-      if (tmp) fs.rm(tmp, () => {});
-      try {
-        resolve(JSON.parse(out));
-      } catch (e) {
-        resolve({ success: false, message: (err || out || '系統沒有回應').trim().slice(0, 300) });
-      }
-    });
-  });
-}
+const CLAUDE = lib.findClaude();
+const systemApi = (op, payload) => lib.systemApi(op, payload, WORK);
 
 // 系統名單索引（名稱、官網、統編），10 分鐘內重用
 let indexCache = { at: 0, rows: null };
@@ -218,30 +168,23 @@ const jobs = new Map();
 // 用量紀錄：每次搜尋結束記一行到 usage-log.jsonl（本機檔，不進 git）
 // ------------------------------------------------------------
 const USAGE_LOG = process.env.PF_USAGE_LOG || path.join(__dirname, 'usage-log.jsonl');
-const fmtN = (n) => Number(n || 0).toLocaleString('en-US');
-
-/** claude 的 result 事件 → { input, output, cacheRead, cacheWrite, total, costUsd, turns, apiMs } */
-function usageOf(ev) {
-  const u = ev.usage || {};
-  const x = {
-    input: Number(u.input_tokens) || 0,
-    output: Number(u.output_tokens) || 0,
-    cacheRead: Number(u.cache_read_input_tokens) || 0,
-    cacheWrite: Number(u.cache_creation_input_tokens) || 0,
-    costUsd: Number(ev.total_cost_usd) || 0,
-    turns: Number(ev.num_turns) || 0,
-    apiMs: Number(ev.duration_api_ms) || 0,
-  };
-  x.total = x.input + x.output + x.cacheRead + x.cacheWrite;
-  return x;
-}
-
-function usageText(u) {
-  return `共 ${fmtN(u.total)} tokens（輸入 ${fmtN(u.input)}・輸出 ${fmtN(u.output)}・快取讀 ${fmtN(u.cacheRead)}・快取寫 ${fmtN(u.cacheWrite)}）`;
+/** 刪掉兩個月前的用量紀錄（只留這個月與上個月，跟讀價格信紀錄檔同一規則；看不懂的行不動）。回 { removed, kept, oldest } */
+function pruneUsage(now) {
+  let lines = [];
+  try { lines = fs.readFileSync(USAGE_LOG, 'utf8').split('\n').filter((l) => l.trim()); } catch (e) { return { removed: 0, kept: 0, oldest: '' }; }
+  const from = lib.keepFromDate(now);
+  const dateOf = (l) => { try { const r = JSON.parse(l); return typeof r.date === 'string' ? r.date : ''; } catch (e) { return ''; } };
+  const keep = lines.filter((l) => !(dateOf(l) && dateOf(l) < from));
+  if (keep.length < lines.length) {
+    try { fs.writeFileSync(USAGE_LOG, keep.map((l) => l + '\n').join(''), 'utf8'); } catch (e) { return { removed: 0, kept: lines.length, oldest: '', error: e.message }; }
+  }
+  const dates = keep.map(dateOf).filter(Boolean).sort();
+  return { removed: lines.length - keep.length, kept: keep.length, oldest: dates[0] || '' };
 }
 
 /** 記一筆，回今天（本機日期）累計 { runs, total, costUsd } */
 function recordUsage(entry) {
+  pruneUsage(); // 順便清兩個月前的
   try { fs.appendFileSync(USAGE_LOG, JSON.stringify(entry) + '\n', 'utf8'); } catch (e) { return null; }
   const sum = { runs: 0, total: 0, costUsd: 0 };
   try {
@@ -256,11 +199,6 @@ function recordUsage(entry) {
     });
   } catch (e) { /* 讀不到就只回本次 */ }
   return sum;
-}
-
-function localDate(t) {
-  const d = new Date(t);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
 function startJob(q) {
@@ -294,57 +232,20 @@ function startJob(q) {
     const kw = String(q.keyword || '').split(/[\s,，、]+/).filter((w) => w.length >= 2);
     const exclude = kw.length ? index.map((r) => String(r[0] || '')).filter((n) => n && kw.some((w) => n.indexOf(w) > -1)).slice(0, 150) : [];
 
-    const args = [
-      '-p',
-      '--output-format', 'stream-json', '--verbose',
-      '--json-schema', JSON.stringify(schemaFor(q)),
-      '--tools', 'WebSearch', 'WebFetch',
-      '--allowedTools', 'WebSearch', 'WebFetch',
-      '--setting-sources', '',
-      '--strict-mcp-config',
-      '--disable-slash-commands',
-      '--no-session-persistence',
-    ];
-    if (q.model) args.push('--model', q.model);
-    if (q.effort) args.push('--effort', q.effort);
     say(`開始請 Claude 找 ${q.count} 家（${q.model || '預設模型'}・思考深度 ${EFFORT_NAMES[q.effort] || '預設'}），通常要幾分鐘…`);
-    const p = spawn(CLAUDE, args, { cwd: WORK, windowsHide: true });
-    job.proc = p;
-    p.stdin.end(buildPrompt(q, exclude), 'utf8');
-    let buf = '';
-    let err = '';
-    const timer = setTimeout(() => { say('超過 25 分鐘，自動停止'); p.kill(); }, JOB_TIMEOUT_MS);
-    p.stdout.setEncoding('utf8');
-    p.stdout.on('data', (d) => {
-      buf += d;
-      let i;
-      while ((i = buf.indexOf('\n')) > -1) {
-        const line = buf.slice(0, i).trim();
-        buf = buf.slice(i + 1);
-        if (!line) continue;
-        let ev;
-        try { ev = JSON.parse(line); } catch (e) { continue; }
-        if (ev.type === 'assistant' && ev.message && Array.isArray(ev.message.content)) {
-          ev.message.content.forEach((c) => {
-            if (c.type !== 'tool_use') return;
-            if (c.name === 'WebSearch') say('🔍 搜尋：' + ((c.input && c.input.query) || ''));
-            else if (c.name === 'WebFetch') say('🌐 開網頁：' + ((c.input && c.input.url) || ''));
-            else if (c.name === 'StructuredOutput') say('📝 整理結果中…');
-          });
-        } else if (ev.type === 'result') {
-          job.usage = usageOf(ev);
-          if (ev.is_error || !ev.structured_output) {
-            job.error = ev.result || ev.subtype || '沒有拿到結果';
-          } else {
-            job.result = ev.structured_output;
-          }
-        }
-      }
+    const r = await lib.runClaude({
+      claude: CLAUDE, schema: schemaFor(q), prompt: buildPrompt(q, exclude), tools: ['WebSearch', 'WebFetch'], model: q.model, effort: q.effort, cwd: WORK, timeoutMs: JOB_TIMEOUT_MS,
+      onProc: (p) => (job.proc = p),
+      onTool: (name, input) => {
+        if (name === 'WebSearch') say('🔍 搜尋：' + (input.query || ''));
+        else if (name === 'WebFetch') say('🌐 開網頁：' + (input.url || ''));
+        else if (name === 'StructuredOutput') say('📝 整理結果中…');
+      },
     });
-    p.stderr.on('data', (d) => (err += d));
-    p.on('error', (e) => { job.error = '無法執行 Claude Code：' + e.message; });
-    p.on('close', (code) => {
-      clearTimeout(timer);
+    job.usage = r.usage;
+    job.result = r.result;
+    job.error = r.error;
+    {
       const logUsage = (status, found) => {
         if (!job.usage) return;
         const u = job.usage;
@@ -366,13 +267,10 @@ function startJob(q) {
         job.status = 'done';
       } else {
         job.status = 'error';
-        job.error = job.error || (err.trim().slice(-400)) || `Claude Code 結束（代碼 ${code}）但沒有結果`;
-        if (/login|log in|auth|401/i.test(job.error)) job.error += '\n→ 請先在命令提示字元執行 claude，用 /login 登入你的 Claude 帳號';
-        if (/limit|usage|quota|429/i.test(job.error)) job.error += '\n→ 可能是 Pro 方案的用量上限到了，等額度重置後再試';
         say('❌ ' + job.error.split('\n')[0]);
         logUsage('error', 0);
       }
-    });
+    }
   })();
   return job;
 }
@@ -398,25 +296,8 @@ function toRow(c, type, signature) {
 // ------------------------------------------------------------
 // HTTP
 // ------------------------------------------------------------
-function send(res, code, body, type) {
-  res.writeHead(code, { 'Content-Type': type || 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
-}
-
-function readBody(req) {
-  return new Promise((resolve) => {
-    let d = '';
-    req.on('data', (c) => { d += c; if (d.length > 5e6) req.destroy(); });
-    req.on('end', () => { try { resolve(JSON.parse(d || '{}')); } catch (e) { resolve({}); } });
-  });
-}
-
-function makeServer(port) {
-  return http.createServer(async (req, res) => {
-    // 只接受本機網址開的頁面；POST 一定要帶自訂標頭（別的網站的頁面送不出來）
-    const host = String(req.headers.host || '');
-    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) return send(res, 403, { success: false, message: 'forbidden' });
-    const url = new URL(req.url, `http://${host}`);
+// 只接受本機網址開的頁面（lib.listenLocal 檢查 Host）；POST 一定要帶自訂標頭（別的網站的頁面送不出來）
+async function handle(req, res, url) {
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
       return send(res, 200, fs.readFileSync(path.join(__dirname, 'index.html')), 'text/html; charset=utf-8');
     }
@@ -426,9 +307,9 @@ function makeServer(port) {
       return send(res, 200, { success: true, status: job.status, log: job.log, result: job.result, error: job.error, usage: job.usage, elapsed: Math.round((Date.now() - job.startedAt) / 1000) });
     }
     if (req.method === 'GET' && url.pathname === '/api/status') {
-      return send(res, 200, { success: true, claude: CLAUDE, hasKey: fs.existsSync(path.join(ROOT, '.claude', 'claude-key.txt')) || !!process.env.CLAUDE_KEY });
+      return send(res, 200, { success: true, claude: CLAUDE, hasKey: lib.hasKey(), usageLog: pruneUsage() }); // 開視窗時自動清一次
     }
-    if (req.method !== 'POST' || req.headers['x-pf'] !== '1') return send(res, 404, { success: false, message: 'not found' });
+    if (!isSafePost(req)) return send(res, 404, { success: false, message: 'not found' });
     const body = await readBody(req);
     if (url.pathname === '/api/search') {
       if (!CLAUDE) return send(res, 200, { success: false, message: '找不到 Claude Code（claude）。請先安裝並登入：npm i -g @anthropic-ai/claude-code，再執行 claude 用 /login 登入' });
@@ -444,6 +325,9 @@ function makeServer(port) {
         wantMail: body.mail === true,
       };
       return send(res, 200, { success: true, id: startJob(q).id });
+    }
+    if (url.pathname === '/api/prune-usage') {
+      return send(res, 200, Object.assign({ success: true }, pruneUsage()));
     }
     if (url.pathname === '/api/cancel') {
       const job = jobs.get(String(body.id || ''));
@@ -472,23 +356,10 @@ function makeServer(port) {
       return send(res, 200, r);
     }
     return send(res, 404, { success: false, message: 'not found' });
-  });
 }
 
-function listen(port, tries) {
-  const srv = makeServer(port);
-  srv.on('error', (e) => {
-    if (e.code === 'EADDRINUSE' && tries > 0) return listen(port + 1, tries - 1);
-    console.error('無法啟動：' + e.message);
-    process.exit(1);
-  });
-  srv.listen(port, '127.0.0.1', () => {
-    const url = `http://127.0.0.1:${port}/`;
-    console.log('撈客戶視窗已啟動：' + url);
-    console.log(CLAUDE ? 'Claude Code：' + CLAUDE : '⚠ 找不到 Claude Code（claude），請先安裝並登入');
-    console.log('關閉這個黑色視窗就會停止。');
-    if (!process.env.PF_NO_OPEN) spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-  });
-}
-
-listen(PORT0, 10);
+lib.listenLocal(PORT0, 10, handle, (url) => {
+  console.log('撈客戶視窗已啟動：' + url);
+  console.log(CLAUDE ? 'Claude Code：' + CLAUDE : '⚠ 找不到 Claude Code（claude），請先安裝並登入');
+  console.log('關閉這個黑色視窗就會停止。');
+});

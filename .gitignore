@@ -24,3 +24,10 @@ apps-script/ImportData.gs
 
 # 本機撈客戶的用量紀錄（每台電腦自己的）
 tools/prospect-finder/usage-log.jsonl
+
+# 讀價格信：信箱帳密（本機）與讀取狀態（每台電腦自己的）
+.claude/mail-config.json
+tools/price-mail/state.json
+
+# 讀價格信的執行紀錄（本機，拿來找問題修程式）
+tools/price-mail/logs/

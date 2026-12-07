@@ -5,8 +5,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>文案製作 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261204c" />
-<link rel="stylesheet" href="dark.css?v=20261109b" />
+<link rel="stylesheet" href="style.css?v=20261207a" />
+<link rel="stylesheet" href="dark.css?v=20261207a" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
 <link rel="apple-touch-icon" href="img/icon-192.png" />
@@ -197,7 +197,7 @@
   <div class="bot-panel" data-panel="ai" style="display:none;">
     <div class="panel">
       <h3 style="margin-top:0;">🧠 文案專用 AI 模型（依順序備援）</h3>
-      <div class="calc-hint">第一個是主要模型；它失敗（金鑰錯誤、額度用完、服務忙碌）時自動改用下一個。<b>沒有設定時沿用「BOT 設定 → AI 模型」</b>。API Key 只存在你的試算表，畫面上只顯示最後 4 碼；金鑰欄留空 = 沿用原本的。</div>
+      <div class="calc-hint">第一個是主要模型；它失敗（金鑰錯誤、額度用完、服務忙碌）時自動改用下一個。每個可以放多個模型、多支金鑰（按 ✏️ 編輯、排順序），使用順序同 BOT 設定。<b>沒有設定時沿用「BOT 設定 → AI 模型」</b>。API Key 只存在你的試算表，畫面上只顯示最後 4 碼；已存的金鑰會保留，要換就按 ✕ 移除再加新的。</div>
       <div id="ai-using" class="calc-hint" style="margin:6px 0;"></div>
       <div id="ai-rows"></div>
       <div class="bot-row">
@@ -227,11 +227,12 @@
 </div>
 
 <script src="config.js?v=20261109b"></script>
-<script src="demo.js?v=20261109b"></script>
+<script src="demo.js?v=20261207a"></script>
 <script src="common.js?v=20261203a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
 <script src="copy-prompts.js?v=20261109b"></script>
-<script src="copy.js?v=20261109b"></script>
+<script src="ai-chain.js?v=20261207a"></script>
+<script src="copy.js?v=20261207a"></script>
 </body>
 </html>

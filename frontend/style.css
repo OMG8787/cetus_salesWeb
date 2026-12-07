@@ -686,6 +686,16 @@ header, .tabs { position: relative; z-index: 300; }
 .bot-ai-card .bot-ai-no { display: inline-block; min-width: 22px; text-align: center; border: 1px solid #c9d1de; border-radius: 6px; padding: 0 6px; margin-right: 4px; font-size: 13px; }
 .bot-ai-uses { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 8px 0 2px; }
 .bot-ai-edit { border-top: 1px dashed #d8dde6; margin-top: 8px; padding-top: 6px; }
+/* AI 模型：多模型、多金鑰（ai-chain.js） */
+.ai-chain { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 6px 0; }
+.ai-chain-item { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 3px 0; }
+.ai-chain-item input { flex: 1; min-width: 120px; margin: 0; }
+.ai-chain-no { min-width: 18px; text-align: center; font-size: 12px; font-weight: bold; color: #2c5aa0; }
+.ai-chain-key { flex: 1; font-family: monospace; color: #555; }
+.ai-chain-warn { flex-basis: 100%; font-size: 12px; color: #b45309; padding-left: 24px; }
+.bot-ai-row .ai-chain-wrap { grid-column: 1 / -1; }
+.ai-chain-brief { font-size: 12px; color: #666; word-break: break-word; }
+@media (max-width: 700px) { .ai-chain { grid-template-columns: 1fr; } }
 .bot-badge.aud-part { background: #fff3e0; color: #b45309; }
 
 /* 知識庫卡片與新增 / 編輯視窗 */

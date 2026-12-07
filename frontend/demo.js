@@ -26,6 +26,7 @@ function loadDemoDB() {
       { InternalModel: 'AOI-CAM-001', SupplierModel: 'SUP-XA100', Supplier: '供應商A', SupplierContact: '王小姐', SupplierContactEmail: 'demo@example.com', Origin: '台灣', Category: '相機', CompatibleGroup: 'G1', RefPrice: 15000, Notes: '' },
       { InternalModel: 'AOI-LENS-001', SupplierModel: 'SUP-XA100-LENS', Supplier: '供應商A', SupplierContact: '王小姐', SupplierContactEmail: 'demo@example.com', Origin: '日本', Category: '光源', CompatibleGroup: 'G1', RefPrice: 5000, Notes: '需搭配 AOI-CAM-001' },
       { InternalModel: 'AOI-LIGHT-010', SupplierModel: 'SUP-LB50', Supplier: '供應商B', SupplierContact: '陳先生', SupplierContactEmail: 'demo2@example.com', Origin: '台灣', Category: '調光器', CompatibleGroup: 'G2', RefPrice: 8000, Notes: '' },
+      { InternalModel: 'ICS-OC Module', SupplierModel: '', Supplier: '', SupplierContact: '', SupplierContactEmail: '', Origin: '', Category: '', CompatibleGroup: '', RefPrice: 1000, Notes: '讀價格信新增（2026-11-20 牌價 -- ICS-OC Module 牌價 NT 2,000 謝謝！）' },
     ],
     priceHistory: [
       { Date: '2026-08-20', ProductInternalModel: 'AOI-CAM-001', Supplier: '供應商A', Price: 14500, Currency: 'TWD', CaseID: '', Notes: '上次詢價' },
@@ -202,11 +203,40 @@ function demoBotCs(b) {
   return cs;
 }
 
+// 示範模式的 AI 組（多模型、多金鑰；規則同 Code.gs 的 aiEntryFromInput_／aiEntryMask_）
+function demoAiKeys(m) {
+  return [...new Set((Array.isArray(m.apiKeys) ? m.apiKeys : [m.apiKey]).map((k) => String(k || '').trim()).filter(Boolean))].slice(0, 5);
+}
+function demoAiModels(m) {
+  return [...new Set((Array.isArray(m.models) ? m.models : String(m.model || '').split(',')).map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 4);
+}
+function demoAiEntry(m, old, i) {
+  const src = m.orig !== undefined && m.orig !== null && old[m.orig] ? old[m.orig] : old[i];
+  const oldKeys = src && src.provider === m.provider ? demoAiKeys(src) : [];
+  const keys = Array.isArray(m.keys) ? m.keys.map((k) => (k && k.key ? k.key : k && k.keep !== undefined ? oldKeys[k.keep] : '')) : m.apiKey ? [m.apiKey] : oldKeys;
+  const apiKeys = demoAiKeys({ apiKeys: keys });
+  if (!apiKeys.length) return null;
+  const models = Array.isArray(m.models) ? demoAiModels({ models: m.models }) : demoAiModels({ model: m.model });
+  return { provider: m.provider, endpoint: m.endpoint || '', apiKeys, apiKey: apiKeys[0], models, model: models[0] || '' };
+}
+function demoAiMask(m) {
+  const keys = demoAiKeys(m);
+  const models = demoAiModels(m);
+  return { provider: m.provider, model: models[0] || '', models, endpoint: m.endpoint || '', hasKey: keys.length > 0, keyHint: keys.length ? '••••' + keys[0].slice(-4) : '', keys: keys.map((k) => '••••' + k.slice(-4)), defaultModel: '', exhausted: [] };
+}
+function demoAiTest(m) {
+  if (!m) return { success: false, message: '沒有這個模型' };
+  const models = demoAiModels(m).length ? demoAiModels(m) : ['預設模型'];
+  const results = [];
+  models.forEach((model) => demoAiKeys(m).forEach((k, ki) => results.push({ ok: true, model, keyNo: ki + 1, ms: 300 + results.length * 20 })));
+  return { success: true, results, reply: '成功', ms: results[0].ms, model: results[0].model, provider: m.provider };
+}
+
 function demoBotApi(action, params, db) {
   const b = demoBotState(db);
   const save = () => saveDemoDB(db);
   const nowStr = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
-  const masked = () => b.ai.map((m, i) => ({ provider: m.provider, model: m.model, endpoint: m.endpoint, name: m.name || '', uses: m.uses || (i === 0 ? ['all'] : []), hasKey: !!m.apiKey, keyHint: '••••' + String(m.apiKey).slice(-4), defaultModel: '' }));
+  const masked = () => b.ai.map((m, i) => Object.assign(demoAiMask(m), { name: m.name || '', uses: m.uses || (i === 0 ? ['all'] : []) }));
   switch (action) {
     case 'botGetSettings':
       return {
@@ -232,13 +262,14 @@ function demoBotApi(action, params, db) {
     }
     case 'botSaveAi': {
       const taken = {};
-      b.ai = (params.models || []).slice(0, 8).map((m, i) => ({ provider: m.provider, model: m.model, endpoint: m.endpoint, name: m.name || '', uses: (m.uses || []).filter((u) => !taken[u] && (taken[u] = true)), apiKey: m.apiKey || (b.ai[i] && b.ai[i].apiKey) || '' })).filter((m) => m.apiKey);
+      const old = b.ai;
+      b.ai = (params.models || []).slice(0, 8).map((m, i) => { const e = demoAiEntry(m, old, i); return e && Object.assign(e, { name: m.name || '', uses: (m.uses || []).filter((u) => !taken[u] && (taken[u] = true)) }); }).filter(Boolean);
       if (params.maxRounds) b.aiRounds = Math.min(12, Math.max(1, Number(params.maxRounds) || 6));
       save();
       return { success: true, ai: masked() };
     }
     case 'botTestAi':
-      return b.ai[params.index || 0] ? { success: true, reply: '成功', ms: 321, model: b.ai[params.index || 0].model || 'default', provider: b.ai[params.index || 0].provider } : { success: false, message: '沒有這個模型' };
+      return demoAiTest(b.ai[params.index || 0]);
     case 'botKbList':
       return { success: true, items: b.kb.map((k, i) => Object.assign({ RowIndex: i + 2, BigCategory: '', Topic: '', Notes: '', HasVector: false }, k, { audience: k.audience || ['cs', 'staff'] })), embed: b.ai.some((m) => m.provider !== 'claude') ? { provider: 'gemini', model: 'gemini-embedding-001', dim: 256 } : null, categories: [...new Set(b.kb.map((k) => k.BigCategory).filter(Boolean))], pendingVectors: b.kb.filter((k) => !k.HasVector).length };
     case 'botKbEmbed':
@@ -509,7 +540,7 @@ function demoCopyApi(action, params, db) {
   const nowStr = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
   const nextId = (list) => list.reduce((n, x) => Math.max(n, x.id), 0) + 1;
   const providers = { gemini: { name: 'Gemini', endpoint: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' }, claude: { name: 'Claude', endpoint: 'https://api.anthropic.com/v1', model: 'claude-sonnet-5-5' }, openai: { name: 'OpenAI 相容', endpoint: 'https://api.openai.com/v1', model: 'gpt-4o-mini' } };
-  const masked = () => c.models.map((m) => ({ provider: m.provider, model: m.model, endpoint: m.endpoint, hasKey: !!m.apiKey, keyHint: '••••' + String(m.apiKey).slice(-4), defaultModel: '' }));
+  const masked = () => c.models.map(demoAiMask);
   switch (action) {
     case 'copyGetData':
       return {
@@ -594,11 +625,11 @@ function demoCopyApi(action, params, db) {
       save();
       return { success: true, style: c.style };
     case 'copySaveModels':
-      c.models = (params.models || []).map((m, i) => ({ provider: m.provider, model: m.model, endpoint: m.endpoint, apiKey: m.apiKey || (c.models[i] && c.models[i].apiKey) || '' })).filter((m) => m.apiKey);
+      c.models = (params.models || []).map((m, i) => demoAiEntry(m, c.models, i)).filter(Boolean);
       save();
       return { success: true, models: masked() };
     case 'copyTestModel':
-      return c.models[params.index || 0] ? { success: true, reply: '成功', ms: 321, model: 'demo', provider: 'Gemini' } : { success: false, message: '沒有這個模型' };
+      return demoAiTest(c.models[params.index || 0]);
     case 'copyGenerate':
       if (!c.models.length) return { success: false, message: '還沒有設定 AI 模型' };
       // 示範模式沒有 AI：回傳固定的假內容，只示範畫面流程

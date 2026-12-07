@@ -156,14 +156,80 @@
 - 驗證：假 claude 離線測試 17 項全過（含用量摘要、日誌文字、紀錄檔 3 行、累計 187,800）。沒用真的 Claude 跑。
 - 待辦不變：800 行以上的 9 個檔拆檔（等使用者同意，建議從 evalreport.js 開始）。
 
-## 交接（2026-12-04 收尾，下一個對話從這裡接）
-- 已完成並 push（最新 949b853）：建議書顏色可選、建議書改用評估報告編輯器並合併一頁、本機撈客戶視窗（撈客戶.bat＋思考深度）、開發信 4 款模板、沒 Email 也寫信＋預覽切換版本、撈客戶記錄 token 用量。工作區乾淨（`Mail檔案(寄信用)/`、`kb-source/` 是使用者的檔，永不 commit）。
+## 2026-12-04（六）讀價格信（智邦 Webmail → 系統價格），本機讀價格信.bat（要重貼 Code.gs）
+- 使用者原話：「現在我要增加讀取信件的價格然後寫入系統，沒有的型號就增加，不知道的規格就要上網查，如果沒有資料就要顯示尚未填寫規格跟分類。信件是智邦Webmail，該如何達成」「然後信件讀取執行可以選日期，例如我現在要讀取之前得全部資料，那就直接拉到最前面那天，之後可以選排程或是紀錄最後一次讀取的日期，然後重新讀(為了預防漏掉，補上日期前一天)」
+- 使用者決定（問答）：牌價寫「價格紀錄＋更新 RefPrice」；本機 bat＋預覽確認；「如型號本來就有，可直接沿用原本供應商，如是新的產品就留空供應商」；系統規則牌價 = 底價 × 2 → 選「底價 = 牌價 ÷ 2」。
+- 查證：智邦信箱可在 Webmail「環境設定 → IMAP/POP3/SMTP 服務設定」啟用 IMAP，SSL 993，主機名稱在該頁最下方（智邦 Outlook2016_IMAP.pdf、help.url.com.tw/680.html）。Apps Script 不能連 IMAP，所以做本機工具。套件 imapflow 2.12.2、mailparser 3.15.2（MIT）。
+- 後端 `Code.gs`：claudeApi 加 `productIndex`、`priceImport`（`claudePriceImport_`：底價 = 牌價 ÷ 2、已有型號更新底價＋價格紀錄沿用供應商、新型號新增產品供應商留空、類別只收 8 種、`#mail:` 信件編號擋重複、非台幣不改底價、一次最多 100 筆）。新測試 `apps-script/tests/price-mail.test.js`（21 項）。
+- 本機：`讀價格信.bat`、`tools/price-mail/`（server.js、index.html、package.json）。從哪天讀可選、「全部」、「接續上次」＝上次讀取日前一天；state.json 記讀取日與已處理信件；一次最多 200 封（從最舊讀、分批接續）。
+- 重構：撈客戶 server.js 的找 claude、呼叫系統、claude -p 執行、用量、HTTP 小工具搬到 `tools/lib/local.js` 共用（行為不變，用假 claude 測過參數相同）。`tools/claude-api.js` 加 `CLAUDE_API_URL` 環境變數（離線測試用）。
+- 前端 `products.js`：類別空白顯示「尚未分類」、類別篩選加「尚未分類（N）」、選型規格全空顯示「尚未填寫規格」；`demo.js` 加一筆沒分類的示範產品 ICS-OC Module；products.html 版本參數 20261204p。
+- 改到既有行為：Claude 專用金鑰原本「不能覆蓋已有資料」，現在 `priceImport` 會更新產品底價；產品列表類別空白原本顯示空白，現在顯示「尚未分類」標籤。
+- 驗證：後端全套 39 個檔通過；離線整套 28 項（假 claude＋gasmock 跑真的 Code.gs 當系統：日期篩選、關鍵字、比對、新型號查規格、寫入、重讀略過、重讀已處理→系統擋重複、全部日期、撈客戶重構後冒煙）；真的 claude haiku 抽截圖那封信 → ICS-OC Module / 2000 / TWD（9 秒、約 9 千 tokens）；產品頁在無頭 Chrome 示範模式檢查（尚未分類標籤、篩選、詳情尚未填寫規格、沒有 JS 錯誤）。**沒有連真的智邦 IMAP**（要使用者先啟用 IMAP、填帳密），**沒有按真的寫入**。
+- 排程：先不做。理由：寫入要使用者確認（專案規則 AI 只能提議寫入）；目前用「記錄上次讀取日＋前一天」接續。之後要排程可做 Windows 工作排程器定時讀信、只產生待確認清單。
+
+## 2026-12-04（七）讀價格信：第一次實際執行＋紀錄檔
+- 使用者第一次實跑（austin.tung@cetus.tw、INBOX、titan.url.com.tw:993、關鍵字「牌價」、2026-11-04 起、Haiku）：18 封、抽出 37 筆，卡在 productIndex（正式 Code.gs 還沒重貼），用了 49,094 tokens，沒有寫入任何資料。
+- 使用者原話：「然後該程式碼執行如果有遇到問題就一邊寫紀錄檔，這邊在執行軟體的時候就可以根據紀錄的問題修正優化程式碼。」
+- 修改：`tools/lib/local.js` 加 `makeLog`（一天一檔、遮密碼、記未處理例外）；讀價格信寫 `tools/price-mail/logs/`（已 gitignore）；讀信前先檢查 productIndex（不支援就立刻停）；抽出結果按信件存 state.extracted，重跑沿用不再花額度；單封信解析失敗只略過那封；網頁請求出錯回 500 並記錄。
+- 驗證：離線整套 35 項通過（新增：沿用抽出結果不呼叫 Claude、紀錄檔內容、沒有密碼、系統不支援時不呼叫 Claude）。
+- 下次接手：使用者重貼 Code.gs、重開讀價格信.bat 後再讀；有問題先讀 `tools/price-mail/logs/` 當天的檔。
+
+## 2026-12-04（八）紀錄檔只留兩個月＋本機視窗夜間模式（不用部署）
+- 使用者原話：「記錄檔會越來越多，我需要有定期刪除功能，3月刪除1月，4月刪除2月這樣，保留兩個月」「畫面(找客戶、Mail功能)要增加夜間版本可切換，不然有時太亮了」
+- `tools/lib/local.js` 加 `pruneLogs(dir, now)`：只刪檔名是 yyyy-mm-dd.log 且月份早於上個月的檔；`makeLog` 啟動時與換日時各清一次，刪了哪些寫進當天紀錄。
+- `tools/prospect-finder/index.html`、`tools/price-mail/index.html`：右上角「🌙 夜間／☀️ 白天」按鈕，`html.dark` 樣式，選擇存 localStorage `cetusToolTheme`（兩個視窗共用同一個鍵，但埠不同所以各自記）。
+- 驗證：假紀錄檔測試（12 月刪 10 月以前、保留 11、12 月、不動 notes.txt；跨年 2027-01 刪 2026-11）；無頭 Chrome 截兩頁夜間畫面；離線整套 35 項、後端 39 個檔全過。
+- 生效：關掉讀價格信.bat／撈客戶.bat 黑色視窗重開。
+- 使用者追問：「撈客戶記錄檔可以做按鈕定期刪除嗎」→ 撈客戶 `server.js` 加 `pruneUsage`（同規則，看不懂的行不動）：開視窗（/api/status）與每次找完自動清；新 POST `/api/prune-usage` 與畫面「清除舊用量紀錄」按鈕（confirm 後才刪）、顯示筆數與最早日期。「上個月 1 號」統一由 `lib.keepFromDate` 算（pruneLogs 也改用它）。驗證：假用量檔（9、10 月被刪、11/12 月與壞行保留、按鈕回 0 筆、沒帶 X-PF 被擋）、離線整套 35 項通過、截圖確認按鈕位置。
+
+## 2026-12-05 讀價格信：同型號分次報價以最新的為主（要重貼 Code.gs）
+- 使用者原話：「如果有相同型號分次報價不同價格會以誰為主，我希望以最新的為主」
+- 原本：照送進來的順序，最後一筆蓋底價。同批從舊到新排所以剛好是最新；但之後補讀較舊的信（或勾「已處理的信也重讀」）會把新底價蓋回舊的。
+- `Code.gs`：新 `claudeLatestMailPrice_`（每型號最新一筆台幣信件牌價的日期，只看備註有 `#mail:` 的價格紀錄）；`claudePriceImport_` 日期比它舊 → 新狀態 `older`（只加價格紀錄、不改底價），回傳多 `older` 筆數；`productIndex` 每列第 7 欄帶這個日期。
+- 本機：`server.js` `markOlder` 預覽先標 `olderThan`；index.html 顯示「有較新報價 日期」、寫入結果顯示較舊只記紀錄筆數；`older` 也算寫成功（信記成已處理）。
+- 改到既有行為：較舊日期的信件牌價不再改底價（以前會）。
+- 驗證：price-mail.test.js 21 → 27 項（同批新的在前、之後補讀舊信、同一天後送為主、新型號同批舊的、productIndex 日期）；後端全套 39 檔、離線 35 項通過；markOlder 單獨測（同批較舊、系統較新、USD 不管、同日後者為主）。
+
+## 2026-12-07 AI 模型：多金鑰、多模型、自己排順序（照 NET 製單助手；要重貼 Code.gs）
+- 使用者原話：「完成尚未完成的工作，並且讀取"D:\claude\NET"查看設定檔，我需要使用他的多APIKEY、多模型的排序模式，可以自行調整」
+- 參考 NET `app/ai.py`（`chain`／`_call`／`quota_reset`）：每個模型從金鑰 1 輪到最後一支，都不行換下一個模型再從金鑰 1；今日額度用完記恢復時間跳過；忙碌重試；金鑰只記指紋。（只看了 NET 的 settings.json 結構，金鑰值沒看、沒複製）
+- 後端 `Code.gs`：每組改成 `apiKeys`（最多 5）＋`models`（最多 4），存檔也寫 `apiKey`／`model` 第一個給舊版相容。新函式 `aiEntryKeys_`／`aiEntryModels_`／`aiEntryNorm_`／`aiExpand_`／`aiChain_`／`aiEntryMask_`／`aiEntryFromInput_`／`aiTestEntry_`、額度 `aiQuotaGet_`／`aiQuotaMark_`／`aiQuotaReset_`（Gemini 美西午夜含夏令、其他台灣隔天 0 點）／`aiErrKind_`。`botAiList_`、`copyAiList_` 都吃 `aiChain_`（客服、小助理、文案、找官網、linebot 備援全部自動用新順序）。`botCallAi_`：額度標記未恢復直接跳過、忙碌等 3 秒重試一次、今日額度用完寫指令碼屬性 `AI_QUOTA`。
+- 前端：新 `frontend/ai-chain.js`（bot.html、copy.html 共用）：模型清單、金鑰清單各自 ↑ ↓ ✕、＋；卡片顯示「模型1 → 模型2・金鑰 N 支・⚠ 幾項今日額度用完」；測試按鈕每個模型 × 每支金鑰一行。`demo.js` 同步。版本參數 20261207a。
+- 改到既有行為：
+  1. 錯誤訊息多一段「金鑰N」（一組只有一支金鑰時不加，訊息跟以前一樣）；今日額度用完會多「今日額度用完，HH:mm 恢復」。
+  2. 忙碌（5xx／overloaded）以前不重試，現在等 3 秒再試一次。
+  3. 測試按鈕以前測一個，現在測這組全部模型 × 金鑰（會多打幾次 AI）。
+  4. **修舊問題**：以前用 ↑ ↓ 換組順序後按儲存、金鑰欄留空，會沿用「同位置」的舊金鑰（兩組同服務時金鑰會對調）；現在用 `orig` 找回自己那組的金鑰。
+- 驗證：新 `apps-script/tests/ai-chain.test.js` 42 項（展開順序、排序後金鑰跟著組、舊格式、上限、系統金鑰去重、額度標記與跳過與過期、忙碌重試、錯誤分類、恢復時間含夏令交界、文案頁）；後端全套 40 個檔通過；讀價格信＋撈客戶離線 35 項通過；無頭 Chrome 示範模式 11 項（兩頁新增／排序／移除／儲存／測試、沒有 JS 錯誤、截圖）。**沒用真的金鑰打 AI**。
+- 沒做：linebot（Vercel）那邊打 AI 遇到今日額度用完不會回寫標記（只有 Code.gs 這邊記到的會排到最後），linebot 遇 429 仍會先等 1.5 秒重試一次；要的話再改 `linebot/src/ai.ts` 並重新上傳 Vercel。
+- 畫面測試腳本：`C:/Users/jason/AppData/Local/Temp/claude/s/465482780107/scratchpad/cdp.js`（複製 frontend 到同資料夾 fe/、DEMO_MODE=true、本機 8791 埠、Chrome 除錯埠 9333）。
+
+## 交接（2026-12-07 收尾，下一個對話從這裡接）
+- 已完成並 push（最新 949b853；7082f34 是交接紀錄）：建議書顏色可選、建議書改用評估報告編輯器並合併一頁、本機撈客戶視窗（撈客戶.bat＋思考深度）、開發信 4 款模板、沒 Email 也寫信＋預覽切換版本、撈客戶記錄 token 用量。
+- **已完成但還沒 commit**（12-04（六）～12-07，詳見上面各節）：
+  - 12-07 AI 多金鑰、多模型：`apps-script/Code.gs`、`apps-script/tests/ai-chain.test.js`、`frontend/ai-chain.js`、`frontend/bot.js`／`bot.html`、`frontend/copy.js`／`copy.html`、`frontend/demo.js`、`frontend/style.css`、`frontend/dark.css`、`README.md`。
+  - 讀價格信整套：`讀價格信.bat`、`tools/price-mail/`（server.js、index.html、package.json）、共用 `tools/lib/local.js`、`apps-script/tests/price-mail.test.js`（27 項）、`Code.gs`（productIndex／priceImport／claudeLatestMailPrice_）、`tools/claude-api.js`。
+  - 紀錄檔：讀價格信 `logs/` 只留這個月與上個月；撈客戶 `usage-log.jsonl` 同規則＋「清除舊用量紀錄」按鈕。
+  - 撈客戶、讀價格信兩個視窗的夜間模式。
+  - 同型號分次報價以最新的為主（較舊只記價格紀錄、不改底價）。
+  - 前端產品頁：`products.js`／`products.html`／`demo.js`（尚未分類、尚未填寫規格）、`README.md`、`.gitignore`（加 `tools/price-mail/logs/`）。
+  - commit 時只 `git add` 上面這些檔；**不可加**：`Mail檔案(寄信用)/`、`kb-source/`（使用者的檔）、`tools/price-mail/logs/`、`tools/price-mail/node_modules/`、`.claude/mail-config.json`、`.claude/claude-key.txt`、`tools/prospect-finder/usage-log.jsonl`、`data.xlsx`、`客戶.xlsx`、`apps-script/ImportData.gs`。commit／push 要等使用者說。
 - **使用者要做的**：
-  1. `apps-script/Code.gs` 整份重貼 → 執行 `setup` → 發新部署版本（12-04（三）（四）的模板與切換版本才會生效；本機撈客戶的「一起寫草稿」也要靠它的 `mailCfg`）。
-  2. 前端 push 後 Ctrl+F5。
-  3. 第一次在撈客戶.bat 按「匯入」自己確認（之前沒有實際按過，會寫進正式名單）；順便看用量顯示是否正常（只用假 claude 測過）。
+  1. `apps-script/Code.gs` 整份重貼 → 執行 `setup` → 發新部署版本（12-07 多金鑰、多模型、12-04（三）（四）的模板與切換版本、本機撈客戶「一起寫草稿」的 `mailCfg`、讀價格信的 productIndex／priceImport、以最新報價為主，全都靠這次重貼）。
+  2. 關掉 讀價格信.bat／撈客戶.bat 黑色視窗重開（紀錄檔清理、夜間模式、用量清除按鈕才生效）。
+  3. 讀價格信重讀：2026-11-04 起（上次 18 封、抽出 37 筆，卡在 productIndex；抽出結果已存 state.extracted，重跑不再花額度）→ 先截預覽畫面給 Claude 看，**不要先按寫入**。
+  4. 前端 push 後 Ctrl+F5。
+  5. 第一次在撈客戶.bat 按「匯入」自己確認（之前沒有實際按過，會寫進正式名單）；順便看用量顯示是否正常（只用假 claude 測過）。
+- **下次接手先做**：使用者回報讀價格信結果 → 讀 `tools/price-mail/logs/<當天>.log` 找問題；檢查預覽裡同型號多筆是否正確標「有較新報價」。
 - **未完成／等使用者**：
-  - 報價信件匯入：等使用者回答需求問題。
+  - 報價信件匯入：已做成讀價格信.bat（12-04（六））；使用者已啟用 IMAP 並實跑過一次（12-04（七）），等重貼 Code.gs 後第一次實際寫入。
+  - 排程讀信：先不做（寫入要使用者確認）；之後可用 Windows 工作排程器只產生待確認清單。
   - 拆檔（hook 要求）：超過 800 行的 9 個檔（prospects.js 1746、evalreport.js 1683、bot.js 1616、demo.js 1503、calc.js 1393 等）。建議時程：一次拆一個，先 evalreport.js → prospects.js → bot.js → calc.js → demo.js，每個拆完跑全套測試＋無頭 Chrome 示範模式。使用者同意才開拆。
-  - 盤點索引過期（盤點後改過 66 個檔）：下次開工跑 `project-scan.py . --check`，照 cds-project-audit 更新 docs/PROJECT-INVENTORY.md。
-- **測試指令**：後端 `node apps-script/tests/run-all.js`（上次 38 個檔全過）；本機撈客戶的假 claude 測試腳本在暫存區（pf-fake.js／pf-test.js，重開機可能不見），重寫時用環境變數 PF_PORT、PF_FAKE_LOG、PF_USAGE_LOG、CLAUDE_EXE、PF_NO_OPEN=1。
+  - 盤點索引過期（盤點後改過 66 個檔，12-05 hook 顯示 74 個）：下次開工跑 `project-scan.py . --check`，照 cds-project-audit 更新 docs/PROJECT-INVENTORY.md。
+  - 離線測試腳本還在暫存區（見下），建議搬進 repo（例如 `tools/price-mail/test/`）免得重開機不見；搬之前問使用者。
+- **測試指令**：
+  - 後端 `node apps-script/tests/run-all.js`（12-05 39 個檔全過；上次記 38 個檔）。
+  - 讀價格信＋撈客戶離線整套：`node C:/Users/jason/AppData/Local/Temp/claude/s/959437693640/scratchpad/pm/run-test.js D:/claude/CetusSalesWeb`（35 項；同資料夾 fake-gas.js、假 claude；用 PM_LOG_DIR、CLAUDE_EXE、CLAUDE_API_URL、PF_NO_OPEN=1）。用量清除測試：同暫存區 `pu/t.js`。
+  - 本機撈客戶的假 claude 測試腳本在暫存區（pf-fake.js／pf-test.js，重開機可能不見），重寫時用環境變數 PF_PORT、PF_FAKE_LOG、PF_USAGE_LOG、CLAUDE_EXE、PF_NO_OPEN=1。
+  - 畫面：無頭 Chrome `--headless=new --screenshot`（測夜間模式時在 `<script>` 前插 `document.documentElement.classList.add("dark")`）。

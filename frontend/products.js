@@ -110,6 +110,8 @@ function productMatchScore(p, keywords) {
   return worst;
 }
 
+const PRODUCT_NO_CAT = '__none__'; // 類別篩選「尚未分類」的值
+
 /** 類別 / 供應商下拉選項：依目前所有產品裡實際有的值產生（不重複、附筆數），保留原本的選擇。 */
 function rebuildProductFilterOptions() {
   const build = (id, firstLabel, field) => {
@@ -133,7 +135,22 @@ function rebuildProductFilterOptions() {
     });
     if (counts.has(keep)) sel.value = keep;
   };
+  const catSel = document.getElementById('product-cat-filter');
+  const catKeep = catSel ? catSel.value : '';
   build('product-cat-filter', '全部類別', 'Category');
+  // 沒填類別的產品（例如讀價格信自動新增、查不到規格的）：篩選多一個「尚未分類」，每次重算筆數、保留選擇
+  if (catSel) {
+    const old = catSel.querySelector('option[value="' + PRODUCT_NO_CAT + '"]');
+    if (old) old.remove();
+    const noCat = allProducts.filter((p) => !String(p.Category || '').trim()).length;
+    if (noCat) {
+      const opt = document.createElement('option');
+      opt.value = PRODUCT_NO_CAT;
+      opt.textContent = '尚未分類（' + noCat + '）';
+      catSel.appendChild(opt);
+      if (catKeep === PRODUCT_NO_CAT) catSel.value = PRODUCT_NO_CAT;
+    }
+  }
   build('product-supplier-filter', '全部供應商', 'Supplier');
 }
 
@@ -149,7 +166,7 @@ function applyProductFilter(keepPage) {
   if (onlyFav) pool = pool.filter((p) => favoriteSet.has(String(p.InternalModel)));
   const catFilter = document.getElementById('product-cat-filter').value;
   const supFilter = document.getElementById('product-supplier-filter').value;
-  if (catFilter) pool = pool.filter((p) => String(p.Category || '').trim() === catFilter);
+  if (catFilter) pool = pool.filter((p) => String(p.Category || '').trim() === (catFilter === PRODUCT_NO_CAT ? '' : catFilter));
   if (supFilter) pool = pool.filter((p) => String(p.Supplier || '').trim() === supFilter);
   if (!keywords.length) {
     filteredProducts = pool.slice().sort(byModel);
@@ -316,7 +333,7 @@ function renderProductTable(products) {
   products.forEach((p) => {
     const tr = document.createElement('tr');
     const isFav = favoriteSet.has(String(p.InternalModel));
-    tr.innerHTML = `<td><input type="checkbox" ${selectedRows.has(p.RowIndex) ? 'checked' : ''} onchange="toggleRowSelect(${p.RowIndex}, this.checked)" /></td><td>${p.InternalModel ? `<button class="fav-star ${isFav ? '' : 'off'}" title="${isFav ? '取消常用' : '加入常用'}" onclick="toggleFavorite(decodeURIComponent('${encodeURIComponent(String(p.InternalModel))}'))">${isFav ? '★' : '☆'}</button>` : ''}</td><td>${pdEsc(p.InternalModel) || '<span class="badge-warn">（缺內部型號）</span>'}</td><td>${pdEsc(p.SupplierModel)}</td><td>${pdEsc(p.Supplier)}</td><td>${pdEsc(p.Category)}</td><td>${pdEsc(p.RefPrice) || '<span class="badge-warn">無</span>'}</td><td>${p.InquiryCount || 0}</td><td>${productAlertHtml(p)}</td><td><div class="pt-notes" title="${pdEsc(p.Notes || '')}">${pdEsc(p.Notes || '')}</div></td>
+    tr.innerHTML = `<td><input type="checkbox" ${selectedRows.has(p.RowIndex) ? 'checked' : ''} onchange="toggleRowSelect(${p.RowIndex}, this.checked)" /></td><td>${p.InternalModel ? `<button class="fav-star ${isFav ? '' : 'off'}" title="${isFav ? '取消常用' : '加入常用'}" onclick="toggleFavorite(decodeURIComponent('${encodeURIComponent(String(p.InternalModel))}'))">${isFav ? '★' : '☆'}</button>` : ''}</td><td>${pdEsc(p.InternalModel) || '<span class="badge-warn">（缺內部型號）</span>'}</td><td>${pdEsc(p.SupplierModel)}</td><td>${pdEsc(p.Supplier)}</td><td>${pdEsc(p.Category) || '<span class="badge-warn">尚未分類</span>'}</td><td>${pdEsc(p.RefPrice) || '<span class="badge-warn">無</span>'}</td><td>${p.InquiryCount || 0}</td><td>${productAlertHtml(p)}</td><td><div class="pt-notes" title="${pdEsc(p.Notes || '')}">${pdEsc(p.Notes || '')}</div></td>
       <td><button onclick="viewProduct(decodeURIComponent('${encodeURIComponent(String(p.InternalModel || ''))}'), ${p.RowIndex})">查看/詢價</button></td>`;
     tbody.appendChild(tr);
   });
@@ -397,7 +414,7 @@ function renderProductFields(p) {
     '</div>';
   const basic = [
     ['內部型號', p.InternalModel], ['供應商型號', p.SupplierModel], ['供應商', p.Supplier], ['供應商窗口', p.SupplierContact],
-    ['詢價信箱', p.SupplierContactEmail], ['產地', p.Origin], ['類別', p.Category], ['可搭配群組', p.CompatibleGroup],
+    ['詢價信箱', p.SupplierContactEmail], ['產地', p.Origin], ['類別', p.Category || '尚未分類'], ['可搭配群組', p.CompatibleGroup],
     ['底價', p.RefPrice], ['上次修改', String(p.LastUpdated || '').slice(0, 10)],
   ];
   const isLens = p.Category === '鏡頭';
@@ -407,7 +424,10 @@ function renderProductFields(p) {
     ['工作距離 WD', p.WD], ['景深 DOF', p.DOF], ['最近對焦距離', p.FocusWD],
   ].filter(([k, v]) => v || (isLens ? !/像元|影格|介面|有效像素/.test(k) : !/焦距|倍率|WD|DOF|最近/.test(k)));
   let html = '<div class="pd-section-title">基本資料</div>' + grid(basic);
-  html += '<div class="pd-section-title">選型規格（選型計算用）</div>' + grid(sel);
+  html += '<div class="pd-section-title">選型規格（選型計算用）</div>';
+  html += sel.some(([, v]) => v !== '' && v != null)
+    ? grid(sel)
+    : '<div class="calc-hint"><span class="badge-warn">尚未填寫規格</span> 這個產品還沒有規格資料（例如讀價格信自動新增、網路上查不到），請按「編輯」補上。</div>';
   let specs = null;
   try {
     specs = p.Specs ? JSON.parse(p.Specs) : null;

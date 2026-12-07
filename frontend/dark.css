@@ -217,6 +217,9 @@ html[data-theme="dark"] .todo-row.done .todo-title { color: #66707f; }
 html[data-theme="dark"] .u-group-row { border-bottom-color: #2b333e; }
 html[data-theme="dark"] .bot-ai-card { background: #1d232b; border-color: #323b48; }
 html[data-theme="dark"] .bot-ai-card .bot-ai-no { border-color: #3a4452; }
+html[data-theme="dark"] .ai-chain-no { color: #8db8f5; }
+html[data-theme="dark"] .ai-chain-key, html[data-theme="dark"] .ai-chain-brief { color: #b8c2cf; }
+html[data-theme="dark"] .ai-chain-warn { color: #f0b35a; }
 html[data-theme="dark"] .bot-ai-edit { border-top-color: #3a4452; }
 html[data-theme="dark"] .bot-badge.aud-part { background: rgba(230,126,34,.2); color: #f5b573; }
 html[data-theme="dark"] .kb-card, html[data-theme="dark"] .kb-chunk-box, html[data-theme="dark"] .kb-ai-box { background: #1d232b; border-color: #323b48; }

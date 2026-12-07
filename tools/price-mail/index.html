@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8" />
+<title>讀價格信（本機版）</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; background: #f1f5f9; color: #1f2937; font-size: 14px; }
+  header { background: #005cb9; color: #fff; padding: 12px 20px; display: flex; align-items: center; gap: 14px; }
+  header h1 { font-size: 18px; margin: 0; }
+  header small { opacity: .85; }
+  main { max-width: 1400px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: 340px 1fr; gap: 16px; }
+  .panel { background: #fff; border: 1px solid #dbe4f0; border-radius: 8px; padding: 14px; }
+  label { display: block; margin: 0 0 10px; font-weight: 600; }
+  label small { font-weight: 400; color: #6b7280; }
+  input, select, textarea { width: 100%; padding: 7px 8px; border: 1px solid #cbd5e1; border-radius: 6px; font: inherit; margin-top: 4px; }
+  button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 0; background: #005cb9; color: #fff; cursor: pointer; }
+  button.sec { background: #e2e8f0; color: #1f2937; }
+  button.small { padding: 4px 10px; font-size: 12px; }
+  button:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  #log { background: #0f172a; color: #cbd5e1; font-family: Consolas, monospace; font-size: 12px; height: 200px; overflow: auto; padding: 8px; border-radius: 6px; white-space: pre-wrap; margin-top: 10px; }
+  .hint { color: #6b7280; font-size: 12px; line-height: 1.6; }
+  .warn { background: #fff7ed; border: 1px solid #fdba74; color: #9a3412; padding: 8px 10px; border-radius: 6px; margin: 8px 0; white-space: pre-wrap; }
+  .ok { background: #ecfdf5; border: 1px solid #6ee7b7; color: #065f46; padding: 8px 10px; border-radius: 6px; margin: 8px 0; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border-bottom: 1px solid #e5e7eb; padding: 6px; text-align: left; vertical-align: top; }
+  th { background: #f8fafc; position: sticky; top: 0; z-index: 1; }
+  td small { display: block; color: #6b7280; }
+  td input.cell { width: 130px; margin: 0; padding: 3px 5px; }
+  td input.num { width: 90px; }
+  td select { width: 100px; margin: 0; padding: 3px; }
+  .tag { display: inline-block; font-size: 11px; border-radius: 4px; padding: 0 5px; margin: 1px 2px 1px 0; }
+  .tag.new { background: #dbeafe; color: #1e40af; }
+  .tag.has { background: #dcfce7; color: #166534; }
+  .tag.empty { background: #fee2e2; color: #991b1b; }
+  .tablewrap { max-height: calc(100vh - 250px); overflow: auto; margin-top: 10px; }
+  a { color: #005cb9; }
+  label.chk { display: flex; gap: 6px; align-items: flex-start; font-weight: 400; }
+  label.chk input { width: auto; margin-top: 3px; }
+  details.mail summary { cursor: pointer; color: #005cb9; font-size: 12px; }
+  details.mail pre { white-space: pre-wrap; font-size: 12px; background: #f8fafc; padding: 6px; margin: 4px 0; max-height: 200px; overflow: auto; }
+  fieldset { border: 1px solid #dbe4f0; border-radius: 6px; margin: 0 0 12px; padding: 8px 10px; }
+  legend { font-weight: 600; }
+  #folders label.chk { margin: 2px 0; }
+  /* 夜間模式（右上角按鈕切換，記在這台電腦的瀏覽器） */
+  #themeBtn { margin-left: auto; background: rgba(255,255,255,.18); padding: 5px 12px; font-size: 13px; white-space: nowrap; }
+  html.dark { color-scheme: dark; }
+  html.dark body { background: #0b1220; color: #d1d5db; }
+  html.dark header { background: #0f2a4a; }
+  html.dark .panel, html.dark fieldset { background: #111827; border-color: #273449; }
+  html.dark input, html.dark select, html.dark textarea { background: #0b1220; color: #e5e7eb; border-color: #374151; }
+  html.dark button.sec { background: #374151; color: #e5e7eb; }
+  html.dark label small, html.dark .hint, html.dark td small { color: #9ca3af; }
+  html.dark .warn { background: #3b2410; border-color: #9a5b23; color: #fdba74; }
+  html.dark .ok { background: #0c2e22; border-color: #1f7a57; color: #6ee7b7; }
+  html.dark th { background: #1f2937; }
+  html.dark th, html.dark td { border-color: #273449; }
+  html.dark tr.dup td { color: #6b7280; }
+  html.dark a, html.dark tr.mailrow summary, html.dark details.mail summary { color: #7cb8ff; }
+  html.dark tr.mailrow td, html.dark details.mail pre { background: #0f172a; }
+  html.dark .tag.dup { background: #374151; color: #d1d5db; }
+  html.dark .tag.peer, html.dark .tag.empty { background: #4c1d1d; color: #fca5a5; }
+  html.dark .tag.mail, html.dark .tag.new { background: #1e3a5f; color: #bfdbfe; }
+  html.dark .tag.has { background: #14532d; color: #bbf7d0; }
+  html.dark #log { background: #020617; }
+</style>
+<script>
+  // 先套用上次選的模式，避免開頁時先閃一下亮色
+  try { if (localStorage.getItem('cetusToolTheme') === 'dark') document.documentElement.classList.add('dark'); } catch (e) {}
+  function toggleTheme() {
+    const dark = document.documentElement.classList.toggle('dark');
+    try { localStorage.setItem('cetusToolTheme', dark ? 'dark' : 'light'); } catch (e) {}
+    themeLabel();
+  }
+  function themeLabel() {
+    const b = document.getElementById('themeBtn');
+    if (b) b.textContent = document.documentElement.classList.contains('dark') ? '☀️ 白天' : '🌙 夜間';
+  }
+  document.addEventListener('DOMContentLoaded', themeLabel);
+</script>
+</head>
+<body>
+<header>
+  <h1>📨 讀價格信（本機版）</h1>
+  <small>讀 Webmail 的牌價信 → Claude 整理型號與價格、查新型號規格 → 勾選確認後寫入系統（底價 = 牌價 ÷ 2）</small>
+  <button id="themeBtn" type="button" onclick="toggleTheme()" title="切換白天／夜間模式">🌙 夜間</button>
+</header>
+<main>
+  <div class="panel">
+    <div id="env"></div>
+    <details id="cfgBox">
+      <summary><b>信箱設定</b> <span id="cfgSum" class="hint"></span></summary>
+      <fieldset>
+        <label>IMAP 主機 <small>Webmail「環境設定 → IMAP/POP3/SMTP 服務設定」→ 下方「企業信箱設定說明」→「OutLook 2010 設定」的內送郵件伺服器（鑫堡是 titan.url.com.tw）</small>
+          <input id="host" placeholder="例如 xxx.url.com.tw" />
+        </label>
+        <div class="row">
+          <label style="flex:1">帳號 <input id="user" placeholder="sales@cetus.tw" /></label>
+          <label style="width:80px">埠號 <input id="port" value="993" /></label>
+        </div>
+        <label>密碼 <small id="passHint"></small>
+          <input id="pass" type="password" autocomplete="new-password" placeholder="留空＝沿用已存的密碼" />
+        </label>
+        <label>主旨關鍵字 <small>用、或逗號分開；空白＝全部的信都讀</small>
+          <input id="keywords" value="牌價、報價" />
+        </label>
+        <div class="row"><button class="sec small" onclick="saveCfg()">儲存設定</button><button class="sec small" onclick="loadFolders()">連線測試並列出資料夾</button></div>
+        <div id="folders" style="margin-top:8px"></div>
+        <div class="hint">密碼只存在這台電腦的 .claude/mail-config.json（不會上傳、不進 git）。牌價信是 sales@ 寄出的：用 sales@ 帳號要勾「寄件備份」（Sent）；用收件人（例如 Austin）的帳號勾「INBOX」收件匣。</div>
+      </fieldset>
+    </details>
+
+    <label>從哪天開始讀 <small id="sinceHint"></small>
+      <div class="row" style="margin-top:4px">
+        <input id="since" type="date" style="flex:1;margin:0" />
+        <button class="sec small" onclick="setAll()">全部</button>
+        <button class="sec small" onclick="setDefault()">接續上次</button>
+      </div>
+    </label>
+    <label class="chk"><input type="checkbox" id="lookup" checked /> 系統沒有的型號上網查規格與類別 <small>（查不到就顯示「尚未填寫規格 / 尚未分類」）</small></label>
+    <label class="chk"><input type="checkbox" id="includeDone" /> 已處理過的信也重讀</label>
+    <label>Claude 模型
+      <select id="model">
+        <option value="sonnet">Sonnet（建議）</option>
+        <option value="haiku">Haiku（最省額度）</option>
+        <option value="opus">Opus（最仔細、最花額度）</option>
+      </select>
+    </label>
+    <div class="row">
+      <button id="go" onclick="read()">讀取價格信</button>
+      <button id="stop" class="sec" onclick="stop()" disabled>停止</button>
+      <span id="timer" class="hint"></span>
+    </div>
+    <div id="log"></div>
+    <div id="logHint" class="hint" style="margin-top:6px;word-break:break-all"></div>
+  </div>
+
+  <div class="panel">
+    <div class="row">
+      <b id="title">預覽</b>
+      <span id="sum" class="hint"></span>
+      <span style="flex:1"></span>
+      <label class="chk" style="margin:0"><input type="checkbox" id="all" onchange="toggleAll(this.checked)" checked /> 全選</label>
+      <button id="write" onclick="writeSel()" disabled>寫入勾選的價格</button>
+    </div>
+    <div id="msg"></div>
+    <div class="tablewrap">
+      <table>
+        <thead><tr><th></th><th>信件</th><th>型號</th><th>牌價</th><th>底價（÷2）</th><th>系統比對</th><th>規格 / 類別</th></tr></thead>
+        <tbody id="tb"><tr><td colspan="7" class="hint">選好日期按「讀取價格信」。</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<script>
+let ST = null;
+let JOB = '';
+let RESULT = null;
+let tick = null;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => Number(n || 0).toLocaleString('en-US', { maximumFractionDigits: 2 });
+
+async function api(p, body) {
+  const r = await fetch(p, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-PF': '1' }, body: JSON.stringify(body) });
+  return r.json();
+}
+
+async function init() {
+  ST = await api('/api/status');
+  const c = ST.config;
+  $('host').value = c.host || '';
+  $('user').value = c.user || '';
+  $('port').value = c.port || 993;
+  $('keywords').value = (c.keywords || []).join('、');
+  $('passHint').textContent = c.hasPass ? '（已存過密碼）' : '（尚未設定）';
+  $('cfgSum').textContent = c.host && c.user && c.hasPass ? `${c.user}・資料夾 ${(c.folders || []).join('、')}` : '尚未設定，請先展開填寫';
+  if (!(c.host && c.user && c.hasPass)) $('cfgBox').open = true;
+  renderFolders((c.folders || []).map((f) => ({ path: f, name: f })), c.folders || []);
+  setDefault();
+  $('sinceHint').textContent = ST.lastRead ? `上次讀到 ${ST.lastRead}，預設從前一天（${ST.defaultSince}）開始，避免漏信` : '第一次使用：預設 30 天前；要讀全部歷史按「全部」';
+  const warn = [];
+  if (!ST.claude) warn.push('找不到 Claude Code（claude）：請先安裝並用 /login 登入');
+  if (!ST.hasKey) warn.push('沒有 Claude 專用金鑰：請把金鑰存成 .claude/claude-key.txt');
+  $('env').innerHTML = warn.map((w) => `<div class="warn">${esc(w)}</div>`).join('');
+  $('logHint').textContent = '紀錄檔：' + (ST.logFile || '') + '（遇到問題跟 Claude 說「看讀價格信的紀錄檔」）';
+}
+
+function setDefault() { $('since').value = ST.defaultSince; }
+function setAll() { $('since').value = ST.allSince; }
+
+function cfgBody() {
+  const folders = [...document.querySelectorAll('#folders input:checked')].map((x) => x.value);
+  return { host: $('host').value, port: $('port').value, user: $('user').value, pass: $('pass').value, keywords: $('keywords').value.split(/[、,，\s]+/).filter(Boolean), folders };
+}
+
+async function saveCfg() {
+  const r = await api('/api/config', cfgBody());
+  $('pass').value = '';
+  showMsg(r.success ? 'ok' : 'warn', r.success ? '設定已儲存' : r.message);
+  await init();
+}
+
+function renderFolders(list, checked) {
+  $('folders').innerHTML = '<div class="hint">要讀的資料夾：</div>' + list.map((f) => `<label class="chk"><input type="checkbox" value="${esc(f.path)}" ${checked.includes(f.path) ? 'checked' : ''}/> ${esc(f.name)}${f.name !== f.path ? ` <small>${esc(f.path)}</small>` : ''}</label>`).join('');
+}
+
+async function loadFolders() {
+  await api('/api/config', cfgBody());
+  $('pass').value = '';
+  const r = await api('/api/folders', {});
+  if (!r.success) return showMsg('warn', r.message);
+  const cur = (await api('/api/status')).config.folders || [];
+  renderFolders(r.folders, cur);
+  showMsg('ok', `連線成功，共 ${r.folders.length} 個資料夾。勾好要讀的資料夾後按「儲存設定」。`);
+}
+
+function showMsg(cls, t) { $('msg').innerHTML = t ? `<div class="${cls}">${esc(t)}</div>` : ''; }
+
+async function read() {
+  showMsg('', '');
+  const r = await api('/api/read', { since: $('since').value, lookup: $('lookup').checked, includeDone: $('includeDone').checked, model: $('model').value });
+  if (!r.success) return showMsg('warn', r.message);
+  JOB = r.id;
+  RESULT = null;
+  $('go').disabled = true;
+  $('stop').disabled = false;
+  $('write').disabled = true;
+  $('tb').innerHTML = '<tr><td colspan="7" class="hint">讀取中…</td></tr>';
+  tick = setInterval(poll, 1500);
+}
+
+async function stop() { await api('/api/cancel', { id: JOB }); }
+
+async function poll() {
+  const r = await api('/api/job?id=' + JOB);
+  if (!r.success) return;
+  $('log').textContent = r.log.join('\n');
+  $('log').scrollTop = 1e9;
+  $('timer').textContent = `${r.elapsed} 秒`;
+  if (r.status === 'running') return;
+  clearInterval(tick);
+  $('go').disabled = false;
+  $('stop').disabled = true;
+  if (r.status === 'error') showMsg('warn', r.error);
+  if (r.status === 'cancelled') showMsg('warn', '已停止');
+  if (r.status === 'done') {
+    RESULT = r.result;
+    render();
+    if (RESULT.capped) showMsg('warn', '信太多，這次只處理最舊的一批；寫入後再按一次「讀取價格信」接著讀（日期會自動接續）。');
+  }
+  ST = await api('/api/status');
+  $('sinceHint').textContent = `上次讀到 ${ST.lastRead}，下次預設從 ${ST.defaultSince} 開始`;
+}
+
+const CATS = () => ST.categories || [];
+
+function specCell(it, i) {
+  if (it.match) return `<small>${esc(it.match.category || '')}</small>`;
+  const L = it.lookup || {};
+  const sp = L.found ? Object.entries(L.specs || {}).map(([k, v]) => `${esc(k)}：${esc(v)}`).join('<br>') : '';
+  const extra = L.found ? Object.keys(L.specsAll || {}).length : 0;
+  const cat = L.found ? L.category : '';
+  const sel = `<select data-i="${i}" class="cat"><option value="">（尚未分類）</option>${CATS().map((c) => `<option ${c === cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>`;
+  return [
+    sel,
+    !cat ? '<span class="tag empty">尚未分類</span>' : '',
+    sp ? `<small>${sp}${extra ? `<br>＋官網其他規格 ${extra} 項` : ''}</small>` : '<span class="tag empty">尚未填寫規格</span>',
+    L.sourceUrl ? `<small><a href="${esc(L.sourceUrl)}" target="_blank" rel="noopener">來源</a></small>` : '',
+    L.note ? `<small>${esc(L.note)}</small>` : '',
+  ].join(' ');
+}
+
+function render() {
+  const items = RESULT.items || [];
+  const mails = RESULT.mails || [];
+  $('sum').textContent = `${mails.length} 封信、${items.length} 筆價格（已有型號 ${items.filter((x) => x.match).length}、新型號 ${items.filter((x) => !x.match).length}）`;
+  if (!items.length) {
+    $('tb').innerHTML = `<tr><td colspan="7" class="hint">沒有要寫入的價格。${mails.length ? '讀到的信都不是價格公告，已記成處理過。' : ''}</td></tr>`;
+    return;
+  }
+  const mailBy = Object.fromEntries(mails.map((m) => [m.key, m]));
+  $('tb').innerHTML = items.map((it, i) => {
+    const m = mailBy[it.mailKey] || {};
+    const cmp = it.match
+      ? `<span class="tag has">系統已有</span> ${esc(it.match.internalModel)}<small>供應商：${esc(it.match.supplier || '（空白）')}</small><small>底價 ${esc(it.match.refPrice === '' ? '（空白）' : fmt(it.match.refPrice))} → ${it.currency !== 'TWD' ? '不改（非台幣）' : it.olderThan ? '不改' : fmt(it.refPrice)}</small>`
+      : '<span class="tag new">新型號</span><small>會新增產品，供應商留空</small>';
+    const older = it.olderThan ? `<span class="tag empty">有較新報價 ${esc(it.olderThan)}</span><small>以最新的為主：這筆只記價格紀錄、不改底價</small>` : '';
+    return `<tr>
+      <td><input type="checkbox" class="pick" data-i="${i}" checked /></td>
+      <td>${esc(it.date)}<small>${esc(it.subject)}</small><details class="mail"><summary>看信件內容</summary><pre>${esc(m.excerpt || '')}</pre></details></td>
+      <td><input class="cell model" data-i="${i}" value="${esc(it.model)}" />${it.note ? `<small>${esc(it.note)}</small>` : ''}</td>
+      <td><input class="cell num price" data-i="${i}" value="${esc(it.listPrice)}" /><small>${esc(it.currency)}</small></td>
+      <td class="base" data-i="${i}">${fmt(it.listPrice / 2)}</td>
+      <td>${cmp}${older}</td>
+      <td>${specCell(it, i)}</td>
+    </tr>`;
+  }).join('');
+  document.querySelectorAll('input.price').forEach((el) => el.addEventListener('input', () => {
+    const v = Number(String(el.value).replace(/,/g, ''));
+    document.querySelector(`td.base[data-i="${el.dataset.i}"]`).textContent = v > 0 ? fmt(v / 2) : '—';
+  }));
+  $('write').disabled = false;
+  $('all').checked = true;
+}
+
+function toggleAll(v) { document.querySelectorAll('input.pick').forEach((x) => (x.checked = v)); }
+
+async function writeSel() {
+  const items = RESULT.items || [];
+  const picked = [...document.querySelectorAll('input.pick:checked')].map((x) => Number(x.dataset.i));
+  if (!picked.length) return showMsg('warn', '沒有勾選任何一筆');
+  const send = picked.map((i) => {
+    const it = Object.assign({}, items[i]);
+    it.model = document.querySelector(`input.model[data-i="${i}"]`).value.trim();
+    it.listPrice = Number(String(document.querySelector(`input.price[data-i="${i}"]`).value).replace(/,/g, ''));
+    const cat = document.querySelector(`select.cat[data-i="${i}"]`);
+    if (cat) it.category = cat.value;
+    return it;
+  });
+  const bad = send.filter((x) => !x.model || !(x.listPrice > 0));
+  if (bad.length) return showMsg('warn', '有 ' + bad.length + ' 筆型號空白或價格不是正數，請修正或取消勾選');
+  const nNew = send.filter((x) => !x.match).length;
+  if (!confirm(`確定寫入 ${send.length} 筆？\n・已有型號 ${send.length - nNew} 筆：加價格紀錄、底價改成牌價 ÷ 2（同型號以最新日期的報價為主，較舊的只記紀錄）\n・新型號 ${nNew} 筆：新增產品（供應商留空）`)) return;
+  // 每一筆都勾了的信，寫成功後記成已處理；沒勾完的信下次還會出現
+  const pickedSet = new Set(picked);
+  const mailKeys = [...new Set(items.map((x) => x.mailKey))].filter((k) => items.every((x, i) => x.mailKey !== k || pickedSet.has(i)));
+  $('write').disabled = true;
+  const r = await api('/api/write', { items: send, mailKeys });
+  if (!r.success) {
+    $('write').disabled = false;
+    return showMsg('warn', r.message || '寫入失敗');
+  }
+  const lines = [`寫入完成：新增產品 ${r.added}、更新已有 ${r.updated}、${r.older ? `較舊只記紀錄 ${r.older}、` : ''}已記過略過 ${r.dup}、不合法 ${r.invalid}`];
+  (r.results || []).filter((x) => x.message).forEach((x) => lines.push(`・${x.model}：${x.message}`));
+  showMsg('ok', lines.join('\n'));
+  document.querySelectorAll('input.pick:checked').forEach((x) => { x.checked = false; x.disabled = true; });
+}
+
+init();
+</script>
+</body>
+</html>

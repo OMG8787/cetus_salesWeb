@@ -578,7 +578,7 @@ async function learnStyle() {
 // AI 模型
 // ------------------------------------------------------------
 function fillAi() {
-  aiRows = D.models.map((m) => Object.assign({ apiKey: '' }, m));
+  aiRows = D.models.map((m, i) => aiChainInit(m, i));
   $('ai-using').textContent = aiRows.length
     ? '使用這裡設定的模型。'
     : D.usingBotModels
@@ -598,16 +598,17 @@ function renderAi() {
       return `<div class="bot-ai-row">
         <div class="bot-ai-no">${i === 0 ? '主要' : '備援 ' + i}</div>
         <select onchange="aiField(${i}, 'provider', this.value)">${keys.map((k) => `<option value="${k}" ${k === m.provider ? 'selected' : ''}>${htmlEsc(P[k].name)}</option>`).join('')}</select>
-        <input placeholder="模型（預設 ${htmlEsc(def.model)}）" value="${htmlEsc(m.model)}" oninput="aiField(${i}, 'model', this.value)" />
+        <span class="ai-chain-brief">${htmlEsc(aiChainBrief(m, def))}</span>
         <input placeholder="Endpoint（預設 ${htmlEsc(def.endpoint)}）" value="${htmlEsc(m.endpoint)}" oninput="aiField(${i}, 'endpoint', this.value)" />
-        <input type="password" autocomplete="new-password" placeholder="${m.hasKey ? htmlEsc(m.keyHint) + '（留空沿用）' : 'API Key'}" oninput="aiField(${i}, 'apiKey', this.value)" />
         <span class="nowrap">
-          <button type="button" class="btn-mini" ${m.hasKey && !m.apiKey ? '' : 'disabled'} onclick="testModel(${i})">測試</button>
+          <button type="button" class="btn-mini" ${aiChainSaved(m) ? '' : 'disabled'} onclick="testModel(${i})" title="用已儲存的每個模型 × 每支金鑰各發一句話測試">測試</button>
+          <button type="button" class="btn-mini cp-write" onclick="toggleAiEdit(${i})" title="模型 / 金鑰（排序）">✏️</button>
           <button type="button" class="btn-mini cp-write" onclick="moveAi(${i}, -1)">↑</button>
           <button type="button" class="btn-mini cp-write" onclick="moveAi(${i}, 1)">↓</button>
           <button type="button" class="btn-mini cp-write" onclick="removeAi(${i})">✕</button>
         </span>
         <div class="calc-hint" id="ai-test-${i}"></div>
+        <div class="ai-chain-wrap" style="${m._edit ? '' : 'display:none;'}">${aiChainEditor(i, m, def, 'cp-write')}</div>
       </div>`;
     })
     .join('');
@@ -621,7 +622,7 @@ function aiField(i, k, v) {
 
 function addAiRow() {
   if (aiRows.length >= 5) return alert('最多 5 個模型');
-  aiRows.push({ provider: 'gemini', model: '', endpoint: '', hasKey: false, keyHint: '', apiKey: '' });
+  aiRows.push(aiChainBlank());
   renderAi();
 }
 
@@ -632,13 +633,18 @@ function moveAi(i, d) {
   renderAi();
 }
 
+function toggleAiEdit(i) {
+  aiRows[i]._edit = !aiRows[i]._edit;
+  renderAi();
+}
+
 function removeAi(i) {
   aiRows.splice(i, 1);
   renderAi();
 }
 
 async function saveModels() {
-  const models = aiRows.map((m) => ({ provider: m.provider, model: m.model, endpoint: m.endpoint, apiKey: m.apiKey || '' }));
+  const models = aiRows.map((m) => Object.assign({ provider: m.provider, endpoint: m.endpoint }, aiChainPayload(m)));
   const r = await callApi('copySaveModels', { models });
   if (!r.success) return alert(r.message || '儲存失敗');
   $('ai-msg').textContent = '✓ 已儲存';
@@ -649,8 +655,8 @@ async function saveModels() {
 async function testModel(i) {
   const el = $('ai-test-' + i);
   el.textContent = '測試中…';
-  const r = await callApi('copyTestModel', { index: i }, { silent: true });
-  el.innerHTML = r.success ? `<span style="color:#1e8e3e;">✓ 成功（${htmlEsc(r.provider)} ${htmlEsc(r.model)}，${r.ms} ms）</span>` : `<span style="color:#c0392b;">✗ ${htmlEsc(r.message || '失敗')}</span>`;
+  const r = await callApi('copyTestModel', { index: aiRows[i].orig }, { silent: true });
+  el.innerHTML = aiChainTestHtml(r);
 }
 
 // ------------------------------------------------------------

@@ -7,13 +7,15 @@
 //   node tools/claude-api.js index > index.json
 //   node tools/claude-api.js import @rows.json      （檔案內容：{"source":"...","rows":[...]}）
 //   node tools/claude-api.js fill @items.json       （檔案內容：{"items":[...]}）
-// 這把金鑰只能讀未處理名單、匯入（不重複不覆蓋）、只補空白寫回、寫還沒有的草稿；不能刪除、不能寄信。
+//   node tools/claude-api.js productIndex           （全部產品型號，讀價格信比對用）
+//   node tools/claude-api.js priceImport @p.json    （讀價格信寫入：底價 = 牌價 ÷ 2，見 Code.gs claudePriceImport_）
+// 這把金鑰只能讀未處理名單、匯入（不重複不覆蓋）、只補空白寫回、寫還沒有的草稿、讀價格信寫價格（更新底價）；不能刪除、不能寄信。
 const fs = require('fs');
 const path = require('path');
 
 const root = path.join(__dirname, '..');
 const cfg = fs.readFileSync(path.join(root, 'frontend', 'config.js'), 'utf8');
-const m = cfg.match(/API_URL\s*=\s*["']([^"']+)["']/);
+const m = process.env.CLAUDE_API_URL ? [null, process.env.CLAUDE_API_URL] : cfg.match(/API_URL\s*=\s*["']([^"']+)["']/); // CLAUDE_API_URL：離線測試用的假系統
 if (!m) throw new Error('frontend/config.js 找不到 API_URL');
 const keyFile = path.join(root, '.claude', 'claude-key.txt');
 const secret = (process.env.CLAUDE_KEY || (fs.existsSync(keyFile) ? fs.readFileSync(keyFile, 'utf8') : '')).trim();
@@ -24,7 +26,7 @@ if (!secret) {
 
 const [, , op, arg] = process.argv;
 if (!op) {
-  console.error('用法：node tools/claude-api.js <ping|list|index|mailCfg|importCheck|import|fill> [JSON 或 @檔案]');
+  console.error('用法：node tools/claude-api.js <ping|list|index|mailCfg|importCheck|import|fill|redraft|productIndex|priceImport> [JSON 或 @檔案]');
   process.exit(2);
 }
 let extra = {};

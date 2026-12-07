@@ -17,6 +17,7 @@
   textarea { resize: vertical; }
   button { font: inherit; padding: 8px 14px; border-radius: 6px; border: 0; background: #005cb9; color: #fff; cursor: pointer; }
   button.sec { background: #e2e8f0; color: #1f2937; }
+  button.small { padding: 4px 10px; font-size: 12px; }
   button:disabled { opacity: .5; cursor: default; }
   .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   #log { background: #0f172a; color: #cbd5e1; font-family: Consolas, monospace; font-size: 12px; height: 220px; overflow: auto; padding: 8px; border-radius: 6px; white-space: pre-wrap; margin-top: 10px; }
@@ -39,12 +40,48 @@
   tr.mailrow summary { cursor: pointer; color: #005cb9; }
   tr.mailrow textarea { font-size: 13px; }
   .tag.mail { background: #dbeafe; color: #1e40af; }
+  /* 夜間模式（右上角按鈕切換，記在這台電腦的瀏覽器） */
+  #themeBtn { margin-left: auto; background: rgba(255,255,255,.18); padding: 5px 12px; font-size: 13px; white-space: nowrap; }
+  html.dark { color-scheme: dark; }
+  html.dark body { background: #0b1220; color: #d1d5db; }
+  html.dark header { background: #0f2a4a; }
+  html.dark .panel, html.dark fieldset { background: #111827; border-color: #273449; }
+  html.dark input, html.dark select, html.dark textarea { background: #0b1220; color: #e5e7eb; border-color: #374151; }
+  html.dark button.sec { background: #374151; color: #e5e7eb; }
+  html.dark label small, html.dark .hint, html.dark td small { color: #9ca3af; }
+  html.dark .warn { background: #3b2410; border-color: #9a5b23; color: #fdba74; }
+  html.dark .ok { background: #0c2e22; border-color: #1f7a57; color: #6ee7b7; }
+  html.dark th { background: #1f2937; }
+  html.dark th, html.dark td { border-color: #273449; }
+  html.dark tr.dup td { color: #6b7280; }
+  html.dark a, html.dark tr.mailrow summary, html.dark details.mail summary { color: #7cb8ff; }
+  html.dark tr.mailrow td, html.dark details.mail pre { background: #0f172a; }
+  html.dark .tag.dup { background: #374151; color: #d1d5db; }
+  html.dark .tag.peer, html.dark .tag.empty { background: #4c1d1d; color: #fca5a5; }
+  html.dark .tag.mail, html.dark .tag.new { background: #1e3a5f; color: #bfdbfe; }
+  html.dark .tag.has { background: #14532d; color: #bbf7d0; }
+  html.dark #log { background: #020617; }
 </style>
+<script>
+  // 先套用上次選的模式，避免開頁時先閃一下亮色
+  try { if (localStorage.getItem('cetusToolTheme') === 'dark') document.documentElement.classList.add('dark'); } catch (e) {}
+  function toggleTheme() {
+    const dark = document.documentElement.classList.toggle('dark');
+    try { localStorage.setItem('cetusToolTheme', dark ? 'dark' : 'light'); } catch (e) {}
+    themeLabel();
+  }
+  function themeLabel() {
+    const b = document.getElementById('themeBtn');
+    if (b) b.textContent = document.documentElement.classList.contains('dark') ? '☀️ 白天' : '🌙 夜間';
+  }
+  document.addEventListener('DOMContentLoaded', themeLabel);
+</script>
 </head>
 <body>
 <header>
   <h1>🔎 撈客戶（本機版）</h1>
   <small>用你電腦上登入的 Claude Code（Pro 方案額度）上網找潛在客戶，勾選後匯入系統「開發名單庫」</small>
+  <button id="themeBtn" type="button" onclick="toggleTheme()" title="切換白天／夜間模式">🌙 夜間</button>
 </header>
 <main>
   <div class="panel">
@@ -91,7 +128,8 @@
       <span id="elapsed" class="hint"></span>
     </div>
     <div id="log"></div>
-    <p class="hint">每次搜尋會用掉 Claude 方案的用量（家數越多、用 Opus 越多）。到上限時要等額度重置。結束時會顯示這次用了多少 tokens，每次都記在 tools/prospect-finder/usage-log.jsonl。<br>
+    <div class="row" style="margin-top:6px"><span id="usageInfo" class="hint" style="flex:1"></span><button class="sec small" onclick="pruneUsage()" title="刪掉兩個月前的用量紀錄，只留這個月與上個月">清除舊用量紀錄</button></div>
+    <p class="hint">每次搜尋會用掉 Claude 方案的用量（家數越多、用 Opus 越多）。到上限時要等額度重置。結束時會顯示這次用了多少 tokens，每次都記在 tools/prospect-finder/usage-log.jsonl（只留這個月與上個月，開視窗、每次找完會自動刪更早的）。<br>
       系統裡已經有的公司會標「系統已有」並預設不勾；匯入時系統還會再擋一次重複，只新增、不覆蓋，已是客戶或隱藏的自動略過。</p>
   </div>
 
@@ -140,7 +178,20 @@
     const box = $('env');
     box.innerHTML = '';
     if (!r.claude) box.append(el('div', { class: 'warn', text: '找不到 Claude Code。請先安裝（npm i -g @anthropic-ai/claude-code），在命令提示字元執行 claude，用 /login 登入你的 Pro 帳號，再重開這個視窗。' }));
+    showUsageInfo(r.usageLog);
     if (!r.hasKey) box.append(el('div', { class: 'warn', text: '找不到系統的 Claude 專用金鑰（.claude/claude-key.txt），可以找客戶，但不能比對重複、不能匯入。' }));
+  }
+
+  function showUsageInfo(u) {
+    if (!u) return;
+    $('usageInfo').textContent = `用量紀錄 ${u.kept} 筆` + (u.oldest ? `（最早 ${u.oldest}）` : '') + (u.removed ? `，剛刪掉 ${u.removed} 筆兩個月前的` : '');
+  }
+
+  async function pruneUsage() {
+    if (!confirm('刪掉兩個月前的用量紀錄？（只留這個月與上個月，刪了不能復原）')) return;
+    const r = await api('/api/prune-usage');
+    showUsageInfo(r);
+    if (r.removed === 0) $('usageInfo').textContent += '，沒有兩個月前的紀錄要刪';
   }
 
   async function startSearch() {

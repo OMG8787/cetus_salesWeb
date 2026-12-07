@@ -1337,11 +1337,11 @@ async function resetTest() {
 let aiRows = [];
 const AI_FEATURE_ORDER = ['all', 'cs', 'copy', 'staff', 'vector', 'check'];
 const AI_FEATURE_SHORT = { all: '整個系統', cs: 'LINE 機器人', copy: 'AI 文案', staff: '小助理', vector: '向量', check: '回覆檢查' };
-const blankAi = () => ({ provider: 'gemini', model: '', endpoint: '', name: '', uses: [], hasKey: false, keyHint: '', _edit: true });
+const blankAi = () => aiChainBlank({ name: '', uses: [] });
 
 function fillAi() {
   if (!botData) return;
-  aiRows = botData.ai.map((m) => Object.assign({ name: '', uses: [] }, m, { uses: (m.uses || []).slice() }));
+  aiRows = botData.ai.map((m, i) => aiChainInit(Object.assign({ name: '', uses: [] }, m, { uses: (m.uses || []).slice() }), i));
   if (!aiRows.length) aiRows.push(Object.assign(blankAi(), { uses: ['all'] }));
   setVal('ai-rounds', botData.aiRounds || 6);
   renderAi();
@@ -1349,7 +1349,7 @@ function fillAi() {
 
 /** 每個功能目前實際用哪一組（跟後端同一套規則：指定給它的 → 整個系統 → 第一組）。 */
 function aiResolve(f) {
-  const rows = aiRows.filter((m) => m.hasKey || m.apiKey);
+  const rows = aiRows.filter(aiChainHasKey);
   if (!rows.length) return null;
   const order = (feature) => {
     const i = rows.findIndex((m) => feature !== 'all' && m.uses.includes(feature));
@@ -1363,7 +1363,7 @@ function aiResolve(f) {
 
 function aiLabel(m) {
   const P = botData.aiProviders || {};
-  return (m.name ? m.name + '（' : '') + ((P[m.provider] || {}).name || m.provider) + ' ' + (m.model || ((P[m.provider] || {}).model || '')) + (m.name ? '）' : '');
+  return (m.name ? m.name + '（' : '') + ((P[m.provider] || {}).name || m.provider) + ' ' + (String(m.models[0] || '').trim() || ((P[m.provider] || {}).model || '')) + (m.name ? '）' : '');
 }
 
 function renderAi() {
@@ -1372,16 +1372,15 @@ function renderAi() {
   $('ai-rows').innerHTML = aiRows
     .map((m, i) => {
       const def = P[m.provider] || P.gemini;
-      const keyText = m.apiKey ? '（新金鑰，儲存後生效）' : m.hasKey ? '金鑰 ' + m.keyHint : '尚未填金鑰';
       return `<div class="bot-ai-card">
         <div class="bot-ai-head">
-          <span class="bot-ai-title"><b>${htmlEsc(m.name || '未命名')}</b> <span class="calc-hint">${htmlEsc(def.name)}・${htmlEsc(m.model || def.model)}・${htmlEsc(keyText)}</span></span>
+          <span class="bot-ai-title"><b>${htmlEsc(m.name || '未命名')}</b> <span class="calc-hint">${htmlEsc(def.name)}・${htmlEsc(aiChainBrief(m, def))}</span></span>
           <span class="nowrap">
             <span class="bot-ai-no">${i + 1}</span>
             <button type="button" class="btn-mini bot-write" onclick="moveAi(${i}, -1)" title="往前（備援順序）">↑</button>
             <button type="button" class="btn-mini bot-write" onclick="moveAi(${i}, 1)" title="往後">↓</button>
-            <button type="button" class="btn-mini" ${m.hasKey && !m.apiKey ? '' : 'disabled'} onclick="testAi(${i})" title="用已儲存的金鑰發一句話測試">測試</button>
-            <button type="button" class="btn-mini bot-write" onclick="toggleAiEdit(${i})" title="編輯名稱 / 模型 / 金鑰">✏️</button>
+            <button type="button" class="btn-mini" ${aiChainSaved(m) ? '' : 'disabled'} onclick="testAi(${i})" title="用已儲存的每個模型 × 每支金鑰各發一句話測試">測試</button>
+            <button type="button" class="btn-mini bot-write" onclick="toggleAiEdit(${i})" title="編輯名稱 / 模型 / 金鑰（排序）">✏️</button>
             <button type="button" class="btn-mini bot-write" onclick="removeAi(${i})" title="刪除">🗑</button>
           </span>
         </div>
@@ -1390,9 +1389,8 @@ function renderAi() {
           <div class="bot-grid">
             <div><label>名稱（自己看的，例如：預設、爬蟲）</label><input maxlength="30" value="${htmlEsc(m.name)}" oninput="aiField(${i}, 'name', this.value)" /></div>
             <div><label>服務</label><select onchange="aiField(${i}, 'provider', this.value)">${Object.keys(P).map((k) => `<option value="${k}" ${k === m.provider ? 'selected' : ''}>${htmlEsc(P[k].name)}</option>`).join('')}</select></div>
-            <div><label>模型</label><input placeholder="預設 ${htmlEsc(def.model)}" value="${htmlEsc(m.model)}" oninput="aiField(${i}, 'model', this.value)" /></div>
-            <div><label>API Key</label><input type="password" autocomplete="new-password" placeholder="${m.hasKey ? htmlEsc(m.keyHint) + '（留空沿用）' : 'API Key'}" oninput="aiField(${i}, 'apiKey', this.value)" /></div>
           </div>
+          ${aiChainEditor(i, m, def, 'bot-write')}
           <label>Endpoint（選填，預設 ${htmlEsc(def.endpoint)}）</label>
           <input value="${htmlEsc(m.endpoint)}" oninput="aiField(${i}, 'endpoint', this.value)" />
         </div>
@@ -1417,7 +1415,11 @@ function renderAiSummary() {
 function aiField(i, k, v) {
   aiRows[i][k] = v;
   if (k === 'provider') renderAi();
-  else if (k === 'name' || k === 'model') renderAiSummary();
+  else if (k === 'name') renderAiSummary();
+}
+
+function aiChainChanged() {
+  renderAiSummary();
 }
 
 /** 每個功能只會用一組：勾在這組，就會從別組移掉。 */
@@ -1456,8 +1458,8 @@ function moveAi(i, d) {
 
 async function saveAi() {
   if (readOnly()) return;
-  const models = aiRows.map((m) => ({ provider: m.provider, model: m.model, endpoint: m.endpoint, name: m.name, uses: m.uses, apiKey: m.apiKey || '' }));
-  if (!models.some((m, i) => m.apiKey || aiRows[i].hasKey)) return alert('至少要填一個 API Key');
+  const models = aiRows.map((m) => Object.assign({ provider: m.provider, endpoint: m.endpoint, name: m.name, uses: m.uses }, aiChainPayload(m)));
+  if (!aiRows.some(aiChainHasKey)) return alert('至少要填一個 API Key');
   const r = await callApi('botSaveAi', { models, maxRounds: Number($('ai-rounds').value) || 6 });
   if (!r.success) return alert(r.message);
   $('ai-msg').textContent = '✓ 已儲存';
@@ -1469,8 +1471,8 @@ async function saveAi() {
 async function testAi(i) {
   const el = $('ai-test-' + i);
   el.textContent = '測試中…';
-  const r = await callApi('botTestAi', { index: i }, { silent: true });
-  el.innerHTML = r.success ? `<span style="color:#1e8e3e;">✓ 成功（${htmlEsc(r.provider)} ${htmlEsc(r.model)}，${r.ms} ms）</span>` : `<span style="color:#c0392b;">✗ ${htmlEsc(r.message || '失敗')}</span>`;
+  const r = await callApi('botTestAi', { index: aiRows[i].orig }, { silent: true });
+  el.innerHTML = aiChainTestHtml(r);
 }
 
 // ------------------------------------------------------------

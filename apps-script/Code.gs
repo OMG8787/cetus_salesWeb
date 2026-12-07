@@ -7443,25 +7443,256 @@ function botAiRounds_() {
   return botInt_((botCfg_('ai', {}) || {}).maxRounds, 1, 12, 6);
 }
 
+// ------------------------------------------------------------
+// 多金鑰、多模型的使用順序（照 NET 製單助手的做法）：
+//   每一組 = 一個服務 + 模型清單（依序，最多 AI_MAX_MODELS 個）+ 金鑰清單（依序，最多 AI_MAX_KEYS 支）。
+//   實際嘗試：模型 1 用金鑰 1 → 金鑰 2 → …，都不行換模型 2、再從金鑰 1 開始（金鑰有時只對某個模型失效）；
+//   這組都不行才換下一組。今日額度用完的「模型＋金鑰」記下恢復時間，恢復前排到最後、呼叫時直接跳過。
+//   舊設定（一組只有 apiKey / model 一個）照常讀；存檔時 apiKey / model 也寫第一支、第一個，舊版 Code.gs 讀得懂。
+// ------------------------------------------------------------
+var AI_MAX_MODELS = 4; // 跟 NET 的模型順位 1～4 一樣
+var AI_MAX_KEYS = 5; // 自訂上限：一組最多 5 支金鑰
+var AI_QUOTA_PROP = 'AI_QUOTA'; // 指令碼屬性：{ "服務|模型#金鑰指紋": 恢復時間毫秒 }（不存金鑰本身）
+var AI_BUSY_WAIT_MS = 3000; // 對方伺服器忙碌：等 3 秒再試一次（NET 第一次重試的間隔）
+
+/** 一組的金鑰清單（依順序、去重複）；舊設定只有 apiKey 一支。 */
+function aiEntryKeys_(m) {
+  var raw = m && Array.isArray(m.apiKeys) ? m.apiKeys : [m && m.apiKey];
+  var seen = {};
+  var out = [];
+  raw.forEach(function (k) {
+    k = String(k || '').trim();
+    if (k && !seen[k]) {
+      seen[k] = true;
+      out.push(k);
+    }
+  });
+  return out.slice(0, AI_MAX_KEYS);
+}
+
+/** 一組的模型清單（依順序、去重複，空白 = 用服務預設模型）；舊設定只有 model 一個（逗號分隔也當多個）。 */
+function aiEntryModels_(m) {
+  var raw = m && Array.isArray(m.models) ? m.models : String((m && m.model) || '').split(',');
+  var seen = {};
+  var out = [];
+  raw.forEach(function (x) {
+    x = String(x || '').trim();
+    if (x && !seen[x]) {
+      seen[x] = true;
+      out.push(x);
+    }
+  });
+  return out.slice(0, AI_MAX_MODELS);
+}
+
+/** 存著的一組整理成伺服器內部用的樣子（含金鑰）；沒有金鑰回傳 null。 */
+function aiEntryNorm_(m, source) {
+  if (!m) return null;
+  var keys = aiEntryKeys_(m);
+  if (!keys.length) return null;
+  var provider = BOT_AI_PROVIDERS[m.provider] ? m.provider : 'gemini';
+  var def = BOT_AI_PROVIDERS[provider];
+  var models = aiEntryModels_(m);
+  if (!models.length) models = [def.model];
+  return { source: source, provider: provider, apiKeys: keys, apiKey: keys[0], models: models, model: models[0], endpoint: String(m.endpoint || '').trim() || def.endpoint, name: String(m.name || '').trim().slice(0, 30), uses: botAiUses_(m.uses) };
+}
+
+/** 一組展開成實際嘗試順序：模型在外、金鑰在內（每個模型都從金鑰 1 重新輪）。 */
+function aiExpand_(e) {
+  var out = [];
+  e.models.forEach(function (model, mi) {
+    e.apiKeys.forEach(function (key, ki) {
+      out.push({ source: e.source, provider: e.provider, apiKey: key, model: model, endpoint: e.endpoint, name: e.name || '', modelNo: mi + 1, keyNo: ki + 1, keyCount: e.apiKeys.length });
+    });
+  });
+  return out;
+}
+
+/** 多組 → 嘗試順序：完全相同的（服務＋模型＋金鑰＋endpoint）只留第一個；今日額度用完的排到最後（順序不變）。 */
+function aiChain_(entries) {
+  var seen = {};
+  var all = [];
+  entries.forEach(function (e) {
+    aiExpand_(e).forEach(function (c) {
+      var id = [c.provider, c.model, c.apiKey, c.endpoint].join('\n');
+      if (seen[id]) return;
+      seen[id] = true;
+      all.push(c);
+    });
+  });
+  var q = aiQuotaGet_();
+  var now = Date.now();
+  var ready = all.filter(function (c) { return !(q[aiQuotaId_(c)] > now); });
+  return ready.concat(all.filter(function (c) { return q[aiQuotaId_(c)] > now; }));
+}
+
+/** 金鑰指紋（FNV-1a 32 位元，不可逆）：額度標記只記指紋，金鑰本身不寫進去。 */
+function aiKeyFp_(key) {
+  var h = 0x811c9dc5;
+  var s = String(key || '');
+  for (var i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = (h + ((h << 1) + (h << 4) + (h << 7) + (h << 8) + (h << 24))) >>> 0;
+  }
+  return ('0000000' + h.toString(16)).slice(-8);
+}
+
+function aiQuotaId_(c) {
+  return c.provider + '|' + c.model + '#' + aiKeyFp_(c.apiKey);
+}
+
+/** 目前還沒恢復的額度標記（過期的不回傳）。 */
+function aiQuotaGet_() {
+  var q = {};
+  try {
+    q = JSON.parse(PropertiesService.getScriptProperties().getProperty(AI_QUOTA_PROP) || '{}') || {};
+  } catch (e) {
+    q = {};
+  }
+  var now = Date.now();
+  var out = {};
+  Object.keys(q).forEach(function (k) {
+    if (Number(q[k]) > now) out[k] = Number(q[k]);
+  });
+  return out;
+}
+
+function aiQuotaMark_(c, until) {
+  var q = aiQuotaGet_(); // 順便清掉過期的
+  q[aiQuotaId_(c)] = until;
+  PropertiesService.getScriptProperties().setProperty(AI_QUOTA_PROP, JSON.stringify(q));
+}
+
+/** 美西時間與 UTC 的時差（小時）：夏令時間 3 月第 2 個週日 10:00 UTC 起、11 月第 1 個週日 09:00 UTC 止（照 NET）。 */
+function aiPacificOffset_(ms) {
+  var y = new Date(ms).getUTCFullYear();
+  var day = 864e5;
+  var mar = Date.UTC(y, 2, 8);
+  var nov = Date.UTC(y, 10, 1);
+  var start = mar + ((7 - new Date(mar).getUTCDay()) % 7) * day + 10 * 36e5;
+  var end = nov + ((7 - new Date(nov).getUTCDay()) % 7) * day + 9 * 36e5;
+  return ms >= start && ms < end ? -7 : -8;
+}
+
+/** 每日額度的恢復時間（毫秒）：Gemini 在美西午夜重置；其他家用台灣時間隔天 0 點。 */
+function aiQuotaReset_(provider, now) {
+  var day = 864e5;
+  var off = (provider === 'gemini' ? aiPacificOffset_(now) : 8) * 36e5;
+  var nxt = Math.floor((now + off) / day) * day + day; // 當地隔天 0 點（以 UTC 數字表示）
+  if (provider === 'gemini') return nxt - aiPacificOffset_(nxt - off) * 36e5;
+  return nxt - off;
+}
+
+/** 恢復時間用台灣時間顯示（跨日加「明天」）。 */
+function aiHhmm_(ms) {
+  var tw = function (x) { return new Date(x + 8 * 36e5); };
+  var d = tw(ms);
+  var pad = function (n) { return ('0' + n).slice(-2); };
+  var tomorrow = d.getUTCDate() !== tw(Date.now()).getUTCDate();
+  return (tomorrow ? '明天 ' : '') + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
+}
+
+/** 錯誤分類（照 NET）：auth 金鑰錯／沒權限／沒額度、daily 今日額度用完、rate 太頻繁、missing 找不到模型、busy 對方忙碌、other。 */
+function aiErrKind_(code, msg) {
+  var m = String(msg || '').toLowerCase();
+  if (code === 401 || code === 403 || /api key not valid|invalid.{0,12}api.?key|permission_denied|insufficient_quota|credit balance/.test(m)) return 'auth';
+  if (code === 429 || /resource_exhausted|rate.?limit|quota/.test(m)) return /per ?day|per_day|perday|daily|limit: 0/.test(m) ? 'daily' : 'rate';
+  if (code === 404 || /not.?found|model_not_found/.test(m)) return 'missing';
+  if (code >= 500 || /overloaded|unavailable|high demand/.test(m)) return 'busy';
+  return 'other';
+}
+
+/** 錯誤訊息裡的「服務 模型 金鑰N」。 */
+function aiTag_(c) {
+  return (BOT_AI_PROVIDERS[c.provider] || {}).name + ' ' + c.model + (c.keyCount > 1 ? ' 金鑰' + c.keyNo : '');
+}
+
+/** 測試一整組：每個模型 × 每支金鑰各發一句話（不管額度標記，測到就算）。 */
+function aiTestEntry_(e) {
+  var results = aiExpand_(e).map(function (c) {
+    var t0 = Date.now();
+    try {
+      botCallAi_(c, '你是測試助理，請用繁體中文只回覆兩個字：成功。', [{ role: 'user', text: '測試' }], { ignoreQuota: true });
+      return { ok: true, model: c.model, keyNo: c.keyNo, ms: Date.now() - t0 };
+    } catch (err) {
+      return { ok: false, model: c.model, keyNo: c.keyNo, message: String(err.message || err).slice(0, 200) };
+    }
+  });
+  var good = results.filter(function (r) { return r.ok; })[0];
+  var res = { success: !!good, results: results, provider: BOT_AI_PROVIDERS[e.provider].name };
+  if (good) {
+    res.model = good.model;
+    res.ms = good.ms;
+    res.reply = '成功';
+  } else res.message = results.map(function (r) { return r.message; }).join('；').slice(0, 500);
+  return res;
+}
+
+/** 給設定畫面看的一組（金鑰只給末 4 碼）：models、keys（提示）、今日額度用完的項目。 */
+function aiEntryMask_(m) {
+  var keys = aiEntryKeys_(m);
+  var models = aiEntryModels_(m);
+  var provider = BOT_AI_PROVIDERS[m.provider] ? m.provider : 'gemini';
+  var def = BOT_AI_PROVIDERS[provider];
+  var hint = function (k) { return '••••' + String(k).slice(-4); };
+  var q = aiQuotaGet_();
+  var exhausted = [];
+  (models.length ? models : [def.model]).forEach(function (model) {
+    keys.forEach(function (k, ki) {
+      var until = q[aiQuotaId_({ provider: provider, model: model, apiKey: k })];
+      if (until) exhausted.push({ model: model, keyNo: ki + 1, until: until, text: aiHhmm_(until) + ' 恢復' });
+    });
+  });
+  return { provider: provider, model: models[0] || '', models: models, endpoint: String(m.endpoint || ''), hasKey: keys.length > 0, keyHint: keys.length ? hint(keys[0]) : '', keys: keys.map(hint), defaultModel: def.model, exhausted: exhausted };
+}
+
+/**
+ * 畫面送來的一組 → 要存的樣子；沒有金鑰回傳 null。
+ *   orig = 這組原本存在第幾個（排序過也找得回自己的舊金鑰；沒給就照舊用同一位置）。
+ *   keys = [{keep: 第幾支舊金鑰} | {key: '新金鑰'}]（依順序）；舊格式 apiKey：有填 = 換成這一支，留空 = 沿用舊的全部金鑰。
+ *   models = ['模型1', ...]；舊格式 model（逗號分隔也可以）。換了服務就不沿用舊金鑰。
+ */
+function aiEntryFromInput_(m, old, i) {
+  var provider = BOT_AI_PROVIDERS[m.provider] ? m.provider : 'gemini';
+  var src = m.orig !== undefined && m.orig !== null && m.orig !== '' && old[Number(m.orig)] ? old[Number(m.orig)] : old[i];
+  var oldKeys = src && src.provider === provider ? aiEntryKeys_(src) : [];
+  var keys;
+  if (Array.isArray(m.keys)) {
+    keys = m.keys.map(function (k) {
+      if (k && k.key) return String(k.key).trim();
+      if (k && k.keep !== undefined && k.keep !== null) return oldKeys[Number(k.keep)] || '';
+      return '';
+    });
+  } else {
+    var one = String(m.apiKey || '').trim();
+    keys = one ? [one] : oldKeys;
+  }
+  keys = aiEntryKeys_({ apiKeys: keys });
+  if (!keys.length) return null;
+  var models = Array.isArray(m.models) ? aiEntryModels_({ models: m.models }) : aiEntryModels_({ model: m.model });
+  var endpoint = String(m.endpoint || '').trim();
+  if (endpoint && !/^https:\/\//i.test(endpoint)) throw new Error('Endpoint 要用 https:// 開頭');
+  return { provider: provider, apiKeys: keys, apiKey: keys[0], models: models, model: models[0] || '', endpoint: endpoint };
+}
+
 /** 存著的 AI（含金鑰、依存的順序；只給伺服器內部用）。舊設定沒有指定功能時，第一組視為「整個系統」。 */
 function botAiStored_() {
   var cfg = botCfg_('ai', {}) || {};
   var list = Array.isArray(cfg.models) ? cfg.models : [];
   var out = [];
   list.forEach(function (m) {
-    if (!m || !m.apiKey) return;
-    var def = BOT_AI_PROVIDERS[m.provider] || BOT_AI_PROVIDERS.gemini;
-    var provider = BOT_AI_PROVIDERS[m.provider] ? m.provider : 'gemini';
-    out.push({ source: 'bot', provider: provider, apiKey: String(m.apiKey), model: String(m.model || '').trim() || def.model, endpoint: String(m.endpoint || '').trim() || def.endpoint, name: String(m.name || '').trim().slice(0, 30), uses: botAiUses_(m.uses) });
+    var e = aiEntryNorm_(m, 'bot');
+    if (e) out.push(e);
   });
   if (out.length && !out.some(function (m) { return m.uses.length; })) out[0].uses = ['all'];
   return out;
 }
 
 /**
- * 某個功能用的 AI 清單（含金鑰，只給伺服器內部與 Bot 金鑰的呼叫用），第一個是主要、其餘依序備援：
+ * 某個功能用的 AI 嘗試順序（含金鑰，只給伺服器內部與 Bot 金鑰的呼叫用），第一個是主要、其餘依序備援：
  *   主要 = 指定給這個功能的那組 → 沒有就用「整個系統」那組 → 再沒有就用清單第一組；
  *   備援 = 其他組依清單順序；最後是系統共用的 GEMINI_API_KEY（Script Properties）。
+ *   每一組照 aiExpand_ 展開成「模型 × 金鑰」；今日額度用完的排最後（aiChain_）。
  * feature：cs / copy / staff / vector / all（不給 = all）。
  */
 function botAiList_(feature) {
@@ -7476,11 +7707,12 @@ function botAiList_(feature) {
     out = [stored[idx]].concat(stored.filter(function (m, i) { return i !== idx; }));
   }
   var key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
-  if (key && !out.some(function (m) { return m.apiKey === key; })) {
-    out.push({ source: 'system', provider: 'gemini', apiKey: key, model: PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || BOT_AI_PROVIDERS.gemini.model, endpoint: BOT_AI_PROVIDERS.gemini.endpoint });
+  if (key && !out.some(function (m) { return m.apiKeys.indexOf(key) > -1; })) {
+    out.push({ source: 'system', provider: 'gemini', apiKeys: [key], models: [PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || BOT_AI_PROVIDERS.gemini.model], endpoint: BOT_AI_PROVIDERS.gemini.endpoint, name: '' });
   }
-  return out.map(function (m) {
-    return { source: m.source, provider: m.provider, apiKey: m.apiKey, model: m.model, endpoint: m.endpoint, name: m.name || '', maxRounds: rounds };
+  return aiChain_(out).map(function (c) {
+    c.maxRounds = rounds;
+    return c;
   });
 }
 
@@ -7518,25 +7750,44 @@ function botCallAi_(cfg, system, messages, opts) {
     if (maxTokens) payload.generationConfig = { maxOutputTokens: maxTokens };
     pick = function (b) { return (((((b.candidates || [])[0] || {}).content || {}).parts) || []).filter(function (p) { return !p.thought; }).map(function (p) { return p.text || ''; }).join(''); };
   }
-  var res;
-  try {
-    res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', headers: headers, muteHttpExceptions: true, payload: JSON.stringify(payload) });
-  } catch (e) {
-    throw new Error('無法連線到 AI 服務（' + (BOT_AI_PROVIDERS[cfg.provider] || {}).name + '），請確認 Endpoint 是否正確');
-  }
-  var body = {};
-  try {
-    body = JSON.parse(res.getContentText() || '{}');
-  } catch (e) {
-    // 非 JSON
-  }
-  var code = res.getResponseCode();
-  if (code < 200 || code >= 300) {
+  var fail = function (text, kind) {
+    var e = new Error(text);
+    e.aiKind = kind;
+    return e;
+  };
+  // 今日額度用完、還沒恢復：直接跳過，不浪費一次呼叫（測試按鈕例外）
+  var until = opts && opts.ignoreQuota ? 0 : aiQuotaGet_()[aiQuotaId_(cfg)];
+  if (until) throw fail('AI 略過（' + aiTag_(cfg) + '）：今日額度用完，' + aiHhmm_(until) + ' 恢復', 'daily');
+  for (var attempt = 0; ; attempt++) {
+    var res;
+    try {
+      res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', headers: headers, muteHttpExceptions: true, payload: JSON.stringify(payload) });
+    } catch (e) {
+      throw fail('無法連線到 AI 服務（' + (BOT_AI_PROVIDERS[cfg.provider] || {}).name + '），請確認 Endpoint 是否正確', 'other');
+    }
+    var body = {};
+    try {
+      body = JSON.parse(res.getContentText() || '{}');
+    } catch (e) {
+      // 非 JSON
+    }
+    var code = res.getResponseCode();
+    if (code >= 200 && code < 300) return String(pick(body) || '').trim() || '（AI 沒有回應內容）';
     var err = body.error;
-    var msg = (err && (err.message || (typeof err === 'string' ? err : ''))) || 'HTTP ' + code;
-    throw new Error('AI 服務錯誤（' + (BOT_AI_PROVIDERS[cfg.provider] || {}).name + ' ' + cfg.model + '）：' + String(msg).split(cfg.apiKey).join('••••').slice(0, 300));
+    var msg = String((err && (err.message || (typeof err === 'string' ? err : ''))) || 'HTTP ' + code);
+    var kind = aiErrKind_(code, msg + ' ' + ((err && (err.status || err.type || err.code)) || ''));
+    if (kind === 'busy' && attempt === 0) {
+      Utilities.sleep(AI_BUSY_WAIT_MS);
+      continue;
+    }
+    var why = '';
+    if (kind === 'daily') {
+      var reset = aiQuotaReset_(cfg.provider, Date.now());
+      aiQuotaMark_(cfg, reset);
+      why = '今日額度用完，' + aiHhmm_(reset) + ' 恢復｜';
+    }
+    throw fail('AI 服務錯誤（' + aiTag_(cfg) + '）：' + why + msg.split(cfg.apiKey).join('••••').slice(0, 300), kind);
   }
-  return String(pick(body) || '').trim() || '（AI 沒有回應內容）';
 }
 
 /** 依順序試設定的 AI，第一個成功就回傳；全部失敗丟出最後一個錯誤。 */
@@ -8530,11 +8781,10 @@ function botKeyHint_(role) {
 
 function botMaskedAi_() {
   var cfg = botCfg_('ai', {}) || {};
-  var list = (Array.isArray(cfg.models) ? cfg.models : []).filter(function (m) { return m && m.apiKey; });
+  var list = (Array.isArray(cfg.models) ? cfg.models : []).filter(function (m) { return aiEntryKeys_(m).length; });
   var stored = botAiStored_(); // 套用「舊設定第一組 = 整個系統」
   return list.map(function (m, i) {
-    var def = BOT_AI_PROVIDERS[m.provider] || BOT_AI_PROVIDERS.gemini;
-    return { provider: BOT_AI_PROVIDERS[m.provider] ? m.provider : 'gemini', model: String(m.model || ''), endpoint: String(m.endpoint || ''), name: String(m.name || '').trim().slice(0, 30), uses: stored[i] ? stored[i].uses : [], hasKey: !!m.apiKey, keyHint: m.apiKey ? '••••' + String(m.apiKey).slice(-4) : '', defaultModel: def.model };
+    return Object.assign(aiEntryMask_(m), { name: String(m.name || '').trim().slice(0, 30), uses: stored[i] ? stored[i].uses : [] });
   });
 }
 
@@ -8643,27 +8893,24 @@ function handleBotSaveSettings(body) {
   });
 }
 
-/** 儲存 AI 模型清單（依順序備援）與各組用在哪些功能。每一筆金鑰留空 = 沿用原本同一位置、同一服務的金鑰。 */
+/** 儲存 AI 模型清單（依順序備援）與各組用在哪些功能。每組可有多個模型、多支金鑰（aiEntryFromInput_）。 */
 function handleBotSaveAi(body) {
   return withLock_(function () {
     var oldCfg = botCfg_('ai', {}) || {};
-    var old = oldCfg.models || [];
+    var old = (oldCfg.models || []).filter(function (m) { return aiEntryKeys_(m).length; }); // 跟畫面拿到的清單同一個編號
     var models = [];
     var taken = {}; // 每個功能只會用一組：重複勾選時，排在前面的保留
     (Array.isArray(body.models) ? body.models : []).slice(0, 8).forEach(function (m, i) {
       if (!m) return;
-      var provider = BOT_AI_PROVIDERS[m.provider] ? m.provider : 'gemini';
-      var key = String(m.apiKey || '').trim();
-      if (!key && old[i] && old[i].provider === provider) key = old[i].apiKey || '';
-      if (!key) return; // 沒有金鑰的列略過
-      var endpoint = String(m.endpoint || '').trim();
-      if (endpoint && !/^https:\/\//i.test(endpoint)) throw new Error('Endpoint 要用 https:// 開頭');
-      var uses = botAiUses_(m.uses).filter(function (u) {
+      var e = aiEntryFromInput_(m, old, i);
+      if (!e) return; // 沒有金鑰的列略過
+      e.name = String(m.name || '').trim().slice(0, 30);
+      e.uses = botAiUses_(m.uses).filter(function (u) {
         if (taken[u]) return false;
         taken[u] = true;
         return true;
       });
-      models.push({ provider: provider, apiKey: key, model: String(m.model || '').trim(), endpoint: endpoint, name: String(m.name || '').trim().slice(0, 30), uses: uses });
+      models.push(e);
     });
     var rounds = body.maxRounds !== undefined ? botInt_(body.maxRounds, 1, 12, 6) : botInt_(oldCfg.maxRounds, 1, 12, 6);
     botCfgSet_('ai', { models: models, maxRounds: rounds });
@@ -8672,19 +8919,13 @@ function handleBotSaveAi(body) {
   });
 }
 
-/** 用目前存的第 index 個 AI 發一句話測試（金鑰不會出現在回傳）。 */
+/** 用目前存的第 index 組 AI 測試：每個模型 × 每支金鑰各發一句話（金鑰不會出現在回傳）。 */
 function handleBotTestAi(body) {
   var list = botAiStored_();
   var i = Number(body.index) || 0;
   if (!list.length) return { success: false, message: '還沒有設定 AI（或金鑰是空的）' };
   if (!list[i]) return { success: false, message: '沒有第 ' + (i + 1) + ' 個 AI 模型' };
-  try {
-    var t0 = Date.now();
-    var text = botCallAi_(list[i], '你是測試助理，請用繁體中文只回覆兩個字：成功。', [{ role: 'user', text: '測試' }]);
-    return { success: true, reply: text.slice(0, 100), ms: Date.now() - t0, model: list[i].model, provider: BOT_AI_PROVIDERS[list[i].provider].name };
-  } catch (e) {
-    return { success: false, message: e.message };
-  }
+  return aiTestEntry_(list[i]);
 }
 
 /** 預覽客服機器人「現在實際看得到」的資料：各來源筆數、產品範例，以及永遠看不到的內部資料。 */
@@ -11748,23 +11989,20 @@ function copyStoredModels_() {
 }
 
 function copyMaskedModels_() {
-  var providers = typeof BOT_AI_PROVIDERS !== 'undefined' ? BOT_AI_PROVIDERS : {};
-  return copyStoredModels_().map(function (m) {
-    var def = providers[m.provider] || providers.gemini || { model: '' };
-    return { provider: providers[m.provider] ? m.provider : 'gemini', model: String(m.model || ''), endpoint: String(m.endpoint || ''), hasKey: !!m.apiKey, keyHint: m.apiKey ? '••••' + String(m.apiKey).slice(-4) : '', defaultModel: def.model };
-  });
+  if (typeof BOT_AI_PROVIDERS === 'undefined') return [];
+  return copyStoredModels_().filter(function (m) { return aiEntryKeys_(m).length; }).map(aiEntryMask_);
 }
 
-/** 文案專用 AI 清單（含金鑰，只在伺服器內部用）；沒設定就沿用 BOT 設定的 AI。 */
+/** 文案專用的各組（含金鑰）。 */
+function copyEntries_() {
+  if (typeof BOT_AI_PROVIDERS === 'undefined') return [];
+  return copyStoredModels_().map(function (m) { return aiEntryNorm_(m, 'copy'); }).filter(Boolean);
+}
+
+/** 文案專用 AI 嘗試順序（含金鑰，只在伺服器內部用；多模型、多金鑰同 BOT 設定）；沒設定就沿用 BOT 設定的 AI。 */
 function copyAiList_() {
   if (typeof BOT_AI_PROVIDERS === 'undefined') return [];
-  var out = [];
-  copyStoredModels_().forEach(function (m) {
-    if (!m || !m.apiKey) return;
-    var provider = BOT_AI_PROVIDERS[m.provider] ? m.provider : 'gemini';
-    var def = BOT_AI_PROVIDERS[provider];
-    out.push({ source: 'copy', provider: provider, apiKey: String(m.apiKey), model: String(m.model || '').trim() || def.model, endpoint: String(m.endpoint || '').trim() || def.endpoint });
-  });
+  var out = aiChain_(copyEntries_());
   if (!out.length && typeof botAiList_ === 'function') return botAiList_('copy');
   return out;
 }
@@ -11772,35 +12010,28 @@ function copyAiList_() {
 function handleCopySaveModels(body) {
   if (typeof BOT_AI_PROVIDERS === 'undefined') return { success: false, message: '需要同時貼上 Bot.gs（AI 呼叫在那裡）' };
   return withLock_(function () {
-    var old = copyStoredModels_();
+    var old = copyStoredModels_().filter(function (m) { return aiEntryKeys_(m).length; }); // 跟畫面拿到的清單同一個編號
     var models = [];
     (Array.isArray(body.models) ? body.models : []).slice(0, 5).forEach(function (m, i) {
       if (!m) return;
-      var provider = BOT_AI_PROVIDERS[m.provider] ? m.provider : 'gemini';
-      var key = String(m.apiKey || '').trim();
-      if (!key && old[i] && old[i].provider === provider) key = old[i].apiKey || '';
-      if (!key) return;
-      var endpoint = String(m.endpoint || '').trim();
-      if (endpoint && !/^https:\/\//i.test(endpoint)) throw new Error('Endpoint 要用 https:// 開頭');
-      models.push({ provider: provider, apiKey: key, model: String(m.model || '').trim(), endpoint: endpoint });
+      var e = aiEntryFromInput_(m, old, i);
+      if (e) models.push(e);
     });
     copyCfgSet_('models', models);
     return { success: true, models: copyMaskedModels_() };
   });
 }
 
+/** 測試文案專用的第 index 組（每個模型 × 每支金鑰）；沒有文案專用的組就測 BOT 設定那份的第 index 個。 */
 function handleCopyTestModel(body) {
-  var list = copyAiList_();
   var i = Number(body.index) || 0;
+  var entries = copyEntries_();
+  if (entries.length) return entries[i] ? aiTestEntry_(entries[i]) : { success: false, message: '沒有第 ' + (i + 1) + ' 個 AI 模型' };
+  var list = copyAiList_();
   if (!list.length) return { success: false, message: '還沒有設定 AI（或金鑰是空的）' };
   if (!list[i]) return { success: false, message: '沒有第 ' + (i + 1) + ' 個 AI 模型' };
-  try {
-    var t0 = Date.now();
-    var text = botCallAi_(list[i], '你是測試助理，請用繁體中文只回覆兩個字：成功。', [{ role: 'user', text: '測試' }]);
-    return { success: true, reply: text.slice(0, 100), ms: Date.now() - t0, model: list[i].model, provider: BOT_AI_PROVIDERS[list[i].provider].name };
-  } catch (e) {
-    return { success: false, message: e.message };
-  }
+  var c = list[i];
+  return aiTestEntry_({ provider: c.provider, apiKeys: [c.apiKey], models: [c.model], endpoint: c.endpoint, source: c.source, name: c.name });
 }
 
 /** 送出瀏覽器組好（使用者確認過）的提示詞給 AI；依序備援，回傳文字與用到的模型。 */
@@ -14399,7 +14630,7 @@ function psMigrateType_(sh) {
 // 重新執行 = 換新金鑰、舊的立刻失效；執行 claudeKeyRevoke = 停用。
 // ============================================================
 var CLAUDE_KEY_PROP = 'CLAUDE_KEY_HASH';
-var CLAUDE_OPS = ['ping', 'list', 'index', 'mailCfg', 'importCheck', 'import', 'fill', 'redraft'];
+var CLAUDE_OPS = ['ping', 'list', 'index', 'mailCfg', 'importCheck', 'import', 'fill', 'redraft', 'productIndex', 'priceImport'];
 var CLAUDE_FILL_FIELDS = ['Website', 'Phone', 'Email', 'Contact', 'Products'];
 var CLAUDE_ENRICH_STATUS = ['ok', 'nocontact', 'nosite', 'blocked', 'error'];
 var CLAUDE_LIST_MAX = 200;
@@ -14441,6 +14672,8 @@ function handleClaudeApi(body) {
     if (op === 'importCheck') return handleProspectImportCheck({ rows: body.rows });
     if (op === 'import') return claudeImport_(body);
     if (op === 'redraft') return claudeRedraft_(body);
+    if (op === 'productIndex') return claudeProductIndex_();
+    if (op === 'priceImport') return claudePriceImport_(body);
     return claudeFill_(body);
   } catch (e) {
     return fail(e.message);
@@ -14490,6 +14723,147 @@ function claudeIndex_() {
   var webs = psColVals_(sh, psCol_('Website'), n);
   var taxes = psColVals_(sh, psCol_('TaxId'), n);
   return { success: true, rows: names.map(function (nm, i) { return [nm, webs[i], taxes[i]]; }) };
+}
+
+// ------------------------------------------------------------
+// 價格信件匯入（本機「讀價格信.bat」用）：信裡寫的是「牌價」，系統規則 牌價 = 底價 × 2，所以底價 = 牌價 ÷ 2。
+// 已有的型號：加一筆價格紀錄（供應商沿用產品原本的）＋ 底價改成新的（使用者 2026-12-04 同意這把金鑰可以更新底價）；
+// 沒有的型號：新增產品（供應商留空；規格、類別只填查到的，查不到留空，產品頁會顯示「尚未填寫規格 / 尚未分類」）。
+// 同一封信（mailKey）同一個型號只會記一次，重跑不會重複。不能刪除、不能改其他欄位。
+// ------------------------------------------------------------
+var CLAUDE_PRICE_MAX = 100;
+var PRODUCT_CATEGORIES = ['相機', '鏡頭', '調光器', '光源', '線材', '工業主機', '軟體包', '其他'];
+var CLAUDE_PRICE_SPEC_FIELDS = ['Brand', 'Interface', 'Resolution', 'PixelSize', 'SensorSize', 'FPS', 'Mount', 'FocalLength', 'Magnification', 'WD', 'DOF', 'FocusWD', 'EffectivePixels'];
+
+/** 型號比對用：去前後空白、不分大小寫、連續空白當一個。 */
+function claudeModelKey_(s) {
+  return String(s == null ? '' : s).trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/** 幣別統一寫法：NT / NT$ / NTD / 台幣 → TWD；其他取英文代碼，認不得就 TWD。 */
+function claudeCurrency_(s) {
+  var c = String(s || '').trim().toUpperCase().replace(/\$/g, '');
+  if (!c || c === 'NT' || c === 'NTD' || c === 'TWD' || /台幣|新台幣/.test(s)) return 'TWD';
+  if (c === 'US' || c === 'USD' || /美/.test(s)) return 'USD';
+  if (c === 'RMB' || c === 'CNY' || /人民幣/.test(s)) return 'CNY';
+  if (c === 'JPY' || /日/.test(s)) return 'JPY';
+  if (c === 'EUR' || /歐/.test(s)) return 'EUR';
+  return /^[A-Z]{3}$/.test(c) ? c : 'TWD';
+}
+
+/** 全部產品的型號、供應商型號、供應商、類別、底價、品牌（比對信裡的型號用）。 */
+function claudeProductIndex_() {
+  var latest = claudeLatestMailPrice_();
+  var rows = readProductsLite_().rows.map(function (r) {
+    return [r['InternalModel'], r['SupplierModel'], r['Supplier'], r['Category'], r['RefPrice'], r['Brand'], latest[claudeModelKey_(r['InternalModel'])] || ''];
+  });
+  return { success: true, rows: rows };
+}
+
+/** 每個型號最新一筆「信件牌價」（台幣）的日期 { 型號鍵: 'yyyy-mm-dd' }：同型號分次報價以最新的為主，比它舊的信不改底價 */
+function claudeLatestMailPrice_() {
+  var latest = {};
+  sheetToObjects(SHEET_PRICE_HISTORY).rows.forEach(function (h) {
+    if (!/#mail:[0-9a-z]+/.test(String(h['Notes'] || '')) || claudeCurrency_(h['Currency']) !== 'TWD') return;
+    var k = claudeModelKey_(h['ProductInternalModel']);
+    var d = String(h['Date'] || '');
+    if (k && d && (!latest[k] || d > latest[k])) latest[k] = d;
+  });
+  return latest;
+}
+
+/**
+ * items：[{ model, listPrice, currency, date, subject, mailKey, supplierModel, category, specs{Brand…}, specsAll{}, sourceUrl, notes }]
+ * 回傳每一筆的結果：added（新增產品）/ updated（已有產品）/ older（比已記的信件牌價舊：只加價格紀錄、不改底價）/ dup（這封信已記過）/ invalid（缺型號或價格）。
+ * 同型號分次報價以信件日期最新的為主（同一天的以後送的為主），跟送進來的順序無關。
+ */
+function claudePriceImport_(body) {
+  var items = body.items;
+  if (!Array.isArray(items) || !items.length) return { success: false, message: '沒有要寫入的價格' };
+  if (items.length > CLAUDE_PRICE_MAX) return { success: false, message: '一次最多寫入 ' + CLAUDE_PRICE_MAX + ' 筆' };
+  return withLock_(function () {
+    var prods = readProductsLite_().rows;
+    var byModel = {};
+    var bySupplierModel = {};
+    prods.forEach(function (r, i) {
+      r.RowIndex = i + 2;
+      var k = claudeModelKey_(r['InternalModel']);
+      if (k && !byModel[k]) byModel[k] = r;
+      var sk = claudeModelKey_(r['SupplierModel']);
+      if (sk && !bySupplierModel[sk]) bySupplierModel[sk] = r;
+    });
+    var seen = {};
+    sheetToObjects(SHEET_PRICE_HISTORY).rows.forEach(function (h) {
+      var m = String(h['Notes'] || '').match(/#mail:([0-9a-z]+)/);
+      if (m) seen[m[1] + '|' + claudeModelKey_(h['ProductInternalModel'])] = true;
+    });
+    var latest = claudeLatestMailPrice_();
+    var today = todayStr();
+    var results = items.map(function (it, i) {
+      it = it || {};
+      var model = String(it.model || '').trim().slice(0, 80);
+      var list = Number(String(it.listPrice == null ? '' : it.listPrice).replace(/[,\s]/g, ''));
+      var mailKey = String(it.mailKey || '').toLowerCase().replace(/[^0-9a-z]/g, '').slice(0, 24);
+      if (!model || !(list > 0)) return { i: i, model: model, status: 'invalid', message: !model ? '缺型號' : '價格不是正數' };
+      var cur = claudeCurrency_(it.currency);
+      var base = Math.round((list / 2) * 100) / 100;
+      var mk = claudeModelKey_(model);
+      var p = byModel[mk] || bySupplierModel[mk] || null;
+      var im = p ? String(p['InternalModel']) : model;
+      if (mailKey && seen[mailKey + '|' + claudeModelKey_(im)]) return { i: i, model: im, status: 'dup' };
+      var date = isDateStr(it.date) ? it.date : today;
+      var subject = String(it.subject || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      var out = { i: i, model: im, refPrice: base, currency: cur };
+      var lk = claudeModelKey_(im);
+      if (p) {
+        out.status = 'updated';
+        out.supplier = String(p['Supplier'] || '');
+        out.oldRefPrice = p['RefPrice'];
+        if (cur !== 'TWD') out.message = '幣別是 ' + cur + '，只加價格紀錄、不改底價（底價是台幣）';
+        else if (latest[lk] && date < latest[lk]) {
+          out.status = 'older';
+          out.message = '這封信（' + date + '）比已記的報價（' + latest[lk] + '）舊，只加價格紀錄、底價維持最新的';
+        } else {
+          updateRowFields(SHEET_PRODUCTS, p.RowIndex, { RefPrice: base, LastUpdated: today });
+          latest[lk] = date;
+        }
+      } else {
+        var row = { InternalModel: model, SupplierModel: String(it.supplierModel || '').trim().slice(0, 80), Supplier: '', LastUpdated: today };
+        var cat = String(it.category || '').trim();
+        row.Category = PRODUCT_CATEGORIES.indexOf(cat) > -1 ? cat : '';
+        if (cur === 'TWD') row.RefPrice = base;
+        var specs = it.specs || {};
+        CLAUDE_PRICE_SPEC_FIELDS.forEach(function (f) {
+          var v = specs[f];
+          if (v !== undefined && v !== null && String(v).trim()) row[f] = String(v).trim().slice(0, 80);
+        });
+        if (it.specsAll && typeof it.specsAll === 'object' && Object.keys(it.specsAll).length) row.Specs = JSON.stringify(it.specsAll).slice(0, 40000);
+        var src = String(it.sourceUrl || '').trim();
+        if (/^https?:\/\//i.test(src)) row.SourceUrl = src.slice(0, 500);
+        row.Notes = ('讀價格信新增（' + date + ' ' + subject + '）' + (it.notes ? '\n' + String(it.notes).trim() : '')).slice(0, 500);
+        row.RowIndex = appendObjectRow(SHEET_PRODUCTS, row); // 同一批後面再出現這個型號 → 當已有產品更新
+        byModel[mk] = row;
+        if (cur === 'TWD') latest[lk] = date;
+        out.status = 'added';
+        out.supplier = '';
+        out.category = row.Category;
+      }
+      appendObjectRow(SHEET_PRICE_HISTORY, {
+        Date: date,
+        ProductInternalModel: im,
+        Supplier: out.supplier,
+        Price: base,
+        Currency: cur,
+        Notes: ('信件牌價 ' + (cur === 'TWD' ? 'NT ' : cur + ' ') + list.toLocaleString('en-US') + '（底價 = 牌價 ÷ 2）｜' + subject).slice(0, 300) + (mailKey ? ' #mail:' + mailKey : ''),
+      });
+      if (mailKey) seen[mailKey + '|' + claudeModelKey_(im)] = true;
+      return out;
+    });
+    var count = function (st) {
+      return results.filter(function (r) { return r.status === st; }).length;
+    };
+    return { success: true, added: count('added'), updated: count('updated'), older: count('older'), dup: count('dup'), invalid: count('invalid'), results: results };
+  });
 }
 
 /** 匯入新名單：先跑匯入前檢查，只送「新的」和「已存在（只補空白）」；已是客戶、隱藏、同批重複、沒名稱的一律略過並回報。 */
