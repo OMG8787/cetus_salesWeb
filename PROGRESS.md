@@ -248,7 +248,7 @@
 - 已 commit 並 push：9f03eec（12-04～12-07 全部：AI 多金鑰／多模型、讀價格信整套、產品頁、夜間模式、紀錄檔清理）；GitHub Pages 自動部署。之後的 commit 是盤點索引＋這份交接。
 - 盤點索引已重跑（2026-12-08，`docs/PROJECT-INVENTORY.md`、`.claude/project-scan.json`）：原始碼 73、循環 0、問題 9 項（都是超過 800 行）。
 - **使用者要做的**（12-08 向量那段之後）：
-  0. `apps-script/Code.gs` 整份重貼 → 發新部署版本（向量模型分開，不用重跑 setup 也可以，跑了也沒關係）；`linebot` 重新上傳 Vercel（客人問題轉向量時換金鑰）。
+  0. ~~`apps-script/Code.gs` 整份重貼 → 發新部署版本；`linebot` 重新上傳 Vercel~~ → 已完成（12-08 使用者：「部屬完畢」）。
   1. 前端 Ctrl+F5（BOT 設定、文案製作的 AI 區才會是新版）；到 BOT 設定 → AI 模型按一次「測試」確認每個模型 × 金鑰都 ✓。
   2. 關掉 讀價格信.bat／撈客戶.bat 黑色視窗重開。
   3. 讀價格信重讀：2026-11-04 起（抽出結果已存 state.extracted，重跑不再花額度）→ 先截預覽畫面給 Claude 看，**不要先按寫入**。
@@ -261,7 +261,7 @@
   - 離線測試腳本還在暫存區（見下），建議搬進 repo（例如 `tools/price-mail/test/`）免得重開機不見；搬之前問使用者。
 - **不可 commit**：`Mail檔案(寄信用)/`、`kb-source/`、`tools/price-mail/logs/`、`node_modules/`、`.claude/mail-config.json`、`.claude/claude-key.txt`、`tools/prospect-finder/usage-log.jsonl`、`tools/price-mail/state.json`、`data.xlsx`、`客戶.xlsx`、`apps-script/ImportData.gs`。
 - **測試指令**：
-  - 後端 `node apps-script/tests/run-all.js`（12-08 40 個檔全過）。
+  - 後端 `node apps-script/tests/run-all.js`（12-08 41 個檔全過，含 ai-embed.test.js）。
   - 讀價格信＋撈客戶離線整套：`node C:/Users/jason/AppData/Local/Temp/claude/s/959437693640/scratchpad/pm/run-test.js D:/claude/CetusSalesWeb`（35 項；同資料夾 fake-gas.js、假 claude；用 PM_LOG_DIR、CLAUDE_EXE、CLAUDE_API_URL、PF_NO_OPEN=1）。用量清除測試：同暫存區 `pu/t.js`。
   - 本機撈客戶的假 claude 測試腳本在暫存區（pf-fake.js／pf-test.js，重開機可能不見），重寫時用環境變數 PF_PORT、PF_FAKE_LOG、PF_USAGE_LOG、CLAUDE_EXE、PF_NO_OPEN=1。
   - 畫面：無頭 Chrome `--headless=new --screenshot`（測夜間模式時在 `<script>` 前插 `document.documentElement.classList.add("dark")`）。
