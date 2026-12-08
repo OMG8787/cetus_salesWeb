@@ -251,6 +251,10 @@ console.log('通過 ' + pass + ' 項');
   ok(g.size === 160 && g.color === '#2563eb' && g.banner === '你好' && g.greeting === '' && g.greetingSeconds === 8, '大小夾在範圍內、顏色不合法用預設、文字可清空');
   ok(g.items.length === 2 && g.items[1].url === 'https://line.me/R/ti/p/@abc' && g.items[1].target === '_blank', 'javascript: 網址與沒有名稱的項目被丟掉，LINE 連結保留');
   ok(call('handleBotGetSettings', {}, 'botlim').robot.items.length === 2, '後台讀得到');
+  ok(d0.minimize === true && Array.isArray(d0.leftOn) && d0.leftOn.length === 0, '預設：可縮小、全部在右下');
+  ok(call('handleBotSaveSettings', { robot: { minimize: false, leftOn: ' /products \n\n/products\ncetus.com/spec ' } }, 'botlim').success, '儲存左下網址與縮小開關');
+  const g2 = ctx.csWidgetConfig_().robot;
+  ok(g2.minimize === false && g2.leftOn.length === 2 && g2.leftOn[0] === '/products' && g2.leftOn[1] === 'cetus.com/spec', '左下網址去空白、去重複、空行丟掉；縮小可關');
 }
 
 // 網站流量擷取：預設關閉，後台勾選才記

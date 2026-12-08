@@ -310,6 +310,8 @@ https://docs.google.com/document/d/【這一段就是文件ID】/edit
 - `chatUrl`：**機器人伺服器（Vercel）的網址**，例如 `https://你的專案.vercel.app`。**這不是 LINE 的 Webhook**（LINE 官方帳號的 Webhook 才是 `https://你的專案.vercel.app/api/cs`）；網站客服視窗用的是同一個網域，程式會自己接 `/api/widget/…`，所以只填到網域，不要加路徑。後台「BOT 設定 → 🌐 網站客服視窗」要啟用，並把官網網址（例如 `https://你的官網網域`）填進「允許嵌入的網站」。
 - `items`：選單項目。`action: 'chat'` 開智能客服、`'contact'` 開客服視窗並跳出留聯繫資料表單（資料進「🧾 聯繫名單」）、`'human'` 直接轉專員；`fallbackUrl` 是客服視窗載不到時改去的網址（沒填就自動隱藏那個項目）；也可以用 `url` 直接連到別的頁面，或自己寫 `onClick`。
 - 另外有位置、主題色、提示氣泡、不顯示的頁面（`hideOnPaths`）。
+- **改放左下角的網頁**（`leftOnPaths`；後台「BOT 設定 → 🤖 官網小機器人 → 改放左下角的網頁」一行一個，存為 `leftOn`）：完整網址含其中任一段文字（不分大小寫，可寫網域或路徑）就整隻放左下，選單、泡泡、頭上文字跟著換邊；沒列到的網頁照舊右下。「距離左右邊緣」用同一個數字。
+- **縮小鈕**（`minimizable`；後台「顯示『－』縮小鈕」，存為 `minimize`，預設開）：機器人靠畫面內側上角有顆小「－」，按了縮成 44px 小圓鈕（不展開選單、不顯示文字與泡泡），這次瀏覽期間（`sessionStorage`）換頁也維持縮小，關掉分頁重開會恢復；點小圓鈕就還原並展開選單。外部也可呼叫 `RobotWidget.minimize()`／`restore()`。
 
 小機器人用 Shadow DOM，不會被官網原本的 CSS 影響；手機上客服視窗是全螢幕時，小機器人會先讓位。客服視窗本體是機器人伺服器上的 `widget.js`，小機器人載入它時會隱藏它自己的圓形按鈕（`data-launcher="false"`）。
 

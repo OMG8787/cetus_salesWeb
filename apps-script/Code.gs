@@ -8840,6 +8840,12 @@ function botRobotCfg_(r) {
     banner: str(r.banner, '歡迎詢問、選配等', 30),
     greeting: str(r.greeting, '需要協助嗎？', 30),
     greetingSeconds: botInt_(r.greetingSeconds, 0, 60, 5),
+    // 改放左下角的網頁：網址含其中任一段文字就放左邊（其他網頁照舊右下）；可貼一行一個或陣列，最多 20 條
+    leftOn: (Array.isArray(r.leftOn) ? r.leftOn : String(r.leftOn || '').split(/[\r\n,，]+/))
+      .map(function (s) { return String(s || '').trim().slice(0, 200); })
+      .filter(function (s, i, a) { return s && a.indexOf(s) === i; })
+      .slice(0, 20),
+    minimize: r.minimize !== false, // 機器人角落顯示「－」縮小鈕，訪客可縮成小圓鈕
     items: clean,
   };
 }

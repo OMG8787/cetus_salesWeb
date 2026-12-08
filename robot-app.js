@@ -1,7 +1,7 @@
 /**
  * robot-widget.js
  * 放在 GitHub 上、會常常修改的檔案。
- * 功能：在官網右下角固定顯示小機器人，滑鼠移上去（手機為點擊）會展開選單。
+ * 功能：在官網右下角（指定網頁可改左下）固定顯示小機器人，可縮小成小圓鈕，滑鼠移上去（手機為點擊）會展開選單。
  * 使用 Shadow DOM，不會被官網原有的 CSS 影響，也不會污染官網樣式。
  */
 (function () {
@@ -42,7 +42,13 @@
     ],
 
     // 不想顯示的頁面（網址路徑包含以下任一字串就不顯示）
-    hideOnPaths: [] // 例如 ['/checkout', '/admin']
+    hideOnPaths: [], // 例如 ['/checkout', '/admin']
+
+    // 改放左下角的網頁（完整網址包含以下任一字串就放左邊，其他照舊右下；可寫網域或路徑）
+    leftOnPaths: [], // 例如 ['/products/aoi', 'shop.example.com']
+
+    // 機器人角落顯示「－」縮小鈕：訪客按了縮成小圓鈕，這次瀏覽期間換頁也維持縮小，點小圓鈕還原
+    minimizable: true
   };
 
   // ===== 智能客服視窗（載入機器人伺服器上的 widget.js；沒有用到時不影響官網）=====
@@ -80,6 +86,8 @@
     if (typeof r.banner === 'string') CONFIG.banner = r.banner;
     if (typeof r.greeting === 'string') CONFIG.greeting = r.greeting;
     if (typeof r.greetingSeconds === 'number') CONFIG.greetingDurationMs = r.greetingSeconds * 1000;
+    if (Array.isArray(r.leftOn)) CONFIG.leftOnPaths = r.leftOn;
+    if (typeof r.minimize === 'boolean') CONFIG.minimizable = r.minimize;
     if (Array.isArray(r.items)) {
       CONFIG.items = r.items.filter(function (it) { return it && it.on !== false && it.label; }).map(function (it) {
         var o = { icon: it.icon || '', label: it.label };
@@ -119,6 +127,15 @@
   function init() {
     if (CONFIG.disabled) return;
     var S = Math.max(56, Math.min(160, Number(CONFIG.size) || 96)); // 機器人大小（px）
+    // 這一頁放左邊還是右邊：網址含 leftOnPaths 任一段就放左下
+    var href = String(location.href).toLowerCase();
+    var LEFT = (CONFIG.leftOnPaths || []).some(function (p) { p = String(p || '').trim().toLowerCase(); return p && href.indexOf(p) !== -1; });
+    var SIDE = LEFT ? 'left' : 'right';      // 靠哪一邊
+    var ALIGN = LEFT ? 'flex-start' : 'flex-end';
+    var DIR = LEFT ? 1 : -1;                 // 滑過選項時往畫面內移動的方向
+    var MINI_KEY = 'aoi_robot_min';
+    var mini = false;
+    try { mini = CONFIG.minimizable && sessionStorage.getItem(MINI_KEY) === '1'; } catch (e) { mini = false; }
     var host = document.createElement('div');
     host.id = HOST_ID;
     // 用極高的 z-index 確保浮在官網最上方
@@ -145,32 +162,32 @@
     var css =
       ':host{all:initial}' +
       '*{box-sizing:border-box}' +
-      '.wrap{position:fixed;right:' + CONFIG.position.right + 'px;bottom:' + CONFIG.position.bottom + 'px;' +
-      'display:flex;flex-direction:column;align-items:flex-end;gap:12px;' +
+      '.wrap{position:fixed;' + SIDE + ':' + CONFIG.position.right + 'px;bottom:' + CONFIG.position.bottom + 'px;' +
+      'display:flex;flex-direction:column;align-items:' + ALIGN + ';gap:12px;' +
       'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC","Microsoft JhengHei",sans-serif;}' +
 
       /* 選單 */
-      '.menu{display:flex;flex-direction:column;align-items:flex-end;gap:8px;' +
+      '.menu{display:flex;flex-direction:column;align-items:' + ALIGN + ';gap:8px;' +
       'opacity:0;transform:translateY(10px) scale(.96);pointer-events:none;' +
       'transition:opacity .2s ease,transform .2s ease;}' +
       '.wrap.open .menu{opacity:1;transform:none;pointer-events:auto;}' +
       '.item{display:flex;align-items:center;gap:8px;padding:10px 18px;background:#fff;color:#1f2937;' +
       'border:none;border-radius:999px;font-size:15px;line-height:1;white-space:nowrap;cursor:pointer;' +
       'text-decoration:none;box-shadow:0 4px 14px rgba(0,0,0,.15);transition:transform .15s,background .15s,color .15s;}' +
-      '.item:hover,.item:focus-visible{background:' + CONFIG.color + ';color:#fff;transform:translateX(-4px);outline:none;}' +
+      '.item:hover,.item:focus-visible{background:' + CONFIG.color + ';color:#fff;transform:translateX(' + (4 * DIR) + 'px);outline:none;}' +
       '.item .ic{font-size:18px;}' +
 
       /* 氣泡 */
-      '.tip{position:absolute;right:' + (S + 12) + 'px;bottom:' + Math.round(S * 0.35) + 'px;background:#fff;color:#1f2937;padding:8px 14px;' +
-      'border-radius:14px 14px 4px 14px;font-size:14px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.15);' +
-      'opacity:0;transform:translateX(8px);pointer-events:none;transition:opacity .25s,transform .25s;}' +
+      '.tip{position:absolute;' + SIDE + ':' + (S + 12) + 'px;bottom:' + Math.round(S * 0.35) + 'px;background:#fff;color:#1f2937;padding:8px 14px;' +
+      'border-radius:' + (LEFT ? '14px 14px 14px 4px' : '14px 14px 4px 14px') + ';font-size:14px;white-space:nowrap;box-shadow:0 4px 14px rgba(0,0,0,.15);' +
+      'opacity:0;transform:translateX(' + (-8 * DIR) + 'px);pointer-events:none;transition:opacity .25s,transform .25s;}' +
       '.wrap.tip-on:not(.open) .tip{opacity:1;transform:none;}' +
 
       /* 頭上閃爍的醒目文字 */
-      '.banner{position:absolute;right:0;bottom:' + (S + 8) + 'px;background:' + CONFIG.color + ';color:#fff;padding:7px 14px;' +
+      '.banner{position:absolute;' + SIDE + ':0;bottom:' + (S + 8) + 'px;background:' + CONFIG.color + ';color:#fff;padding:7px 14px;' +
       'border-radius:999px;font-size:15px;font-weight:700;white-space:nowrap;letter-spacing:1px;' +
       'box-shadow:0 4px 14px rgba(0,0,0,.28);animation:flash 1.4s ease-in-out infinite;pointer-events:none;transition:opacity .2s;}' +
-      '.banner:after{content:"";position:absolute;right:38px;bottom:-6px;border:7px solid transparent;border-top-color:' + CONFIG.color + ';border-bottom:0;}' +
+      '.banner:after{content:"";position:absolute;' + SIDE + ':38px;bottom:-6px;border:7px solid transparent;border-top-color:' + CONFIG.color + ';border-bottom:0;}' +
       '.wrap.open .banner{opacity:0;animation:none;}' +
       '@keyframes flash{0%,100%{opacity:1;box-shadow:0 0 0 0 rgba(255,255,255,.0),0 4px 14px rgba(0,0,0,.28)}50%{opacity:.55;box-shadow:0 0 14px 4px ' + CONFIG.color + ',0 4px 14px rgba(0,0,0,.28)}}' +
 
@@ -182,6 +199,16 @@
       '.bot:hover,.bot:focus-visible{transform:scale(1.08);outline:none;}' +
       '.wrap.open .bot{animation-play-state:paused;}' +
       '.eyes{transform-origin:32px 31px;animation:blink 4s infinite;}' +
+
+      /* 縮小鈕（機器人靠畫面內側的上角）與縮小後的小圓鈕 */
+      '.min{position:absolute;' + SIDE + ':' + (S - 20) + 'px;bottom:' + (S - 20) + 'px;width:22px;height:22px;border-radius:50%;' +
+      'border:1px solid #d1d5db;background:#fff;color:#4b5563;font-size:16px;line-height:18px;padding:0;cursor:pointer;' +
+      'box-shadow:0 2px 6px rgba(0,0,0,.2);opacity:.8;transition:opacity .15s,transform .15s;z-index:1;}' +
+      '.min:hover,.min:focus-visible{opacity:1;transform:scale(1.12);outline:none;}' +
+      '.wrap.mini .menu,.wrap.mini .tip,.wrap.mini .banner,.wrap.mini .min{display:none;}' +
+      '.wrap.mini .bot{width:44px;height:44px;opacity:.85;box-shadow:0 4px 12px rgba(0,0,0,.28);}' +
+      '.wrap.mini .bot:hover{opacity:1;}' +
+      '.wrap.mini .bot svg{width:26px;height:26px;}' +
 
       '@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}' +
       '@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}' +
@@ -289,13 +316,35 @@
       wrap.appendChild(banner);
     }
     wrap.appendChild(bot);
+    if (CONFIG.minimizable) {
+      var minBtn = document.createElement('button');
+      minBtn.className = 'min';
+      minBtn.type = 'button';
+      minBtn.textContent = '－';
+      minBtn.title = '縮小';
+      minBtn.setAttribute('aria-label', '縮小客服機器人');
+      minBtn.addEventListener('click', function (e) { e.stopPropagation(); setMini(true); });
+      wrap.appendChild(minBtn);
+    }
     root.appendChild(wrap);
 
     // ===== 開關邏輯 =====
     var closeTimer = null;
 
+    // 縮小 / 還原：縮小時只剩一顆小圓鈕（不展開選單、不顯示文字與泡泡），這次瀏覽期間換頁也記得
+    function setMini(on) {
+      mini = !!on;
+      if (mini) setOpen(false);
+      wrap.classList.toggle('mini', mini);
+      wrap.classList.remove('tip-on');
+      bot.setAttribute('aria-label', mini ? '展開客服機器人' : '開啟客服選單');
+      try { if (mini) sessionStorage.setItem(MINI_KEY, '1'); else sessionStorage.removeItem(MINI_KEY); } catch (e) { /* 略過 */ }
+    }
+    if (mini) setMini(true);
+
     function setOpen(open) {
       clearTimeout(closeTimer);
+      if (open && mini) return; // 縮小中不展開選單
       wrap.classList.toggle('open', open);
       bot.setAttribute('aria-expanded', open ? 'true' : 'false');
       if (open) wrap.classList.remove('tip-on');
@@ -317,6 +366,7 @@
 
     // 按下機器人圖像：直接開啟智能客服（滑鼠移上去仍會出現選單）。選單裡沒有智能客服項目時，才改成切換選單
     bot.addEventListener('click', function () {
+      if (mini) { setMini(false); setOpen(true); return; } // 縮小中：點一下先還原並展開選單
       var chat = CONFIG.items.filter(function (it) { return it.action === 'chat' && typeof it.onClick === 'function'; })[0];
       if (chat) { chat.onClick(); setOpen(false); return; }
       setOpen(!wrap.classList.contains('open'));
@@ -334,7 +384,7 @@
 
     // 開場提示氣泡
     if (CONFIG.greeting) {
-      setTimeout(function () { wrap.classList.add('tip-on'); }, 800);
+      setTimeout(function () { if (!mini) wrap.classList.add('tip-on'); }, 800);
       if (CONFIG.greetingDurationMs > 0) {
         setTimeout(function () {
           wrap.classList.remove('tip-on');
@@ -346,6 +396,8 @@
     window.RobotWidget = {
       open: function () { setOpen(true); },
       close: function () { setOpen(false); },
+      minimize: function () { setMini(true); },
+      restore: function () { setMini(false); },
       destroy: function () { host.remove(); delete window.RobotWidget; }
     };
   }

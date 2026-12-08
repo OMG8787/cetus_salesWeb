@@ -345,7 +345,7 @@ function readWeb(old) {
 // ------------------------------------------------------------
 // 官網小機器人（右下角）：大小、文字、泡泡、選項
 // ------------------------------------------------------------
-const ROBOT_DEFAULT = { enabled: true, size: 96, color: '#2563eb', right: 80, bottom: 24, banner: '歡迎詢問、選配等', greeting: '需要協助嗎？', greetingSeconds: 5, items: [{ icon: '💬', label: '專屬智能客服', type: 'chat', url: '', target: '_self', on: true }, { icon: '✉️', label: '聯繫我', type: 'contact', url: '', target: '_self', on: true }, { icon: '🧭', label: '選型工具', type: 'url', url: 'https://austincetus-maker.github.io/cetustool/', target: '_self', on: true }] };
+const ROBOT_DEFAULT = { enabled: true, size: 96, color: '#2563eb', right: 80, bottom: 24, banner: '歡迎詢問、選配等', greeting: '需要協助嗎？', greetingSeconds: 5, leftOn: [], minimize: true, items: [{ icon: '💬', label: '專屬智能客服', type: 'chat', url: '', target: '_self', on: true }, { icon: '✉️', label: '聯繫我', type: 'contact', url: '', target: '_self', on: true }, { icon: '🧭', label: '選型工具', type: 'url', url: 'https://austincetus-maker.github.io/cetustool/', target: '_self', on: true }] };
 const ROBOT_TYPES = [['chat', '💬 智能客服'], ['contact', '✉️ 留下聯繫資料'], ['human', '🎧 呼叫專員'], ['url', '🔗 連結']];
 let robotItems = [];
 
@@ -409,6 +409,8 @@ function fillRobot(r) {
   setVal('rb-banner', r.banner);
   setVal('rb-greeting', r.greeting);
   setVal('rb-seconds', r.greetingSeconds);
+  $('rb-minimize').checked = r.minimize !== false;
+  setVal('rb-left', (r.leftOn || []).join('\n'));
   robotItems = (r.items || []).map((i) => Object.assign({}, i));
   renderRobotItems();
 }
@@ -473,6 +475,8 @@ async function saveRobot() {
     banner: val('rb-banner'),
     greeting: val('rb-greeting'),
     greetingSeconds: Number(val('rb-seconds')) || 0,
+    minimize: $('rb-minimize').checked,
+    leftOn: val('rb-left').split(/\n+/).map((s) => s.trim()).filter(Boolean),
     items: robotItems,
   };
   const bad = robot.items.find((i) => i.on !== false && i.type === 'url' && !/^(https?:\/\/|mailto:|tel:)/i.test(String(i.url || '').trim()));

@@ -372,14 +372,17 @@
       <div class="bot-row" style="margin-top:8px;"><button type="button" class="bot-write" onclick="saveNotify()">💾 儲存通知設定</button> <button type="button" class="btn-secondary bot-write" onclick="testNotify()">📲 發送測試通知</button> <span id="nt-msg" class="calc-hint"></span></div>
     </div>
     <div class="panel" id="robot-panel">
-      <h3 class="bot-h">🤖 官網小機器人（官網右下角那隻）</h3>
+      <h3 class="bot-h">🤖 官網小機器人（官網右下角那隻，可指定網頁放左下）</h3>
       <div class="calc-hint">官網右下角的小機器人：頭上閃爍的文字、旁邊的泡泡訊息、滑鼠移上去（手機是點一下）跳出的選項，都在這裡設定，儲存後約 1～5 分鐘內套用到官網（官網要先裝好 robot-loader.js）。選項日後想加幾個都可以，最多 8 個；要加官方 LINE，按「➕ 加入 LINE 官方帳號」。</div>
       <label class="bot-check"><input type="checkbox" id="rb-enabled" /> <b>在官網顯示小機器人</b></label>
       <div class="bot-grid">
         <div>
           <label>機器人大小 <input type="number" id="rb-size" min="56" max="160" style="width:80px;display:inline-block;" /> px（預設 96，建議 64～140）</label>
           <label>主題顏色 <input type="color" id="rb-color" style="width:60px;height:30px;padding:0;display:inline-block;margin:0 6px;" /></label>
-          <label>距離右邊 <input type="number" id="rb-right" min="0" max="400" style="width:70px;display:inline-block;" /> px　距離下方 <input type="number" id="rb-bottom" min="0" max="400" style="width:70px;display:inline-block;" /> px</label>
+          <label>距離左右邊緣 <input type="number" id="rb-right" min="0" max="400" style="width:70px;display:inline-block;" /> px　距離下方 <input type="number" id="rb-bottom" min="0" max="400" style="width:70px;display:inline-block;" /> px</label>
+          <label class="bot-check"><input type="checkbox" id="rb-minimize" /> 顯示「－」縮小鈕（訪客可把機器人縮成角落的小圓鈕，這次瀏覽期間換頁也維持縮小）</label>
+          <label>改放<b>左下角</b>的網頁（一行一個；網址含這段文字就放左邊，其他照舊右下）</label>
+          <textarea id="rb-left" rows="3" placeholder="例如：&#10;/products/aoi&#10;shop.example.com"></textarea>
         </div>
         <div>
           <label>頭上閃爍的文字（留空 = 不顯示）</label><input id="rb-banner" maxlength="30" placeholder="歡迎詢問、選配等" />
