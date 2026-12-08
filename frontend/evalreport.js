@@ -24,6 +24,7 @@ const BLOCK_TYPES = {
   text: { label: '文字', icon: '✎' },
   images: { label: '圖片', icon: '🖼' },
   imageText: { label: '圖文並排', icon: '◧' },
+  improve: { label: '改進事項', icon: '🛠' },
   callout: { label: '重點框', icon: '❗' },
   signature: { label: '簽核欄', icon: '✍' },
   pagebreak: { label: '分頁', icon: '⤓' },
@@ -475,6 +476,8 @@ function blockDefaults(type) {
       return { title: '', columns: 1, width: 80, align: 'center', items: [] };
     case 'imageText':
       return { title: '', side: 'left', imageWidth: 45, src: '', caption: '', html: '' };
+    case 'improve':
+      return { title: '改進事項', imageWidth: 45, items: [{ src: '', text: '' }] };
     case 'callout':
       return { variant: 'suggest', title: '建議', html: '' };
     case 'signature':
@@ -596,6 +599,8 @@ function blockSummary(b) {
       return `${(b.items || []).length} 張${b.title ? '｜' + b.title : ''}`;
     case 'imageText':
       return b.title || b.caption || stripHtml(b.html).slice(0, 20);
+    case 'improve':
+      return `${(b.items || []).length} 項${(b.items || [])[0] && b.items[0].text ? '｜' + String(b.items[0].text).slice(0, 20) : ''}`;
     case 'cover':
       return b.title || report.theme.title;
     case 'signature':
@@ -767,6 +772,10 @@ function imageRef(b, idx) {
     return it ? { obj: it, srcKey: 'src', annotKey: 'annot' } : null;
   }
   if (b.type === 'imageText') return { obj: b, srcKey: 'src', annotKey: 'annot' };
+  if (b.type === 'improve') {
+    const it = (b.items || [])[idx];
+    return it ? { obj: it, srcKey: 'src', annotKey: 'annot' } : null;
+  }
   if (b.type === 'cover') return { obj: b, srcKey: 'image', annotKey: 'imageAnnot' };
   return null;
 }
@@ -1160,6 +1169,34 @@ const BLOCK_EDITORS = {
       body.append(dropZone('＋ 點擊選擇 / 拖曳 / Ctrl+V 貼上圖片', false, (imgs) => { b.src = imgs[0].src; if (!b.caption) b.caption = imgs[0].caption; renderBlocks(); changed(); }));
     }
     body.append(richEditor(b, 'html', '圖片旁邊的說明文字…'));
+  },
+
+  improve(b, body) {
+    body.append(el('div', { class: 'er-row' }, [field('標題（選填）', b, 'title')]));
+    body.append(field('圖片寬度', b, 'imageWidth', { type: 'range', min: 25, max: 70, step: 5 }));
+    body.append(el('div', { class: 'calc-hint' }, ['一項＝一張圖（可以不放）＋紅色粗體文字，圖在左、字在右。放進圖片後按「✏ 標註」（或雙擊縮圖）可以畫箭頭、方框、圓框、打字、放編號並選顏色。']));
+    b.items = b.items || [];
+    b.items.forEach((it, i) => {
+      const box = el('div', { class: 'er-imp-item' });
+      const head = el('div', { class: 'er-row er-imp-head' }, [
+        el('b', { text: `第 ${i + 1} 項` }),
+        el('button', { class: 'btn-mini', text: '▲', title: '往上', disabled: i === 0, onclick: () => { [b.items[i - 1], b.items[i]] = [b.items[i], b.items[i - 1]]; renderBlocks(); changed(); } }),
+        el('button', { class: 'btn-mini', text: '▼', title: '往下', disabled: i === b.items.length - 1, onclick: () => { [b.items[i + 1], b.items[i]] = [b.items[i], b.items[i + 1]]; renderBlocks(); changed(); } }),
+        el('button', { class: 'btn-mini er-del', text: '✕ 刪除這一項', onclick: () => { if ((it.src || String(it.text || '').trim()) && !confirm(`刪除第 ${i + 1} 項改進事項？`)) return; b.items.splice(i, 1); renderBlocks(); changed(); } }),
+      ]);
+      box.append(head);
+      if (it.src) {
+        box.append(el('div', { class: 'er-thumbs' }, [el('div', { class: 'er-thumb' }, [thumbImg(b, i), el('div', { class: 'er-thumb-actions' }, [annotButton(b, i), el('button', { class: 'btn-mini er-del', text: '✕ 移除圖片', onclick: () => { it.src = ''; delete it.annot; renderBlocks(); changed(); } })])])]));
+      } else {
+        box.append(dropZone('＋ 點擊選擇 / 拖曳 / Ctrl+V 貼上圖片（可以不放，只寫文字）', false, (imgs) => { it.src = imgs[0].src; renderBlocks(); changed(); }));
+      }
+      const ta = el('textarea', { class: 'er-imp-text', rows: 3, placeholder: '改進事項文字（紅色粗體），一行一條，例如：* 編號 14 的焊點偏移，請調整治具' });
+      ta.value = it.text || '';
+      ta.addEventListener('input', () => { it.text = ta.value; changed(); });
+      box.append(ta);
+      body.append(box);
+    });
+    body.append(el('button', { class: 'btn-mini', text: '＋ 加一項改進事項（圖＋紅字）', onclick: () => { b.items.push({ src: '', text: '' }); renderBlocks(); changed(); } }));
   },
 
   callout(b, body) {
@@ -1637,11 +1674,17 @@ document.addEventListener('paste', async (e) => {
   const files = [...(e.clipboardData?.files || [])].filter((f) => /^image\//.test(f.type));
   if (!files.length) return;
   const b = report.blocks.find((x) => x.id === activeBlockId);
-  if (!b || !['images', 'imageText', 'cover'].includes(b.type)) return alert('請先點選一個「圖片」或「圖文並排」區塊，再貼上截圖');
+  if (!b || !['images', 'imageText', 'improve', 'cover'].includes(b.type)) return alert('請先點選一個「圖片」、「圖文並排」或「改進事項」區塊，再貼上截圖');
   e.preventDefault();
   const imgs = await filesToImages(files);
   if (b.type === 'images') b.items.push(...imgs);
   else if (b.type === 'imageText') b.src = imgs[0].src;
+  else if (b.type === 'improve') {
+    // 貼到第一個還沒放圖的項目，都有圖就新增一項
+    const empty = b.items.find((it) => !it.src);
+    if (empty) empty.src = imgs[0].src;
+    else b.items.push({ src: imgs[0].src, text: '' });
+  }
   else b.image = imgs[0].src;
   renderBlocks();
   changed();

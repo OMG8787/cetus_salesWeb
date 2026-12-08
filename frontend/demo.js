@@ -1149,6 +1149,46 @@ function handleDemoApi(action, params) {
       return { success: true, caseData: c };
     }
 
+    // 案件進度與草稿助手（casenotes.js）：示範用的假 AI 回覆
+    case 'caseNotesGet':
+    case 'caseProgressAdd':
+    case 'caseSummaryRefresh':
+    case 'caseDraft': {
+      if (!db.cases.some((c) => c.CaseID === params.caseId)) return { success: false, message: '查無此案件' };
+      db.caseNotes = db.caseNotes || {};
+      const n = (db.caseNotes[params.caseId] = db.caseNotes[params.caseId] || { progress: [], summary: null, drafts: [] });
+      const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
+      const who = typeof currentUsername !== 'undefined' ? currentUsername : '示範';
+      const summarize = () => {
+        const last = (k) => (n.progress.find((p) => p[k]) || {})[k] || '（目前沒有紀錄）';
+        n.summary = { text: `■ 設備\n- ${last('equipment')}\n■ 客戶\n- ${last('customer')}\n■ 公司軟體\n- ${last('software')}\n■ 待辦與卡關\n- 追蹤設備商進度（示範模式的假整理）`, updatedAt: stamp, model: '示範 AI', progressCount: n.progress.length };
+        return n.summary;
+      };
+      if (action === 'caseNotesGet') return { success: true, progress: n.progress, summary: n.summary, drafts: n.drafts };
+      if (action === 'caseSummaryRefresh') {
+        summarize();
+        saveDemoDB(db);
+        return { success: true, summary: n.summary };
+      }
+      if (action === 'caseProgressAdd') {
+        const rec = { equipment: String(params.equipment || '').trim(), customer: String(params.customer || '').trim(), software: String(params.software || '').trim() };
+        if (!rec.equipment && !rec.customer && !rec.software) return { success: false, message: '設備、客戶、公司軟體三格至少要填一格' };
+        n.progress.unshift(Object.assign({ id: 'P' + Date.now(), createdAt: stamp, user: who }, rec));
+        summarize();
+        saveDemoDB(db);
+        return { success: true, summary: n.summary };
+      }
+      const request = String(params.request || '').trim();
+      if (!request) return { success: false, message: '請輸入這次要做的事，例如「我要詢問設備開發狀態」' };
+      const target = params.target === 'customer' ? '客戶' : '設備商';
+      const email = params.format === 'email';
+      const body = `您好，根據之前討論到的 ${params.caseId} 物件分流，${request.replace(/^我要/, '想')}，再麻煩您回覆目前的狀況，謝謝。`;
+      const d = { id: 'D' + Date.now(), createdAt: stamp, user: who, target, format: email ? 'Email' : 'LINE 訊息', request, draft: email ? `主旨：${params.caseId} 進度詢問\n\n${body}\n\n【署名】` : body, model: '示範 AI' };
+      n.drafts.unshift(d);
+      saveDemoDB(db);
+      return { success: true, draft: d };
+    }
+
     case 'updateCase': {
       const c = db.cases.find((c) => c.CaseID === params.caseId);
       if (!c) return { success: false, message: '查無此案件' };

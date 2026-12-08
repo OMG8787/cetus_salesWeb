@@ -409,7 +409,7 @@ function altplanConfirmSafe() {
   const uncovered = [];
   let no = 0;
   report.blocks.forEach((b) => {
-    const list = b.type === 'images' ? (b.items || []) : b.type === 'imageText' ? [{ src: b.src, annot: b.annot, noModel: b.noModel }] : b.type === 'cover' ? [{ src: b.image, annot: b.imageAnnot, noModel: b.noModel }] : [];
+    const list = b.type === 'images' ? (b.items || []) : b.type === 'imageText' ? [{ src: b.src, annot: b.annot, noModel: b.noModel }] : b.type === 'improve' ? (b.items || []).filter((it) => it.src) : b.type === 'cover' ? [{ src: b.image, annot: b.imageAnnot, noModel: b.noModel }] : [];
     list.forEach((im) => {
       if (!im.src) return;
       no++;

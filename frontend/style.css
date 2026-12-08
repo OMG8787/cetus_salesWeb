@@ -1204,3 +1204,23 @@ html[data-theme="dark"] .ap-hit small { color: #9aa5b4; }
 .pmc-tpl summary { cursor: pointer; font-weight: 600; }
 .pmc-tpl input, .pmc-tpl textarea { width: 100%; box-sizing: border-box; }
 .pmc-tpl .btn-small { margin-top: 6px; }
+
+/* 案件進度與草稿助手（cases.html，casenotes.js） */
+.cn-panel { border: 1px solid #c9dcf3; background: #f5f9ff; border-radius: 8px; padding: 12px 14px; margin: 8px 0 16px; }
+.cn-block { margin: 10px 0; }
+.cn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0; }
+.cn-row label { display: inline-flex; align-items: center; gap: 4px; margin: 0; }
+.cn-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin: 6px 0; }
+.cn-grid label { display: block; font-weight: 600; }
+.cn-grid textarea, #cn-request, #cn-result { width: 100%; box-sizing: border-box; font-weight: normal; }
+.cn-pre { white-space: pre-wrap; background: #fff; border: 1px solid #dde3ea; border-radius: 6px; padding: 8px 10px; margin-top: 4px; }
+.cn-pre.cn-empty { color: #6b7280; }
+.cn-item { border-top: 1px dashed #d1d9e2; padding: 6px 0; }
+.cn-item-head { color: #6b7280; font-size: 13px; display: flex; align-items: center; gap: 8px; }
+.cn-mini { padding: 2px 8px; font-size: 12px; margin: 0; }
+.cn-block > summary { cursor: pointer; font-weight: 600; }
+
+/* 評估報告：改進事項（圖＋紅字）編輯區 */
+.er-imp-item { border: 1px dashed #e8b4b8; border-radius: 6px; padding: 8px; margin: 8px 0; }
+.er-imp-head { align-items: center; gap: 6px; }
+.er-imp-text { width: 100%; box-sizing: border-box; color: #e60012; font-weight: 700; margin-top: 6px; }

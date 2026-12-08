@@ -425,6 +425,10 @@ function permFor_(action) {
       var t3 = prospectPerms_();
       if (t3 && t3[action]) return t3[action];
     }
+    if (typeof caseNotesPerms_ === 'function') {
+      var t4 = caseNotesPerms_();
+      if (t4 && t4[action]) return t4[action];
+    }
   } catch (e) {
     // 模組出錯不影響其他動作的權限判斷
   }
@@ -523,6 +527,10 @@ function getRoute_(action) {
   if (typeof prospectRoutes_ === 'function') {
     var t3 = prospectRoutes_();
     if (t3 && t3[action]) return t3[action];
+  }
+  if (typeof caseNotesRoutes_ === 'function') {
+    var t4 = caseNotesRoutes_();
+    if (t4 && t4[action]) return t4[action];
   }
   return null;
 }
@@ -649,6 +657,7 @@ function allSchemas_() {
   var mods = [];
   if (typeof botSchema_ === 'function') mods.push(botSchema_());
   if (typeof copySchema_ === 'function') mods.push(copySchema_());
+  if (typeof caseNotesSchema_ === 'function') mods.push(caseNotesSchema_());
   mods.forEach(function (m) {
     Object.assign(schema, m.schema || {});
     Object.keys(m.text || {}).forEach(function (k) {
@@ -15086,4 +15095,280 @@ function claudeRedraft_(body) {
       }),
     };
   });
+}
+
+// ============================================================
+// 案件進度與草稿助手（案件管理 → 點開案件 → 🧭 案件進度與草稿助手）
+// 每次更新案件可以填三格：設備（設備商那邊）、客戶、公司軟體；存成一筆「更新紀錄」。
+// 存檔後 AI 依全部更新紀錄＋案件資料整理「目前狀況」（存起來，打開案件直接看）。
+// 之後輸入要做的事（例如「我要詢問設備開發狀態」），選對象（設備商／客戶）與格式（LINE／Email），
+// AI 把目前狀況、更新紀錄、這個案件的聯繫紀錄、最近的草稿一起參考，寫成可以直接傳的正式說詞，草稿也會存下來。
+// AI 沿用「文案製作 → AI 模型」的順序（沒設定就用 BOT 設定的 AI）。AI 失敗不影響更新紀錄的儲存。
+// ============================================================
+var SHEET_CASE_PROGRESS = 'CaseProgress';
+var SHEET_CASE_SUMMARY = 'CaseSummary';
+var SHEET_CASE_DRAFTS = 'CaseDrafts';
+var CN_FIELD_MAX = 3000;       // 每一格最多字數
+var CN_REQUEST_MAX = 1000;     // 草稿需求最多字數
+var CN_CONTEXT_MAX = 30000;    // 送給 AI 的案件資料最多字數（太多先砍最舊的更新紀錄）
+var CN_DRAFT_KEEP = 5;         // 寫草稿時參考最近幾份草稿
+var CN_TARGETS = { equipment: '設備商', customer: '客戶' };
+var CN_FORMATS = { line: 'LINE 訊息', email: 'Email' };
+
+function caseNotesSchema_() {
+  var schema = {};
+  schema[SHEET_CASE_PROGRESS] = ['ID', 'CaseID', 'CreatedAt', 'User', 'Equipment', 'Customer', 'Software'];
+  schema[SHEET_CASE_SUMMARY] = ['CaseID', 'Summary', 'UpdatedAt', 'Model', 'ProgressCount'];
+  schema[SHEET_CASE_DRAFTS] = ['ID', 'CaseID', 'CreatedAt', 'User', 'Target', 'Format', 'Request', 'Draft', 'Model'];
+  var text = {};
+  text[SHEET_CASE_PROGRESS] = ['ID', 'CaseID', 'CreatedAt'];
+  text[SHEET_CASE_SUMMARY] = ['CaseID', 'UpdatedAt'];
+  text[SHEET_CASE_DRAFTS] = ['ID', 'CaseID', 'CreatedAt'];
+  return { schema: schema, text: text };
+}
+
+function caseNotesPerms_() {
+  return {
+    caseNotesGet: ['cases', 'r'],
+    caseProgressAdd: ['cases', 'w'], caseSummaryRefresh: ['cases', 'w'], caseDraft: ['cases', 'w'],
+  };
+}
+
+function caseNotesRoutes_() {
+  return {
+    caseNotesGet: { auth: true, fn: handleCaseNotesGet },
+    caseProgressAdd: { auth: true, fn: handleCaseProgressAdd },
+    caseSummaryRefresh: { auth: true, fn: handleCaseSummaryRefresh },
+    caseDraft: { auth: true, fn: handleCaseDraft },
+  };
+}
+
+/** 還沒跑 setup 時自動補這三個分頁（可重跑，不動既有資料）。 */
+function cnEnsureSheets_() {
+  var ss = getDb_(false);
+  var m = caseNotesSchema_();
+  Object.keys(m.schema).forEach(function (name) {
+    if (!ss.getSheetByName(name)) ensureSheet_(ss, name, m.schema[name], m.text[name] || [], []);
+  });
+}
+
+function cnNow_() {
+  return Utilities.formatDate(new Date(), 'GMT+8', 'yyyy-MM-dd HH:mm');
+}
+
+function cnClip_(v, n) {
+  var t = String(v == null ? '' : v).trim();
+  return t.length > n ? t.slice(0, n) : t;
+}
+
+function cnUserName_(body) {
+  var u = body._user || {};
+  return u.displayName || u.username || '';
+}
+
+function cnRowsFor_(sheetName, caseId) {
+  return sheetToObjects(sheetName).rows.filter(function (r) { return String(r['CaseID']) === caseId; });
+}
+
+function cnProgressOut_(r) {
+  return { id: String(r['ID']), createdAt: String(r['CreatedAt'] || ''), user: r['User'] || '', equipment: r['Equipment'] || '', customer: r['Customer'] || '', software: r['Software'] || '' };
+}
+
+function cnDraftOut_(r) {
+  return { id: String(r['ID']), createdAt: String(r['CreatedAt'] || ''), user: r['User'] || '', target: r['Target'] || '', format: r['Format'] || '', request: r['Request'] || '', draft: r['Draft'] || '', model: r['Model'] || '' };
+}
+
+function cnSummaryRow_(caseId) {
+  var rows = cnRowsFor_(SHEET_CASE_SUMMARY, caseId);
+  return rows.length ? rows[rows.length - 1] : null;
+}
+
+function cnSummaryOut_(r) {
+  if (!r) return null;
+  return { text: r['Summary'] || '', updatedAt: String(r['UpdatedAt'] || ''), model: r['Model'] || '', progressCount: Number(r['ProgressCount']) || 0 };
+}
+
+/** 案件資料整理成給 AI 看的文字（案件欄位、CCD、相關公司、聯繫紀錄、更新紀錄、目前狀況、最近草稿）。 */
+function cnCaseContext_(caseId, opts) {
+  opts = opts || {};
+  var c = findCase(caseId);
+  if (!c) return null;
+  var parts = [];
+  var info = [
+    ['案件編號', caseId], ['主要客戶', c.CustomerName], ['終端客戶', c.EndCustomerName], ['專案聯絡人', c.ProjectContact],
+    ['業務', c.Salesperson], ['FAE', c.FAE], ['產品應用', c.ProductApplication], ['待測物件', c.TestObject],
+    ['使用軟體', c.SoftwareName], ['軟體客製化', c.SoftwareCustomization ? c.SoftwareCustomization + (c.SoftwareCustomizationNote ? '（' + c.SoftwareCustomizationNote + '）' : '') : ''],
+    ['案件狀態', c.Status], ['緊急程度', c.Urgency], ['需求細節', c.RequirementDetails],
+  ].filter(function (x) { return String(x[1] || '').trim(); }).map(function (x) { return x[0] + '：' + String(x[1]).trim(); });
+  parts.push('【案件資料】\n' + info.join('\n'));
+  var companies = getCaseCompaniesForCase(caseId) || [];
+  if (companies.length) parts.push('【相關公司】\n' + companies.map(function (x) { return '- ' + x.CompanyName + (x.Role ? '（' + x.Role + '）' : ''); }).join('\n'));
+  var ccd = getCcdRequirementsForCase(caseId) || [];
+  if (ccd.length) {
+    parts.push('【檢測需求】\n' + ccd.map(function (x, i) {
+      var f = [x.Description, x.FovLengthMm && x.FovWidthMm ? '視野 ' + x.FovLengthMm + '×' + x.FovWidthMm + 'mm' : '', x.WdMm ? 'WD ' + x.WdMm + 'mm' : '', x.AccuracyUm ? '精度 ' + x.AccuracyUm + 'µm' : '', x.LightingNote].filter(function (s) { return String(s || '').trim(); });
+      return 'CCD' + (i + 1) + '：' + f.join('，');
+    }).join('\n'));
+  }
+  var logs = sheetToObjects(SHEET_CONTACT_LOGS).rows.filter(function (r) {
+    return String(r['CaseID']) === caseId && r['Method'] !== '資料修改' && r['Method'] !== '改期';
+  }).slice(-15);
+  if (logs.length) parts.push('【這個案件的聯繫紀錄（舊→新）】\n' + logs.map(function (r) { return '- ' + (r['Date'] || '') + ' ' + (r['Method'] || '') + (r['Contact'] ? '／' + r['Contact'] : '') + '：' + String(r['Summary'] || '').trim(); }).join('\n'));
+  if (opts.summary !== false) {
+    var s = cnSummaryRow_(caseId);
+    if (s && s['Summary']) parts.push('【目前狀況（之前整理）】\n' + s['Summary']);
+  }
+  var prog = cnRowsFor_(SHEET_CASE_PROGRESS, caseId).map(function (r) {
+    var f = [];
+    if (r['Equipment']) f.push('設備：' + r['Equipment']);
+    if (r['Customer']) f.push('客戶：' + r['Customer']);
+    if (r['Software']) f.push('公司軟體：' + r['Software']);
+    return '- ' + (r['CreatedAt'] || '') + (r['User'] ? '（' + r['User'] + '）' : '') + '\n  ' + f.join('\n  ');
+  });
+  if (opts.drafts) {
+    var drafts = cnRowsFor_(SHEET_CASE_DRAFTS, caseId).slice(-CN_DRAFT_KEEP);
+    if (drafts.length) parts.push('【最近寫過的草稿（舊→新）】\n' + drafts.map(function (r) { return '- ' + (r['CreatedAt'] || '') + ' 給' + (r['Target'] || '') + '（' + (r['Format'] || '') + '），需求：' + (r['Request'] || '') + '\n  ' + String(r['Draft'] || '').replace(/\n/g, '\n  '); }).join('\n'));
+  }
+  var head = parts.join('\n\n');
+  // 更新紀錄最重要，放最後；太長就從最舊的開始砍
+  var room = CN_CONTEXT_MAX - head.length - 40;
+  var kept = [];
+  var used = 0;
+  for (var i = prog.length - 1; i >= 0; i--) {
+    if (used + prog[i].length + 1 > room) break;
+    kept.unshift(prog[i]);
+    used += prog[i].length + 1;
+  }
+  if (kept.length) head += '\n\n【更新紀錄（舊→新' + (kept.length < prog.length ? '，較舊的 ' + (prog.length - kept.length) + ' 筆省略' : '') + '）】\n' + kept.join('\n');
+  return { text: head, progressCount: prog.length, caseData: c };
+}
+
+/** 依序試 AI；成功回 { text, model }，全部失敗丟錯。 */
+function cnCallAi_(system, prompt, maxTokens) {
+  if (typeof botCallAi_ !== 'function') throw new Error('需要同時貼上 AI 呼叫的程式（botCallAi_）');
+  var list = copyAiList_();
+  if (!list.length) throw new Error('還沒有設定 AI 模型：請到「文案製作 → AI 模型」或「BOT 設定 → AI 模型」填入 API Key');
+  var failures = [];
+  for (var i = 0; i < list.length; i++) {
+    try {
+      var text = String(botCallAi_(list[i], system, [{ role: 'user', text: prompt }], { maxTokens: maxTokens || 4000 }) || '').trim();
+      if (text) return { text: text, model: BOT_AI_PROVIDERS[list[i].provider].name + '／' + list[i].model };
+      failures.push('回覆是空的');
+    } catch (e) {
+      failures.push(e.message);
+    }
+  }
+  throw new Error('AI 都失敗了：' + failures.join('；').slice(0, 500));
+}
+
+var CN_SUMMARY_SYSTEM = [
+  '你是 AOI（自動光學檢測）設備業務的案件助理，使用繁體中文（台灣用語）。',
+  '依照提供的案件資料與「更新紀錄」，整理這個案件「現在」的狀況，給業務自己看。',
+  '固定用這四段，每段 1～5 點條列，沒有資料的段落寫「（目前沒有紀錄）」：',
+  '■ 設備（設備商那邊的進度、問題）',
+  '■ 客戶（客戶的需求、回覆、顧慮）',
+  '■ 公司軟體（我方軟體的開發、測試、問題）',
+  '■ 待辦與卡關（下一步要做什麼、在等誰）',
+  '較新的紀錄優先；前後矛盾時以最新為準，並在該點註明日期。只根據提供的資料，不可自己編造數字、日期或結論。',
+].join('\n');
+
+/** 重新整理目前狀況並存檔；回傳 summary 物件。 */
+function cnRefreshSummary_(caseId) {
+  var ctxObj = cnCaseContext_(caseId, { summary: false });
+  if (!ctxObj) throw new Error('查無此案件');
+  var r = cnCallAi_(CN_SUMMARY_SYSTEM, ctxObj.text + '\n\n請整理這個案件目前的狀況。', 3000);
+  var now = cnNow_();
+  withLock_(function () {
+    var sheet = getSheet(SHEET_CASE_SUMMARY);
+    var data = sheet.getDataRange().getValues();
+    var header = data[0];
+    var idCol = header.indexOf('CaseID');
+    for (var i = 1; i < data.length; i++) {
+      if (String(data[i][idCol]) === caseId) {
+        updateRowFields(SHEET_CASE_SUMMARY, i + 1, { Summary: r.text, UpdatedAt: now, Model: r.model, ProgressCount: ctxObj.progressCount });
+        return;
+      }
+    }
+    appendObjectRow(SHEET_CASE_SUMMARY, { CaseID: caseId, Summary: r.text, UpdatedAt: now, Model: r.model, ProgressCount: ctxObj.progressCount });
+  });
+  return { text: r.text, updatedAt: now, model: r.model, progressCount: ctxObj.progressCount };
+}
+
+function handleCaseNotesGet(body) {
+  var caseId = String(body.caseId || '');
+  if (!caseId || !findCase(caseId)) return { success: false, message: '查無此案件' };
+  cnEnsureSheets_();
+  var progress = cnRowsFor_(SHEET_CASE_PROGRESS, caseId).map(cnProgressOut_).reverse();
+  var drafts = cnRowsFor_(SHEET_CASE_DRAFTS, caseId).map(cnDraftOut_).reverse().slice(0, 20);
+  return { success: true, progress: progress, summary: cnSummaryOut_(cnSummaryRow_(caseId)), drafts: drafts };
+}
+
+/** 存一筆更新紀錄（三格至少一格有字），接著請 AI 重新整理目前狀況；AI 失敗只回 aiError，紀錄照存。 */
+function handleCaseProgressAdd(body) {
+  var caseId = String(body.caseId || '');
+  if (!caseId || !findCase(caseId)) return { success: false, message: '查無此案件' };
+  var rec = { Equipment: cnClip_(body.equipment, CN_FIELD_MAX), Customer: cnClip_(body.customer, CN_FIELD_MAX), Software: cnClip_(body.software, CN_FIELD_MAX) };
+  if (!rec.Equipment && !rec.Customer && !rec.Software) return { success: false, message: '設備、客戶、公司軟體三格至少要填一格' };
+  cnEnsureSheets_();
+  var id = 'P' + new Date().getTime();
+  appendObjectRow(SHEET_CASE_PROGRESS, Object.assign({ ID: id, CaseID: caseId, CreatedAt: cnNow_(), User: cnUserName_(body) }, rec));
+  var out = { success: true, id: id };
+  if (body.summarize !== false) {
+    try {
+      out.summary = cnRefreshSummary_(caseId);
+    } catch (e) {
+      out.aiError = e.message;
+    }
+  }
+  return out;
+}
+
+function handleCaseSummaryRefresh(body) {
+  var caseId = String(body.caseId || '');
+  if (!caseId || !findCase(caseId)) return { success: false, message: '查無此案件' };
+  cnEnsureSheets_();
+  try {
+    return { success: true, summary: cnRefreshSummary_(caseId) };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+function cnDraftSystem_(target, format) {
+  var who = CN_TARGETS[target] || '對方';
+  var lines = [
+    '你是 AOI（自動光學檢測）設備公司的業務，使用繁體中文（台灣用語），要寫一段可以直接傳給「' + who + '」的訊息。',
+    '依照提供的案件資料、目前狀況、更新紀錄與聯繫紀錄，把「這次要做的事」寫成正式、有禮貌、精簡的說詞，自然帶出之前討論過的重點（例如「根據之前討論到的…」），讓對方不用翻舊訊息也知道在說哪件事。',
+    '只根據提供的資料，不可自己編造數字、日期、規格、承諾或結論；需要但資料裡沒有的內容，用【待補：…】標出來。',
+    '不可寫出內部資訊：底價、進價、利潤、其他公司的報價或機密、內部對對方的評價。',
+  ];
+  if (target === 'equipment') lines.push('對象是合作的設備商（機構／設備製造），語氣是合作夥伴之間的詢問與協調。');
+  if (target === 'customer') lines.push('對象是客戶，語氣專業、讓客戶安心，著重對客戶的影響與下一步。');
+  if (format === 'email') lines.push('格式：第一行寫「主旨：…」，空一行後是信件內文（稱謂、內文分段、結尾敬語）；署名寫【署名】讓業務自己換。');
+  else lines.push('格式：LINE 訊息，開頭「您好，」，3～6 句、不分段標題、不加主旨，不用 Markdown 符號，結尾不用署名。');
+  lines.push('只輸出訊息本身，不要加任何說明或前言。');
+  return lines.join('\n');
+}
+
+/** 依目前狀況＋紀錄＋這次需求，寫一份給設備商／客戶的草稿並存檔。 */
+function handleCaseDraft(body) {
+  var caseId = String(body.caseId || '');
+  if (!caseId || !findCase(caseId)) return { success: false, message: '查無此案件' };
+  var target = CN_TARGETS[body.target] ? body.target : '';
+  if (!target) return { success: false, message: '請選擇要給設備商還是客戶' };
+  var format = CN_FORMATS[body.format] ? body.format : 'line';
+  var request = cnClip_(body.request, CN_REQUEST_MAX);
+  if (!request) return { success: false, message: '請輸入這次要做的事，例如「我要詢問設備開發狀態」' };
+  cnEnsureSheets_();
+  var ctxObj = cnCaseContext_(caseId, { drafts: true });
+  var r;
+  try {
+    r = cnCallAi_(cnDraftSystem_(target, format), ctxObj.text + '\n\n【這次要做的事】\n' + request + '\n\n請寫給' + CN_TARGETS[target] + '的' + CN_FORMATS[format] + '。', 3000);
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+  var id = 'D' + new Date().getTime();
+  var now = cnNow_();
+  appendObjectRow(SHEET_CASE_DRAFTS, { ID: id, CaseID: caseId, CreatedAt: now, User: cnUserName_(body), Target: CN_TARGETS[target], Format: CN_FORMATS[format], Request: request, Draft: r.text, Model: r.model });
+  return { success: true, draft: { id: id, createdAt: now, user: cnUserName_(body), target: CN_TARGETS[target], format: CN_FORMATS[format], request: request, draft: r.text, model: r.model } };
 }

@@ -539,6 +539,7 @@ async function viewCase(caseId) {
 
   document.getElementById('case-detail').style.display = 'block';
   document.getElementById('cd-case-id').textContent = caseId;
+  if (window.caseNotesOpen) caseNotesOpen(caseId); // 案件進度與草稿助手（casenotes.js）
   document.getElementById('cd-customer').value = c.CustomerName || '';
   showCaseFollowUp(c.CustomerName);
   document.getElementById('cd-end-customer').value = c.EndCustomerName || '';
@@ -602,6 +603,7 @@ async function saveCaseEdit() {
   const result = await callApi('updateCase', { caseId: currentCaseId, fields, ccdRequirements: detailCcdList, relatedCompanies: detailRelatedCompanies });
   if (result.success) {
     clearCached('casesPageData');
+    if (window.caseNotesSaveIfFilled) await caseNotesSaveIfFilled(); // 「這次更新」三格有寫就一起存成更新紀錄
     alert('已儲存修改');
     loadCases();
   } else {

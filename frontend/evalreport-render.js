@@ -7,7 +7,7 @@
  *
  * report 結構：
  *   { caseId, theme: {...}, meta: {...}, blocks: [ { id, type, ... } ] }
- * block.type：cover / heading / table / grid（多欄表格）/ text / images / imageText / callout / signature / pagebreak
+ * block.type：cover / heading / table / grid（多欄表格）/ text / images / imageText / improve（改進事項：圖＋紅字）/ callout / signature / pagebreak
  * ------------------------------------------------------------
  */
 
@@ -255,6 +255,19 @@ function buildReportHtml(report, options) {
           const img = `<div class="rp-it-img" style="flex:0 0 ${w}%">${imgHtml}</div>`;
           return `<div class="rp-imagetext rp-avoid"${attr(b)}>${side === 'left' ? img + text : text + img}</div>`;
         }
+        case 'improve': {
+          // 改進事項：一項＝一張圖（可不放）＋紅色粗體文字，圖在左、字在右；沒有圖就整行文字
+          const items = (b.items || []).map((it, i) => ({ it, i, src: safeImgSrc(it.src), text: String(it.text || '').trim() })).filter((x) => x.src || x.text);
+          if (!items.length) return opt.forEditor ? `<div class="rp-placeholder"${attr(b)}>（改進事項：尚未加入內容）</div>` : '';
+          const w = safeNum(b.imageWidth, 25, 70, 45);
+          const title = b.title ? `<h3 class="rp-h3">${escHtml(b.title)}</h3>` : '';
+          const rows = items.map((x) => {
+            const img = x.src ? `<div class="rp-imp-img" style="flex:0 0 ${w}%">${figure({ src: x.it.src, caption: x.it.caption }, 100, x.i)}</div>` : '';
+            const text = x.text ? `<div class="rp-imp-text">${escHtml(x.text).replace(/\n/g, '<br>')}</div>` : '';
+            return `<div class="rp-imp-item rp-avoid">${img}${text}</div>`;
+          }).join('');
+          return `<div class="rp-improve"${attr(b)}>${title}${rows}</div>`;
+        }
         case 'callout': {
           const v = CALLOUT_VARIANTS[b.variant] || CALLOUT_VARIANTS.conclusion;
           const c = v.color || primary;
@@ -377,6 +390,10 @@ body{margin:0;padding:28px 0;font-family:${font.css};color:var(--txt);font-size:
 .rp-figure figcaption{font-size:12.5px;color:#64748b;margin-top:4px;text-align:center}
 .rp-imagetext{display:flex;gap:18px;align-items:flex-start;margin:6px 0 18px}
 .rp-it-text{flex:1;min-width:0}
+/* 改進事項：圖＋紅字 */
+.rp-improve{margin:6px 0 18px}
+.rp-imp-item{display:flex;gap:18px;align-items:flex-start;margin:0 0 12px}
+.rp-imp-text{flex:1;min-width:0;color:#e60012;font-weight:700;line-height:1.7;white-space:normal}
 /* 結論框 */
 .rp-callout{border-left:6px solid;border-radius:8px;padding:14px 18px;margin:8px 0 18px}
 .rp-callout-title{font-weight:800;font-size:16px;margin-bottom:6px}

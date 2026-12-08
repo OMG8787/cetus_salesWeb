@@ -308,3 +308,17 @@ html[data-theme="dark"] .an-dialog button.an-tool.active, html[data-theme="dark"
 html[data-theme="dark"] .an-hint { background: #2a2414; color: #e5d8b0; border-bottom-color: #4a3f1c; }
 html[data-theme="dark"] .an-loading, html[data-theme="dark"] .an-opts { color: #e5e7eb; }
 html[data-theme="dark"] .an-stage { background: #12161b; }
+
+/* 案件進度與草稿助手 */
+@media screen {
+html[data-theme="dark"] .cn-panel { background: #1d232b; border-color: #323b48; }
+html[data-theme="dark"] .cn-pre { background: #252c36; border-color: #323b48; color: #e5e7eb; }
+html[data-theme="dark"] .cn-pre.cn-empty, html[data-theme="dark"] .cn-item-head { color: #9aa5b4; }
+html[data-theme="dark"] .cn-item { border-top-color: #323b48; }
+}
+
+/* 評估報告：改進事項編輯區 */
+@media screen {
+html[data-theme="dark"] .er-imp-item { border-color: #6b3a3e; }
+html[data-theme="dark"] .er-imp-text { color: #ff6b6b; }
+}

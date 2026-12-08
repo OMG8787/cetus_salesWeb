@@ -262,6 +262,22 @@
 - 驗證：真實網頁換成本機檔測，aoitools／cetustool 客服視窗 `w left`（距左 20px），www.cetus.tw `w right`（距右 20px）；linebot typecheck＋160 項通過。
 - 發布：commit eaa966e 已 push；linebot `vercel --prod` 已發布（正式 widget.js 已含 dataset.position）；jsDelivr 已清快取 2 次，但部分節點仍回舊版 robot-app.js，之後再清一次後 CDN 全面更新。2026-12-08 真實網頁（不換本機檔、robot-app.js?v=499085）最終確認：aoitools、cetustool 客服視窗 `w left`（距左 20px），www.cetus.tw `w right`（距右 20px）。完成。（以後 CDN 卡舊版：清 `https://purge.jsdelivr.net/gh/OMG8787/cetus_salesWeb@main/robot-app.js`。）
 
+## 2026-12-08（四）案件進度與草稿助手（Code.gs 已重貼部署；已 commit／push）
+- 使用者原話：「每次跟客戶或是設備商對談時都需要先列出草稿，但是每次要列草稿都需要先跟AI講述整個案子跟現在問題，然後才能有草稿，我希望AI可以知道我每次的紀錄，或是我點開專案的時候會自動整理關於此專案的資料，然後幫我加上現在問題生成草稿給客戶或是設備商」；補充：「應該每次專案更新資料的時候都會有三格，1.設備2.客戶3.公司軟體／然後如果哪部分有問題或是訊息更新就可以寫入，然後儲存後AI會察看更新紀錄，然後整理現在情況，直到我之後看專案時，如果說"我要詢問設備咖發狀態"，AI會把這段訊息整理跟我之前紀錄整理一起，給我一個可以傳設備商的官發說詞"您好，根據之前討論到的AOI物件分流，想詢問目前研發狀態如何"」；草稿格式選「每次自己選」（LINE／Email）。
+- 後端 `Code.gs` 檔尾新模組：分頁 `CaseProgress`（三格紀錄）、`CaseSummary`（AI 整理的目前狀況，每案一列）、`CaseDrafts`（草稿）；動作 `caseNotesGet`（cases r）、`caseProgressAdd`／`caseSummaryRefresh`／`caseDraft`（cases w）；AI 用 `copyAiList_()`（文案 AI 順序，沒設定退回 BOT AI），一個失敗換下一個；存紀錄後自動整理，AI 失敗紀錄照存回 `aiError`。送 AI 的資料：案件欄位、相關公司、CCD、該案聯繫紀錄（略過「資料修改／改期」、最近 15 筆）、更新紀錄（超過 3 萬字砍最舊）、目前狀況、最近 5 份草稿。草稿規則：不編造、缺的標【待補：…】、不寫底價／進價等內部資訊。沒跑 setup 時第一次使用自動建分頁。
+- 改到核心（說明）：`permFor_`、`getRoute_`、`allSchemas_` 各加一段掛上新模組（同 copy／prospect 的寫法），不影響既有動作。
+- 前端：新 `frontend/casenotes.js`；`cases.html` 案件詳情最上方加區塊；`cases.js` 只加兩行（打開案件讀取、「儲存修改」時三格有寫就一起存）；`demo.js` 假資料；`style.css`／`dark.css` 樣式；版本參數 20261208a。README 已補。
+- 改到既有行為：案件「儲存修改」若「這次更新」三格有寫，會多存一筆更新紀錄並呼叫 AI（多等幾秒、用 AI 額度）；三格空白時跟以前一樣。
+- 驗證：新測試 `apps-script/tests/casenotes.test.js` 36 項；後端全套 42 個檔通過；示範模式無頭 Chrome：存進度→整理、從儲存修改順便存、產生草稿、切換案件清空、淺色／深色截圖，沒有 JS 錯誤。**沒用真的 AI 跑過**（正式 Code.gs 要先重貼）。
+- 待部署：使用者決定後 commit／push 前端；重貼 `Code.gs` 發新版本（前端先上、後端沒貼時，案件頁新區塊會顯示「讀不到案件進度：未知的操作」，其他功能不受影響）。
+- 12-08 使用者：「Code.gs部屬完畢了，幫我把功能都一起 commit 並 push」→ 已和改進事項一起 commit／push。下一步：前端 Ctrl+F5 後，在真的案件填一次三格、產生一次草稿，確認真 AI 的整理與草稿品質。
+
+## 2026-12-08（五）評估報告：新區塊「改進事項（圖＋紅字）」（只動前端；已 commit／push）
+- 使用者原話：「評估報告編輯器增加一個工具，讀取"D:\claude\NET"之中的這個功能"改進事項：圖＋紅字（放在產樣照片下方、注意事項上方；文字紅色粗體；可以只有文字、不放圖）"其中的編輯圖片區塊如圖，我希望可以加上此功能，我之後再做數據的時候就可以自己打字、以及數據標註(圖二範例)」（圖一 NET 的編輯圖片工具列：箭頭／方框／圓框／文字、6 色、細中粗、復原、全部清除；圖二 11～17 藍色編號標籤）。
+- 判斷：NET 的編輯圖片工具＝本專案既有的 `evalreport-annotate.js`（功能更多：編號、遮蓋型號、直線、螢光框、手繪），不另做；缺的是 NET 的「改進事項」區塊。NET 是 Excel 範本固定位置，這裡做成可自由排序的區塊。
+- 做了：`BLOCK_TYPES.improve`（🛠 改進事項）：`{ title:'改進事項', imageWidth:45, items:[{ src, annot, text }] }`；預覽圖在左、紅色粗體字（#e60012）在右，沒圖就整行字；編輯器每項可放圖／移除圖／✏ 標註／上下移／刪除、文字框；`imageRef` 支援 improve（標註存在 item.annot）；Ctrl+V 貼到第一個沒圖的項目，都有圖就新增一項；替代方案建議書的「遮蓋型號」檢查也看 improve 的圖。檔案：`evalreport.js`、`evalreport-render.js`、`evalreport-altplan.js`、`evalreport.html`（新增按鈕、版本參數 20261208a、css 20261208b）、`style.css`、`dark.css`、README。
+- 驗證：示範模式無頭 Chrome：新增區塊預設值、兩項（圖＋字、只有字）、預覽紅色 rgb(230,0,18)／粗體 700／換行、標註視窗從改進事項的圖打開（10 種工具），沒有 JS 錯誤；截圖 imp-page.png、imp-annot.png（暫存區）。沒在真實瀏覽器手動畫過標註後按「套用到報告」（沿用既有流程）。
+
 ## 交接（2026-12-08 收尾，下一個對話從這裡接）
 - 使用者原話（12-08）：「部屬完畢，繼續完工」→ Code.gs 已重貼、setup、發新部署版本。
 - 已 commit 並 push：9f03eec（12-04～12-07 全部：AI 多金鑰／多模型、讀價格信整套、產品頁、夜間模式、紀錄檔清理）；GitHub Pages 自動部署。之後的 commit 是盤點索引＋這份交接。

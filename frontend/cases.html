@@ -5,8 +5,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>案件管理 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261204c" />
-<link rel="stylesheet" href="dark.css?v=20261109b" />
+<link rel="stylesheet" href="style.css?v=20261208b" />
+<link rel="stylesheet" href="dark.css?v=20261208b" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
@@ -153,6 +153,44 @@
       <button id="cd-rename-btn" onclick="renameCasePrompt()" title="案件編號就是專案名稱，輸入錯誤時可以在這裡修改（會有二次確認）">✏️ 修改專案名稱</button>
       <span id="cd-followup" class="calc-hint"></span>
     </h3>
+
+    <div id="cn-panel" class="cn-panel">
+      <h4 style="margin-top:0;">🧭 案件進度與草稿助手</h4>
+      <div class="cn-block">
+        <div class="cn-row"><b>目前狀況（AI 整理）</b><span id="cn-sum-meta" class="calc-hint"></span>
+          <button type="button" class="cn-mini" onclick="caseNotesRefresh()" title="依全部更新紀錄重新整理">🔄 重新整理</button></div>
+        <div id="cn-summary" class="cn-pre"></div>
+      </div>
+
+      <div class="cn-block">
+        <b>📝 這次更新</b><span class="calc-hint">　哪一格有問題或新消息就寫哪一格；按「儲存進度」或下方「儲存修改」都會存成一筆紀錄，AI 接著重新整理目前狀況</span>
+        <div class="cn-grid">
+          <label>設備（設備商那邊）<textarea id="cn-equipment" rows="3" placeholder="例如：丙機械說分流機構還在設計，預計月底出圖"></textarea></label>
+          <label>客戶<textarea id="cn-customer" rows="3" placeholder="例如：客戶希望 1 月看到打樣"></textarea></label>
+          <label>公司軟體<textarea id="cn-software" rows="3" placeholder="例如：分類模型訓練中，誤判率還偏高"></textarea></label>
+        </div>
+        <button type="button" onclick="caseNotesSaveProgress()">💾 儲存進度</button>
+      </div>
+
+      <div class="cn-block">
+        <b>✍️ 產生草稿</b><span class="calc-hint">　AI 會把目前狀況、更新紀錄、這個案件的聯繫紀錄和之前的草稿一起參考</span>
+        <div class="cn-row">
+          <label>給 <select id="cn-target"><option value="equipment">設備商</option><option value="customer">客戶</option></select></label>
+          <label>格式 <select id="cn-format"><option value="line">LINE 訊息</option><option value="email">Email</option></select></label>
+        </div>
+        <textarea id="cn-request" rows="2" maxlength="1000" placeholder="這次要做的事，例如：我要詢問設備開發狀態"></textarea>
+        <button type="button" onclick="caseNotesDraft()">✨ 產生草稿</button>
+        <div id="cn-result-box" style="display:none;">
+          <div class="cn-row"><span id="cn-result-meta" class="calc-hint"></span>
+            <button type="button" class="cn-mini" onclick="caseNotesCopyResult(this)">📋 複製</button></div>
+          <textarea id="cn-result" rows="8"></textarea>
+          <div class="calc-hint">可以直接在框裡修改再複製；寫著【待補：…】的地方是資料裡沒有、要你自己補的內容。</div>
+        </div>
+      </div>
+
+      <details class="cn-block"><summary>📜 更新紀錄（<span id="cn-progress-count">0</span>）</summary><div id="cn-progress-list"></div></details>
+      <details class="cn-block"><summary>🗂️ 之前的草稿（<span id="cn-drafts-count">0</span>）</summary><div id="cn-drafts-list"></div></details>
+    </div>
 
     <h4>案件資料（可修改）</h4>
     <div id="case-edit-panel">
@@ -360,11 +398,12 @@
 </div>
 
 <script src="config.js?v=20261109b"></script>
-<script src="demo.js?v=20261109b"></script>
+<script src="demo.js?v=20261208a"></script>
 <script src="common.js?v=20261203a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
-<script src="cases.js?v=20261203a"></script>
+<script src="cases.js?v=20261208a"></script>
+<script src="casenotes.js?v=20261208a"></script>
 <script src="caseclose.js?v=20261111b"></script>
 </body>
 </html>
