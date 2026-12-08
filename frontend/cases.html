@@ -5,8 +5,8 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>案件管理 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261208b" />
-<link rel="stylesheet" href="dark.css?v=20261208b" />
+<link rel="stylesheet" href="style.css?v=20261208c" />
+<link rel="stylesheet" href="dark.css?v=20261208c" />
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
@@ -133,13 +133,17 @@
   <div id="case-filter-hint" class="calc-hint" style="display:none;"></div>
   <div id="case-search-panel">
     <input id="case-search-keyword" placeholder="搜尋案件編號/客戶/業務/FAE" />
-    <select id="case-search-status">
-      <option value="">全部狀態</option>
-      <option value="需求單已發出">需求單已發出</option>
-      <option value="評估單已發出">評估單已發出</option>
-      <option value="已結案">已結案</option>
+    <select id="case-search-status" onchange="renderCaseTable(renderedCases)">
+      <option value="@open" selected>進行中（尚未結案）</option>
+      <option value="@won">已成交</option>
+      <option value="@cancelled">已取消</option>
+      <option value="已結案">已結案（全部）</option>
+      <option value="@all">全部專案</option>
+      <option value="需求單已發出">進行中：需求單已發出</option>
+      <option value="評估單已發出">進行中：評估單已發出</option>
     </select>
     <button onclick="loadCases()">搜尋 / 重新整理</button>
+    <span id="case-count-hint" class="calc-hint"></span>
   </div>
 
   <table id="case-table">
@@ -177,6 +181,14 @@
         <div class="cn-row">
           <label>給 <select id="cn-target"><option value="equipment">設備商</option><option value="customer">客戶</option></select></label>
           <label>格式 <select id="cn-format"><option value="line">LINE 訊息</option><option value="email">Email</option></select></label>
+        </div>
+        <div class="cn-row cn-opts">
+          <label><input type="checkbox" class="cn-opt" value="noCustomer"> 不提客戶名稱</label>
+          <label><input type="checkbox" class="cn-opt" value="concise"> 簡潔</label>
+          <label><input type="checkbox" class="cn-opt" value="friendly"> 口語親切</label>
+          <label><input type="checkbox" class="cn-opt" value="bullets"> 條列重點</label>
+          <label><input type="checkbox" class="cn-opt" value="nudge"> 委婉催促</label>
+          <input type="text" id="cn-extra" maxlength="200" placeholder="其他要求（選填），例如：請對方週五前回覆">
         </div>
         <textarea id="cn-request" rows="2" maxlength="1000" placeholder="這次要做的事，例如：我要詢問設備開發狀態"></textarea>
         <button type="button" onclick="caseNotesDraft()">✨ 產生草稿</button>
@@ -398,12 +410,12 @@
 </div>
 
 <script src="config.js?v=20261109b"></script>
-<script src="demo.js?v=20261208a"></script>
+<script src="demo.js?v=20261208b"></script>
 <script src="common.js?v=20261203a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
-<script src="cases.js?v=20261208a"></script>
-<script src="casenotes.js?v=20261208a"></script>
+<script src="cases.js?v=20261208b"></script>
+<script src="casenotes.js?v=20261208b"></script>
 <script src="caseclose.js?v=20261111b"></script>
 </body>
 </html>

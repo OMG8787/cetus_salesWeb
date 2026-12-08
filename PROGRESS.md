@@ -278,27 +278,44 @@
 - 做了：`BLOCK_TYPES.improve`（🛠 改進事項）：`{ title:'改進事項', imageWidth:45, items:[{ src, annot, text }] }`；預覽圖在左、紅色粗體字（#e60012）在右，沒圖就整行字；編輯器每項可放圖／移除圖／✏ 標註／上下移／刪除、文字框；`imageRef` 支援 improve（標註存在 item.annot）；Ctrl+V 貼到第一個沒圖的項目，都有圖就新增一項；替代方案建議書的「遮蓋型號」檢查也看 improve 的圖。檔案：`evalreport.js`、`evalreport-render.js`、`evalreport-altplan.js`、`evalreport.html`（新增按鈕、版本參數 20261208a、css 20261208b）、`style.css`、`dark.css`、README。
 - 驗證：示範模式無頭 Chrome：新增區塊預設值、兩項（圖＋字、只有字）、預覽紅色 rgb(230,0,18)／粗體 700／換行、標註視窗從改進事項的圖打開（10 種工具），沒有 JS 錯誤；截圖 imp-page.png、imp-annot.png（暫存區）。沒在真實瀏覽器手動畫過標註後按「套用到報告」（沿用既有流程）。
 
-## 交接（2026-12-08 收尾，下一個對話從這裡接）
-- 使用者原話（12-08）：「部屬完畢，繼續完工」→ Code.gs 已重貼、setup、發新部署版本。
-- 已 commit 並 push：9f03eec（12-04～12-07 全部：AI 多金鑰／多模型、讀價格信整套、產品頁、夜間模式、紀錄檔清理）；GitHub Pages 自動部署。之後的 commit 是盤點索引＋這份交接。
-- 盤點索引已重跑（2026-12-08，`docs/PROJECT-INVENTORY.md`、`.claude/project-scan.json`）：原始碼 73、循環 0、問題 9 項（都是超過 800 行）。
-- **使用者要做的**（12-08 向量那段之後）：
-  0. ~~`apps-script/Code.gs` 整份重貼 → 發新部署版本；`linebot` 重新上傳 Vercel~~ → 已完成（12-08 使用者：「部屬完畢」）。
-  1. 前端 Ctrl+F5（BOT 設定、文案製作的 AI 區才會是新版）；到 BOT 設定 → AI 模型按一次「測試」確認每個模型 × 金鑰都 ✓。
-  2. 關掉 讀價格信.bat／撈客戶.bat 黑色視窗重開。
-  3. 讀價格信重讀：2026-11-04 起（抽出結果已存 state.extracted，重跑不再花額度）→ 先截預覽畫面給 Claude 看，**不要先按寫入**。
-  4. 第一次在撈客戶.bat 按「匯入」自己確認（會寫進正式名單）；順便看用量顯示是否正常。
-  5. ~~（12-08 小機器人）打開 aoitools、cetustool 確認機器人在左下、有「－」縮小鈕~~ → 已由 Claude 用無頭 Chrome 在兩個真實網頁確認（見 12-08（三））。
-  6. ~~（可晚點）`Code.gs` 整份重貼 → 發新部署版本~~ → 已完成（12-08 使用者：「Code.gs發布完畢」）：後台 BOT 設定可以自己加左下網頁、關縮小鈕。
-- **下次接手先做**：使用者回報讀價格信結果 → 讀 `tools/price-mail/logs/<當天>.log` 找問題；檢查預覽裡同型號多筆是否正確標「有較新報價」。
+## 2026-12-08（六）案件草稿多幾個選項（要重貼 Code.gs；尚未 commit）
+- 使用者原話：「然後產生草稿的地方可以多一些選擇，"不提客戶名稱"、"簡潔"等」。
+- 做了：草稿區「給／格式」下面加勾選：不提客戶名稱、簡潔、口語親切、條列重點、委婉催促，加一格「其他要求」（最多 200 字）。後端 `CN_DRAFT_OPTS`、`cnDraftOpts_`、`cnMaskCustomers_`；勾「不提客戶名稱」時，送給 AI 前先把主要客戶、終端客戶、角色含「客戶」的相關公司名稱（含去掉股份有限公司的簡稱，案件編號裡的也算）換成【客戶】，AI 看不到名稱；設備商名稱照常保留。草稿紀錄的「要做的事」後面記下用了哪些選項。檔案：`Code.gs`、`casenotes.js`、`cases.html`（版本 casenotes／demo 20261208b、css 20261208c）、`style.css`、`demo.js`、`casenotes.test.js`。
+- 驗證：casenotes 測試 41 項（新增 5 項）、後端全套 42 檔通過；前端 `node --check` 通過。**畫面沒測到**：無頭 Chrome 這次開不起來（cn-ui.mjs 連不上除錯埠），用量快到上限沒再追。下次接手先跑一次示範模式畫面，或請使用者 Ctrl+F5 後看。
+- 使用者要做：同意後 commit／push；重貼 `Code.gs` 發新版本（前端先上、後端還沒貼時，勾選項目會被舊後端忽略，草稿照常產生）。
+
+## 2026-12-08（七）案件查詢預設只顯示進行中（只動前端；尚未 commit）
+- 使用者原話：「案件查詢這邊住要先顯示尚未結案的專案，除非查看全專案再做顯示，可以查詢專案已成交、已取消、進行中，預設顯示進行中」。
+- 做了：`cases.html` 狀態選單改成 進行中（尚未結案，預設）／已成交／已取消／已結案（全部）／全部專案／進行中：需求單已發出／進行中：評估單已發出，旁邊顯示「顯示 N 筆（共 M 筆）」；`cases.js` 新增 `caseStatusMatch`，篩選改在畫面上做（`renderCaseTable`），切換選單不用重新查詢；`loadCases` 不再把狀態送給後端；「↻ 重撈資料」只在有公司／關鍵字篩選時才再查一次。已成交＝已結案且結案結果「完成訂單」、已取消＝「取消」；舊的已結案案件沒有結案結果的只出現在「已結案（全部）」「全部專案」。cases.js 版本 20261208b。
+- 改到既有行為：案件管理一打開不再顯示已結案的案件（要看請把狀態改成全部專案）；從客戶管理「相關案件」點過來也一樣只先顯示進行中。
+- 驗證：`node --check` 通過；用 node 跑 `caseStatusMatch` 5 種案件 × 6 種選項筆數正確。畫面沒測到（無頭 Chrome 這次開不起來）。
+
+## 交接（2026-12-08 第二次收尾，下一個對話從這裡接）
+- 這場對話做完（12-08 全部已 commit／push、已部署）：
+  - 小機器人左下＋客服視窗跟著放左邊（robot-app.js、linebot widget.js；commit eaa966e、a8eb877）：linebot 已發布 Vercel、Code.gs 已重貼，Claude 用無頭 Chrome 在 aoitools、cetustool 真實網頁確認過。
+  - 案件進度與草稿助手（見 12-08（四））＋評估報告「🛠 改進事項」區塊（見 12-08（五））：commit 3a2a49c 已 push；使用者原話：「Code.gs部屬完畢了，幫我把功能都一起 commit 並 push」。
+- 前一次收尾（12-08）留下的紀錄：使用者原話「部屬完畢，繼續完工」→ Code.gs 已重貼、setup、發新部署版本；`linebot` 已重新上傳 Vercel。已 commit 並 push 9f03eec（12-04～12-07 全部：AI 多金鑰／多模型、讀價格信整套、產品頁、夜間模式、紀錄檔清理）。盤點索引已重跑（2026-12-08，`docs/PROJECT-INVENTORY.md`、`.claude/project-scan.json`）：原始碼 73、循環 0、問題 9 項（都是超過 800 行）。使用者「Code.gs發布完畢」→ 後台 BOT 設定可以自己加左下網頁、關縮小鈕。
+  - 前一次收尾的原句（保留）：「之後的 commit 是盤點索引＋這份交接」；使用者要做的（12-08 向量那段之後）第 0 項「`apps-script/Code.gs` 整份重貼 → 發新部署版本；`linebot` 重新上傳 Vercel」已完成（12-08 使用者：「部屬完畢」）；第 1 項原文「前端 Ctrl+F5（BOT 設定、文案製作的 AI 區才會是新版）」；第 5 項「（12-08 小機器人）打開 aoitools、cetustool 確認機器人在左下、有「－」縮小鈕」→ 已由 Claude 用無頭 Chrome 在兩個真實網頁確認（見 12-08（三））；第 6 項「（可晚點）`Code.gs` 整份重貼 → 發新部署版本」已完成。
+  - 當時的行數（已更新為下面新的）：evalreport.js 1683、bot.js 1618、demo.js 1534；當時後端測試「12-08 41 個檔全過，含 ai-embed.test.js」（現在 42 個）。
+- **使用者要做的**：
+  1. 前端 Ctrl+F5。
+  2. 找一個真的案件，在「🧭 案件進度與草稿助手」三格各填一點按「儲存進度」，看 AI 整理的目前狀況；再輸入一句要做的事產生一次草稿（**第一次用真 AI 跑**，之前只在示範模式用假 AI 測過）。
+  3. 評估報告加一個「🛠 改進事項」，放圖 →「✏ 標註」→「套用到報告」，確認流程正常（這段沒在真實瀏覽器手動測過）。
+  4. 到 BOT 設定 → AI 模型按一次「測試」確認每個模型 × 金鑰都 ✓（12-07 多金鑰功能後還沒回報）。
+  5. 關掉 讀價格信.bat／撈客戶.bat 黑色視窗重開。
+  6. 讀價格信重讀：2026-11-04 起（抽出結果已存 state.extracted，重跑不再花額度）→ 先截預覽畫面給 Claude 看，**不要先按寫入**。
+  7. 第一次在撈客戶.bat 按「匯入」自己確認（會寫進正式名單）；順便看用量顯示是否正常。
+- **下次接手先做**：問使用者第 2、3 項的結果（AI 整理／草稿品質要不要調提示詞，提示詞在 `Code.gs` 的 `CN_SUMMARY_SYSTEM`、`cnDraftSystem_`）；使用者回報讀價格信結果 → 讀 `tools/price-mail/logs/<當天>.log` 找問題，檢查預覽裡同型號多筆是否正確標「有較新報價」。
 - **未完成／等使用者**：
   - linebot 額度回寫（可選）：linebot 遇今日額度用完不會回寫標記；要的話改 `linebot/src/ai.ts` 並重新上傳 Vercel。
   - 排程讀信：先不做（寫入要使用者確認）；之後可用 Windows 工作排程器只產生待確認清單。
-  - 拆檔（hook 要求）：超過 800 行的 9 個檔——prospects.js 1746、evalreport.js 1683、bot.js 1618、demo.js 1534、common.js 1419、calc.js 1393、products.js 1144、linebot/src/staff.ts 928、cases.js 874。建議時程：一次拆一個，先 evalreport.js → prospects.js → bot.js → calc.js → products.js → cases.js → staff.ts → demo.js，common.js 最後（核心檔，被每頁引用）；每個拆完跑全套測試＋無頭 Chrome 示範模式。使用者同意才開拆。
+  - 拆檔（hook 要求，使用者同意才開拆）：超過 800 行的 9 個檔——prospects.js 1746、evalreport.js 1726、bot.js 1635、demo.js 1574、common.js 1419、calc.js 1393、products.js 1144、linebot/src/staff.ts 928、cases.js 874。建議時程：一次拆一個，先 evalreport.js → prospects.js → bot.js → calc.js → products.js → cases.js → staff.ts → demo.js，common.js 最後（核心檔，被每頁引用）；每個拆完跑全套測試＋無頭 Chrome 示範模式。
+  - 盤點索引之後改過 25 個檔（hook 門檻 20）：下次開工先跑 `py -3 ~/.claude/claude-dev-system/tools/project-scan.py . --check`，照 `cds-project-audit` 重跑盤點更新 `docs/PROJECT-INVENTORY.md`。
   - 離線測試腳本還在暫存區（見下），建議搬進 repo（例如 `tools/price-mail/test/`）免得重開機不見；搬之前問使用者。
 - **不可 commit**：`Mail檔案(寄信用)/`、`kb-source/`、`tools/price-mail/logs/`、`node_modules/`、`.claude/mail-config.json`、`.claude/claude-key.txt`、`tools/prospect-finder/usage-log.jsonl`、`tools/price-mail/state.json`、`data.xlsx`、`客戶.xlsx`、`apps-script/ImportData.gs`。
 - **測試指令**：
-  - 後端 `node apps-script/tests/run-all.js`（12-08 41 個檔全過，含 ai-embed.test.js）。
+  - 後端 `node apps-script/tests/run-all.js`（12-08 42 個檔全過，含 casenotes.test.js 36 項）。
   - 讀價格信＋撈客戶離線整套：`node C:/Users/jason/AppData/Local/Temp/claude/s/959437693640/scratchpad/pm/run-test.js D:/claude/CetusSalesWeb`（35 項；同資料夾 fake-gas.js、假 claude；用 PM_LOG_DIR、CLAUDE_EXE、CLAUDE_API_URL、PF_NO_OPEN=1）。用量清除測試：同暫存區 `pu/t.js`。
   - 本機撈客戶的假 claude 測試腳本在暫存區（pf-fake.js／pf-test.js，重開機可能不見），重寫時用環境變數 PF_PORT、PF_FAKE_LOG、PF_USAGE_LOG、CLAUDE_EXE、PF_NO_OPEN=1。
+  - 案件助手、改進事項的畫面測試腳本在暫存區 `C:/Users/jason/AppData/Local/Temp/claude/s/942914582147/scratchpad/`（cn-ui.mjs、imp-ui.mjs；fe/ 是 DEMO_MODE=true 的前端副本），重開機可能不見。
   - 畫面：無頭 Chrome `--headless=new --screenshot`（測夜間模式時在 `<script>` 前插 `document.documentElement.classList.add("dark")`）。

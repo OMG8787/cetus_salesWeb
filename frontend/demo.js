@@ -1182,8 +1182,12 @@ function handleDemoApi(action, params) {
       if (!request) return { success: false, message: '請輸入這次要做的事，例如「我要詢問設備開發狀態」' };
       const target = params.target === 'customer' ? '客戶' : '設備商';
       const email = params.format === 'email';
-      const body = `您好，根據之前討論到的 ${params.caseId} 物件分流，${request.replace(/^我要/, '想')}，再麻煩您回覆目前的狀況，謝謝。`;
-      const d = { id: 'D' + Date.now(), createdAt: stamp, user: who, target, format: email ? 'Email' : 'LINE 訊息', request, draft: email ? `主旨：${params.caseId} 進度詢問\n\n${body}\n\n【署名】` : body, model: '示範 AI' };
+      const opts = Array.isArray(params.options) ? params.options : [];
+      const OPT = { noCustomer: '不提客戶名稱', concise: '簡潔', friendly: '口語親切', bullets: '條列重點', nudge: '委婉催促' };
+      const tags = opts.filter((k) => OPT[k]).map((k) => OPT[k]).concat(String(params.extra || '').trim() ? ['其他：' + String(params.extra).trim()] : []);
+      const caseName = opts.includes('noCustomer') ? '這個案件' : params.caseId;
+      const body = `您好，根據之前討論到的 ${caseName} 物件分流，${request.replace(/^我要/, '想')}，再麻煩您回覆目前的狀況，謝謝。`;
+      const d = { id: 'D' + Date.now(), createdAt: stamp, user: who, target, format: email ? 'Email' : 'LINE 訊息', request: request + (tags.length ? '（' + tags.join('、') + '）' : ''), draft: email ? `主旨：${caseName} 進度詢問\n\n${body}\n\n【署名】` : body, model: '示範 AI' };
       n.drafts.unshift(d);
       saveDemoDB(db);
       return { success: true, draft: d };

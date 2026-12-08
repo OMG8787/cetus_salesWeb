@@ -114,6 +114,17 @@ r = call('handleCaseDraft', { caseId: 'A01-分流', target: 'equipment', request
 ok(!r.success && /AI 都失敗了/.test(r.message) && call('handleCaseNotesGet', { caseId: 'A01-分流' }).drafts.length === 3, 'AI 失敗不存草稿');
 aiFail = 0;
 
+// 草稿選項：不提客戶名稱（送給 AI 前就換掉）、簡潔等、其他要求
+r = call('handleCaseDraft', { caseId: 'A01-分流', target: 'equipment', format: 'line', request: '問甲科技的設備進度', options: ['noCustomer', 'concise', 'bogus'], extra: '請週五前回覆' });
+last = aiLog[aiLog.length - 1];
+ok(r.success && !/甲科技/.test(last.text) && /【客戶】/.test(last.text), '不提客戶名稱：送給 AI 的資料（含需求）沒有客戶名稱');
+ok(/丙機械/.test(last.text), '設備商名稱照常保留');
+ok(/不可寫出任何客戶/.test(last.system) && /盡量精簡/.test(last.system) && /週五前回覆/.test(last.system) && !/bogus/.test(last.system), '選項與其他要求寫進規則，不認得的選項略過');
+ok(/（不提客戶名稱、簡潔、其他：請週五前回覆）$/.test(r.draft.request), '草稿紀錄記下用了哪些選項');
+r = call('handleCaseDraft', { caseId: 'A01-分流', target: 'customer', request: '告訴甲科技進度' });
+last = aiLog[aiLog.length - 1];
+ok(/甲科技/.test(last.text) && !/【額外要求】/.test(last.system) && r.draft.request === '告訴甲科技進度', '沒勾選項時跟以前一樣');
+
 // 太長：每格截斷、送給 AI 的資料有上限（砍最舊的更新紀錄）
 r = call('handleCaseProgressAdd', { caseId: 'B02-別案', equipment: 'x'.repeat(5000), summarize: false });
 ok(r.success && ctx.sheetToObjects('CaseProgress').rows.find((x) => x.CaseID === 'B02-別案').Equipment.length === 3000, '每格最多 3000 字');

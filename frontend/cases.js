@@ -370,8 +370,8 @@ async function createCase() {
 /** companyFilterForCases 有設定的話（從客戶管理「相關案件」點過來），只顯示跟那間公司有關的案件。 */
 async function loadCases() {
   const keyword = document.getElementById('case-search-keyword').value;
-  const status = document.getElementById('case-search-status').value;
-  const result = await callApi('getCases', { keyword, status, companyName: companyFilterForCases || '' });
+  // 狀態篩選在畫面上做（renderCaseTable），切換選單不用重新查詢
+  const result = await callApi('getCases', { keyword, companyName: companyFilterForCases || '' });
   if (!result.success) return;
   updateSoftwareDatalist(result.cases);
   renderCaseTable(result.cases);
@@ -385,11 +385,27 @@ function clearCompanyFilter() {
 
 let renderedCases = []; // 目前列表上的案件（追蹤視窗要顯示案件資料用）
 
+/** 案件查詢的狀態篩選：@open 進行中（預設）、@won 已成交、@cancelled 已取消、@all 全部；其他值 = 狀態欄完全相同。 */
+function caseStatusMatch(c, v) {
+  const closed = c.Status === '已結案';
+  if (!v || v === '@all') return true;
+  if (v === '@open') return !closed;
+  if (v === '@won') return closed && c.CloseResult === '完成訂單';
+  if (v === '@cancelled') return closed && c.CloseResult === '取消';
+  return c.Status === v;
+}
+
 function renderCaseTable(cases) {
   renderedCases = cases || [];
+  const sel = document.getElementById('case-search-status');
+  const v = sel ? sel.value : '@open';
+  const shown = renderedCases.filter((c) => caseStatusMatch(c, v));
+  const hint = document.getElementById('case-count-hint');
+  if (hint) hint.textContent = `顯示 ${shown.length} 筆（共 ${renderedCases.length} 筆）`;
   const tbody = document.querySelector('#case-table tbody');
   tbody.innerHTML = '';
-  cases.forEach((c) => {
+  if (!shown.length) tbody.innerHTML = `<tr><td colspan="7" class="calc-hint">${renderedCases.length ? '沒有符合這個狀態的案件，可以把狀態改成「全部專案」' : '沒有案件'}</td></tr>`;
+  shown.forEach((c) => {
     const tr = document.createElement('tr');
     const idArg = encodeURIComponent(c.CaseID || '');
     tr.innerHTML = `<td>${htmlEsc(c.CaseID)}</td><td>${htmlEsc(c.CustomerName)}</td><td>${caseUrgencyBadge(c.Urgency)}</td><td>${htmlEsc(c.Status)}${closeInfoHtml(c)}</td><td>${followUpCellHtml(c.CustomerName, c.CaseID)}</td><td>${htmlEsc(c.CreatedDate)}</td>
@@ -870,7 +886,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 // 導覽列「↻ 重撈資料」：重抓後保留目前的篩選（公司 / 關鍵字 / 狀態）
 window.refreshPageData = async () => {
   await loadCasesPageInit();
-  const filtered = companyFilterForCases || document.getElementById('case-search-keyword').value || document.getElementById('case-search-status').value;
+  const filtered = companyFilterForCases || document.getElementById('case-search-keyword').value; // 狀態篩選在畫面上做，重撈後 renderCaseTable 會照目前選的狀態顯示
   if (filtered) await loadCases();
   ContactLogStore.loadAll(true);
 };

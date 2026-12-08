@@ -15114,6 +15114,15 @@ var CN_CONTEXT_MAX = 30000;    // 送給 AI 的案件資料最多字數（太多
 var CN_DRAFT_KEEP = 5;         // 寫草稿時參考最近幾份草稿
 var CN_TARGETS = { equipment: '設備商', customer: '客戶' };
 var CN_FORMATS = { line: 'LINE 訊息', email: 'Email' };
+var CN_EXTRA_MAX = 200;        // 「其他要求」最多字數
+// 產生草稿的勾選項：[顯示名稱, 給 AI 的指示]
+var CN_DRAFT_OPTS = {
+  noCustomer: ['不提客戶名稱', '不可寫出任何客戶或終端客戶的公司名稱、人名；資料裡的客戶名稱已換成【客戶】，需要指稱時寫「客戶端」或「這個案子」，也不要寫【客戶】這幾個字。'],
+  concise: ['簡潔', '盡量精簡：只講這次要做的事和必要的背景，LINE 2～4 句，Email 內文 3～6 句。'],
+  friendly: ['口語親切', '語氣口語、親切，像熟悉的合作窗口在聊天，但仍保持禮貌。'],
+  bullets: ['條列重點', '要對方回覆或確認的事項用 1. 2. 3. 條列，方便對方逐項回答。'],
+  nudge: ['委婉催促', '委婉帶出時程壓力，請對方盡快回覆，但不要有責備或不耐煩的語氣。'],
+};
 
 function caseNotesSchema_() {
   var schema = {};
@@ -15334,7 +15343,27 @@ function handleCaseSummaryRefresh(body) {
   }
 }
 
-function cnDraftSystem_(target, format) {
+/** 前端送來的勾選項整理成 { keys, labels, extra }。 */
+function cnDraftOpts_(body) {
+  var keys = (Array.isArray(body.options) ? body.options : []).map(String).filter(function (k, i, a) { return CN_DRAFT_OPTS[k] && a.indexOf(k) === i; });
+  return { keys: keys, labels: keys.map(function (k) { return CN_DRAFT_OPTS[k][0]; }), extra: cnClip_(body.extra, CN_EXTRA_MAX) };
+}
+
+/** 把資料裡的客戶名稱（主要客戶、終端客戶、角色是客戶的相關公司）換成【客戶】。名稱長的先換，避免換到一半。 */
+function cnMaskCustomers_(text, c, caseId) {
+  var names = [c.CustomerName, c.EndCustomerName];
+  (getCaseCompaniesForCase(caseId) || []).forEach(function (x) { if (/客戶/.test(String(x.Role || ''))) names.push(x.CompanyName); });
+  names = names.map(function (n) { return String(n || '').trim(); }).filter(function (n, i, a) { return n.length >= 2 && a.indexOf(n) === i; });
+  names.sort(function (a, b) { return b.length - a.length; });
+  names.forEach(function (n) {
+    text = text.split(n).join('【客戶】');
+    var core = typeof psCoreName_ === 'function' ? psCoreName_(n) : '';
+    if (core && core.length >= 2 && core !== n) text = text.split(core).join('【客戶】');
+  });
+  return text;
+}
+
+function cnDraftSystem_(target, format, opts) {
   var who = CN_TARGETS[target] || '對方';
   var lines = [
     '你是 AOI（自動光學檢測）設備公司的業務，使用繁體中文（台灣用語），要寫一段可以直接傳給「' + who + '」的訊息。',
@@ -15346,6 +15375,8 @@ function cnDraftSystem_(target, format) {
   if (target === 'customer') lines.push('對象是客戶，語氣專業、讓客戶安心，著重對客戶的影響與下一步。');
   if (format === 'email') lines.push('格式：第一行寫「主旨：…」，空一行後是信件內文（稱謂、內文分段、結尾敬語）；署名寫【署名】讓業務自己換。');
   else lines.push('格式：LINE 訊息，開頭「您好，」，3～6 句、不分段標題、不加主旨，不用 Markdown 符號，結尾不用署名。');
+  (opts && opts.keys || []).forEach(function (k) { lines.push('【額外要求】' + CN_DRAFT_OPTS[k][1]); });
+  if (opts && opts.extra) lines.push('【使用者的其他要求】' + opts.extra + '（若和上面的規則衝突，以「不可編造、不寫內部資訊」為準）');
   lines.push('只輸出訊息本身，不要加任何說明或前言。');
   return lines.join('\n');
 }
@@ -15360,15 +15391,24 @@ function handleCaseDraft(body) {
   var request = cnClip_(body.request, CN_REQUEST_MAX);
   if (!request) return { success: false, message: '請輸入這次要做的事，例如「我要詢問設備開發狀態」' };
   cnEnsureSheets_();
+  var opts = cnDraftOpts_(body);
   var ctxObj = cnCaseContext_(caseId, { drafts: true });
+  var ctxText = ctxObj.text;
+  var reqText = request + (opts.extra ? '\n（其他要求：' + opts.extra + '）' : '');
+  if (opts.keys.indexOf('noCustomer') > -1) {
+    ctxText = cnMaskCustomers_(ctxText, ctxObj.caseData, caseId);
+    reqText = cnMaskCustomers_(reqText, ctxObj.caseData, caseId);
+  }
   var r;
   try {
-    r = cnCallAi_(cnDraftSystem_(target, format), ctxObj.text + '\n\n【這次要做的事】\n' + request + '\n\n請寫給' + CN_TARGETS[target] + '的' + CN_FORMATS[format] + '。', 3000);
+    r = cnCallAi_(cnDraftSystem_(target, format, opts), ctxText + '\n\n【這次要做的事】\n' + reqText + '\n\n請寫給' + CN_TARGETS[target] + '的' + CN_FORMATS[format] + '。', 3000);
   } catch (e) {
     return { success: false, message: e.message };
   }
   var id = 'D' + new Date().getTime();
   var now = cnNow_();
+  var tags = opts.labels.concat(opts.extra ? ['其他：' + opts.extra] : []);
+  if (tags.length) request = cnClip_(request + '（' + tags.join('、') + '）', CN_REQUEST_MAX + CN_EXTRA_MAX + 60);
   appendObjectRow(SHEET_CASE_DRAFTS, { ID: id, CaseID: caseId, CreatedAt: now, User: cnUserName_(body), Target: CN_TARGETS[target], Format: CN_FORMATS[format], Request: request, Draft: r.text, Model: r.model });
   return { success: true, draft: { id: id, createdAt: now, user: cnUserName_(body), target: CN_TARGETS[target], format: CN_FORMATS[format], request: request, draft: r.text, model: r.model } };
 }

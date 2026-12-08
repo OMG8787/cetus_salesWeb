@@ -108,7 +108,9 @@
     if (!request) return alert('請輸入這次要做的事，例如「我要詢問設備開發狀態」');
     const target = $('cn-target').value;
     const format = $('cn-format').value;
-    const r = await callApi('caseDraft', { caseId, target, format, request });
+    const options = Array.from(document.querySelectorAll('.cn-opt:checked')).map((x) => x.value);
+    const extra = $('cn-extra').value.trim();
+    const r = await callApi('caseDraft', { caseId, target, format, request, options, extra });
     if (!r.success) return alert(r.message);
     data.drafts.unshift(r.draft);
     renderDrafts();

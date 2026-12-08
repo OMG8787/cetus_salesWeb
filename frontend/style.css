@@ -1224,3 +1224,5 @@ html[data-theme="dark"] .ap-hit small { color: #9aa5b4; }
 .er-imp-item { border: 1px dashed #e8b4b8; border-radius: 6px; padding: 8px; margin: 8px 0; }
 .er-imp-head { align-items: center; gap: 6px; }
 .er-imp-text { width: 100%; box-sizing: border-box; color: #e60012; font-weight: 700; margin-top: 6px; }
+
+.cn-opts #cn-extra { flex: 1 1 220px; min-width: 180px; margin: 0; }
