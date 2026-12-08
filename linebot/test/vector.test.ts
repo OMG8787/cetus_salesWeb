@@ -138,6 +138,32 @@ test("embedding 請求格式：Gemini / OpenAI，向量正規化，錯誤訊息�
   }
 });
 
+test("embedding 多支金鑰：一支失敗換下一支；舊版管理系統沒有 apiKeys 照用 apiKey", async () => {
+  const real = globalThis.fetch;
+  const keys: string[] = [];
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const key = (init?.headers as Record<string, string>)["x-goog-api-key"];
+    keys.push(key);
+    if (key !== "KEY-3") return new Response(JSON.stringify({ error: { message: "denied " + key } }), { status: 403 });
+    const body = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({ embeddings: body.requests.map(() => ({ values: [3, 4] })) }));
+  }) as typeof fetch;
+  try {
+    const g: EmbedConfig = { provider: "gemini", apiKey: "KEY-1", apiKeys: ["KEY-1", "KEY-2", "KEY-3"], endpoint: "https://gem.example/v1beta", model: "gemini-embedding-001", dim: 256, key: "k" };
+    const out = await embed(g, ["問題"], "query");
+    assert.equal(out.length, 1);
+    assert.deepEqual(keys, ["KEY-1", "KEY-2", "KEY-3"]);
+    keys.length = 0;
+    await assert.rejects(() => embed({ ...g, apiKeys: undefined }, ["x"]), (e: Error) => /403/.test(e.message) && !e.message.includes("KEY-1"));
+    assert.deepEqual(keys, ["KEY-1"], "沒有 apiKeys 只用 apiKey");
+    keys.length = 0;
+    await assert.rejects(() => embed({ ...g, apiKeys: ["KEY-1", "KEY-2"] }, ["x"]), (e: Error) => /403/.test(e.message) && e.message.includes("••••") && !e.message.includes("KEY-2"));
+    assert.deepEqual(keys, ["KEY-1", "KEY-2"], "全部失敗丟最後一個錯誤");
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
 test("整合：客服對話依搜尋設定檢索，向量 / 閥值 / 設定都來自管理系統", async () => {
   resetKnowledgeCache();
   const real = globalThis.fetch;

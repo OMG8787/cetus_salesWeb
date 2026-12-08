@@ -19,6 +19,9 @@ function aiChainBlank(extra) {
 
 const aiChainNewKey = (k) => k.key !== undefined;
 
+/** 向量（embedding）模型：名稱含 embed。只拿來算知識庫向量、不會排進對話順序（規則同 Code.gs 的 aiIsEmbedModel_）。 */
+const aiChainIsEmbed = (name) => /embed/i.test(String(name || ''));
+
 /** 這組有沒有金鑰（舊的或剛貼上的）。 */
 function aiChainHasKey(m) {
   return (m.keys || []).some((k) => (aiChainNewKey(k) ? String(k.key).trim() : true));
@@ -40,10 +43,14 @@ function aiChainPayload(m) {
 
 /** 卡片標題用的簡短說明：模型順序・金鑰幾支・今日用完幾項。 */
 function aiChainBrief(m, def) {
-  const models = (m.models || []).filter((s) => String(s).trim());
+  const all = (m.models || []).filter((s) => String(s).trim());
+  const models = all.filter((s) => !aiChainIsEmbed(s));
+  const embeds = all.filter(aiChainIsEmbed);
   const n = (m.keys || []).filter((k) => (aiChainNewKey(k) ? String(k.key).trim() : true)).length;
   const fresh = (m.keys || []).some((k) => aiChainNewKey(k) && String(k.key).trim());
-  const parts = [(models.length ? models : [def.model]).join(' → '), n ? '金鑰 ' + n + ' 支' + (fresh ? '（有新金鑰，儲存後生效）' : '') : '尚未填金鑰'];
+  const parts = [models.length ? models.join(' → ') : all.length ? '只算向量' : def.model];
+  if (embeds.length) parts.push('向量 ' + embeds.join(' → '));
+  parts.push(n ? '金鑰 ' + n + ' 支' + (fresh ? '（有新金鑰，儲存後生效）' : '') : '尚未填金鑰');
   if ((m.exhausted || []).length) parts.push('⚠ ' + m.exhausted.length + ' 項今日額度用完');
   return parts.join('・');
 }
@@ -57,7 +64,7 @@ function aiChainEditor(i, m, def, wc) {
     .map(
       (x, j) => `<div class="ai-chain-item"><span class="ai-chain-no">${j + 1}</span>
         <input value="${htmlEsc(x)}" placeholder="${j === 0 ? '預設 ' + htmlEsc(def.model) : '備用模型'}" oninput="aiChainSet(${i}, 'models', ${j}, this.value)" />
-        <span class="nowrap">${tools('models', j, models.length)}</span></div>`
+        <span class="nowrap">${tools('models', j, models.length)}</span>${aiChainIsEmbed(x) ? '<span class="ai-chain-tag">向量</span>' : ''}</div>`
     )
     .join('');
   const keyRows = m.keys
@@ -76,7 +83,8 @@ function aiChainEditor(i, m, def, wc) {
     <div><label>API Key（依序使用，最多 ${AI_CHAIN_MAX_KEYS} 支）</label>${keyRows || '<div class="calc-hint">還沒有金鑰</div>'}
       <button type="button" class="btn-mini ${wc}" onclick="aiChainOp(${i}, 'keys', 'add', 0)">＋ 加一支金鑰</button></div>
   </div>
-  <div class="calc-hint">使用順序：模型 1 先用金鑰 1 → 2 → …，都不行換模型 2（再從金鑰 1 開始，金鑰有時只對某個模型失效）；這組都不行才換下一組。今日額度用完的會記住恢復時間，恢復前直接跳過；對方忙碌會等 3 秒再試一次。</div>`;
+  <div class="calc-hint">使用順序：模型 1 先用金鑰 1 → 2 → …，都不行換模型 2（再從金鑰 1 開始，金鑰有時只對某個模型失效）；這組都不行才換下一組。今日額度用完的會記住恢復時間，恢復前直接跳過；對方忙碌會等 3 秒再試一次。<br />
+    名稱含 <b>embedding</b> 的是<b>向量模型</b>（例如 gemini-embedding-001），只拿來算知識庫向量、不會拿去對話；可以跟對話模型寫在同一組，也可以另開一組只放向量模型。向量只用排第一的那個向量模型（換模型要整個知識庫重算），金鑰則依序一支不行換下一支。</div>`;
 }
 
 function aiChainSet(i, kind, j, v) {

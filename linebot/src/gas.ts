@@ -141,6 +141,8 @@ export interface KnowledgeChunk {
 export interface EmbedConfig {
   provider: "gemini" | "openai";
   apiKey: string;
+  /** 依順序可用的金鑰（第一支 = apiKey；今日額度用完的管理系統已排到最後）；舊版管理系統沒有這欄 */
+  apiKeys?: string[];
   endpoint: string;
   model: string;
   dim: number;

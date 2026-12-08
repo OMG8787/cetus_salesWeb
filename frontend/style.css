@@ -693,6 +693,7 @@ header, .tabs { position: relative; z-index: 300; }
 .ai-chain-no { min-width: 18px; text-align: center; font-size: 12px; font-weight: bold; color: #2c5aa0; }
 .ai-chain-key { flex: 1; font-family: monospace; color: #555; }
 .ai-chain-warn { flex-basis: 100%; font-size: 12px; color: #b45309; padding-left: 24px; }
+.ai-chain-tag { font-size: 12px; padding: 1px 6px; border-radius: 8px; background: #e0f2fe; color: #0369a1; white-space: nowrap; }
 .bot-ai-row .ai-chain-wrap { grid-column: 1 / -1; }
 .ai-chain-brief { font-size: 12px; color: #666; word-break: break-word; }
 @media (max-width: 700px) { .ai-chain { grid-template-columns: 1fr; } }

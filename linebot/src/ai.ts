@@ -257,8 +257,26 @@ const normalize = (v: number[]): number[] => {
   return v.map((x) => x / n);
 };
 
-/** 一批文字轉向量（已正規化，內積即餘弦相似度）。kind：doc = 文件段落、query = 使用者的問題。失敗丟出 AiError（金鑰會遮掉）。 */
+/**
+ * 一批文字轉向量（已正規化，內積即餘弦相似度）。kind：doc = 文件段落、query = 使用者的問題。
+ * 金鑰照 cfg.apiKeys 順序用，一支失敗換下一支（同一個向量模型，算出來的向量一樣能比）；全部失敗丟出最後一個 AiError（金鑰會遮掉）。
+ */
 export async function embed(cfg: EmbedConfig, texts: string[], kind: "doc" | "query" = "query"): Promise<number[][]> {
+  const keys = cfg.apiKeys?.length ? cfg.apiKeys : [cfg.apiKey];
+  let lastError: unknown = new AiError("沒有可用的向量金鑰");
+  for (const apiKey of keys) {
+    try {
+      return await embedOnce({ ...cfg, apiKey }, texts, kind);
+    } catch (error) {
+      if (!(error instanceof AiError)) throw error;
+      lastError = error;
+      if (keys.length > 1) console.warn(`向量 ${cfg.provider}/${cfg.model} 金鑰${keys.indexOf(apiKey) + 1} 失敗，換下一支：${error.message}`);
+    }
+  }
+  throw lastError;
+}
+
+async function embedOnce(cfg: EmbedConfig, texts: string[], kind: "doc" | "query"): Promise<number[][]> {
   const base = cfg.endpoint.replace(/\/+$/, "");
   const input = texts.map((t) => t.slice(0, 6000) || " ");
   let url: string;

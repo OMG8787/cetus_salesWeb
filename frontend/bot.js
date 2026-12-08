@@ -1357,13 +1357,22 @@ function aiResolve(f) {
     const k = j >= 0 ? j : 0;
     return [rows[k]].concat(rows.filter((_, x) => x !== k));
   };
-  if (f === 'vector') return order('vector').find((m) => m.provider === 'gemini' || m.provider === 'openai') || null;
-  return order(f)[0];
+  if (f === 'vector') {
+    // 跟 Code.gs 的 botEmbedCfg_ 同規則：第一組有寫向量模型的（沒有就第一組 Gemini／OpenAI 用預設）；同服務的金鑰全部依序
+    const want = (botData.search || {}).embedProvider || 'auto';
+    const ents = order('vector').filter((m) => (want === 'auto' ? m.provider === 'gemini' || m.provider === 'openai' : m.provider === want));
+    if (!ents.length) return null;
+    const head = ents.find((m) => m.models.some(aiChainIsEmbed)) || ents[0];
+    const keys = ents.filter((m) => m.provider === head.provider && String(m.endpoint || '') === String(head.endpoint || '')).reduce((n, m) => n + m.keys.length, 0);
+    return { name: '', provider: head.provider, embed: head.models.find(aiChainIsEmbed) || '', keys };
+  }
+  // 對話：只寫了向量模型的組不算
+  return order(f).find((m) => !m.models.filter((x) => String(x).trim()).length || m.models.some((x) => String(x).trim() && !aiChainIsEmbed(x))) || null;
 }
 
 function aiLabel(m) {
   const P = botData.aiProviders || {};
-  return (m.name ? m.name + '（' : '') + ((P[m.provider] || {}).name || m.provider) + ' ' + (String(m.models[0] || '').trim() || ((P[m.provider] || {}).model || '')) + (m.name ? '）' : '');
+  return (m.name ? m.name + '（' : '') + ((P[m.provider] || {}).name || m.provider) + ' ' + (String(m.models.find((x) => String(x).trim() && !aiChainIsEmbed(x)) || '').trim() || ((P[m.provider] || {}).model || '')) + (m.name ? '）' : '');
 }
 
 function renderAi() {
@@ -1406,7 +1415,11 @@ function renderAiSummary() {
   const parts = AI_FEATURE_ORDER.map((f) => {
     const m = aiResolve(f);
     const label = f === 'all' ? '整個系統' : AI_FEATURE_SHORT[f];
-    if (f === 'vector') return `${label} → ${m ? htmlEsc(aiLabel(m)) + '（embedding）' : '<span style="color:#c0392b;">沒有可用的（需要 Gemini 或 OpenAI 相容）</span>'}`;
+    if (f === 'vector') {
+      const P = botData.aiProviders || {};
+      const model = m && (m.embed || (botData.embed && botData.embed.provider === m.provider ? botData.embed.model : '') || '服務預設向量模型');
+      return `${label} → ${m ? htmlEsc(((P[m.provider] || {}).name || m.provider) + ' ' + model) + '（金鑰 ' + m.keys + ' 支依序）' : '<span style="color:#c0392b;">沒有可用的（需要 Gemini 或 OpenAI 相容）</span>'}`;
+    }
     return `${label} → ${m ? htmlEsc(aiLabel(m)) : '<span style="color:#c0392b;">沒有 AI</span>'}`;
   });
   $('ai-summary').innerHTML = '目前：' + parts.join('　|　');

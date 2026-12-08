@@ -228,7 +228,7 @@ function demoAiTest(m) {
   if (!m) return { success: false, message: '沒有這個模型' };
   const models = demoAiModels(m).length ? demoAiModels(m) : ['預設模型'];
   const results = [];
-  models.forEach((model) => demoAiKeys(m).forEach((k, ki) => results.push({ ok: true, model, keyNo: ki + 1, ms: 300 + results.length * 20 })));
+  models.forEach((model) => demoAiKeys(m).forEach((k, ki) => results.push({ ok: true, model: /embed/i.test(model) ? model + '（向量）' : model, keyNo: ki + 1, ms: 300 + results.length * 20 })));
   return { success: true, results, reply: '成功', ms: results[0].ms, model: results[0].model, provider: m.provider };
 }
 

@@ -7485,16 +7485,27 @@ function aiEntryModels_(m) {
   return out.slice(0, AI_MAX_MODELS);
 }
 
-/** 存著的一組整理成伺服器內部用的樣子（含金鑰）；沒有金鑰回傳 null。 */
+/** 向量（embedding）模型：名稱含 embed（gemini-embedding-001、text-embedding-3-small…）。不能拿來對話（NET 也把 embedding 從對話模型清單濾掉）。 */
+function aiIsEmbedModel_(name) {
+  return /embed/i.test(String(name || ''));
+}
+
+/**
+ * 存著的一組整理成伺服器內部用的樣子（含金鑰）；沒有金鑰回傳 null。
+ *   models = 對話用（向量模型拿掉；整組都沒寫模型 = 服務預設；只寫了向量模型 = 這組只算向量，對話不用它）
+ *   embedModels = 這組寫的向量模型（依順序）
+ */
 function aiEntryNorm_(m, source) {
   if (!m) return null;
   var keys = aiEntryKeys_(m);
   if (!keys.length) return null;
   var provider = BOT_AI_PROVIDERS[m.provider] ? m.provider : 'gemini';
   var def = BOT_AI_PROVIDERS[provider];
-  var models = aiEntryModels_(m);
-  if (!models.length) models = [def.model];
-  return { source: source, provider: provider, apiKeys: keys, apiKey: keys[0], models: models, model: models[0], endpoint: String(m.endpoint || '').trim() || def.endpoint, name: String(m.name || '').trim().slice(0, 30), uses: botAiUses_(m.uses) };
+  var all = aiEntryModels_(m);
+  var models = all.filter(function (x) { return !aiIsEmbedModel_(x); });
+  var embedModels = all.filter(aiIsEmbedModel_);
+  if (!all.length) models = [def.model];
+  return { source: source, provider: provider, apiKeys: keys, apiKey: keys[0], models: models, model: models[0] || '', embedModels: embedModels, endpoint: String(m.endpoint || '').trim() || def.endpoint, name: String(m.name || '').trim().slice(0, 30), uses: botAiUses_(m.uses) };
 }
 
 /** 一組展開成實際嘗試順序：模型在外、金鑰在內（每個模型都從金鑰 1 重新輪）。 */
@@ -7607,7 +7618,7 @@ function aiTag_(c) {
   return (BOT_AI_PROVIDERS[c.provider] || {}).name + ' ' + c.model + (c.keyCount > 1 ? ' 金鑰' + c.keyNo : '');
 }
 
-/** 測試一整組：每個模型 × 每支金鑰各發一句話（不管額度標記，測到就算）。 */
+/** 測試一整組：每個對話模型 × 每支金鑰各發一句話；向量模型 × 每支金鑰各算一個向量（不管額度標記，測到就算）。 */
 function aiTestEntry_(e) {
   var results = aiExpand_(e).map(function (c) {
     var t0 = Date.now();
@@ -7617,6 +7628,19 @@ function aiTestEntry_(e) {
     } catch (err) {
       return { ok: false, model: c.model, keyNo: c.keyNo, message: String(err.message || err).slice(0, 200) };
     }
+  });
+  (e.embedModels || []).forEach(function (model) {
+    e.apiKeys.forEach(function (key, ki) {
+      var t0 = Date.now();
+      var tag = model + '（向量）';
+      if (!BOT_EMBED_MODELS[e.provider]) return results.push({ ok: false, model: tag, keyNo: ki + 1, message: (BOT_AI_PROVIDERS[e.provider] || {}).name + ' 沒有向量功能，只有 Gemini 或 OpenAI 相容的可以算向量' });
+      try {
+        botEmbed_({ provider: e.provider, apiKeys: [key], endpoint: e.endpoint, model: model, dim: BOT_VEC_DIM }, ['測試'], 'query', { ignoreQuota: true });
+        results.push({ ok: true, model: tag, keyNo: ki + 1, ms: Date.now() - t0 });
+      } catch (err) {
+        results.push({ ok: false, model: tag, keyNo: ki + 1, message: String(err.message || err).slice(0, 200) });
+      }
+    });
   });
   var good = results.filter(function (r) { return r.ok; })[0];
   var res = { success: !!good, results: results, provider: BOT_AI_PROVIDERS[e.provider].name };
@@ -7696,8 +7720,16 @@ function botAiStored_() {
  * feature：cs / copy / staff / vector / all（不給 = all）。
  */
 function botAiList_(feature) {
-  var stored = botAiStored_();
   var rounds = botAiRounds_();
+  return aiChain_(botAiOrdered_(feature)).map(function (c) {
+    c.maxRounds = rounds;
+    return c;
+  });
+}
+
+/** 某個功能用的「組」順序（還沒展開成模型 × 金鑰）：指定給這功能的 → 整個系統 → 清單第一組，其餘依清單；最後是系統共用 GEMINI_API_KEY。 */
+function botAiOrdered_(feature) {
+  var stored = botAiStored_();
   var out = [];
   if (stored.length) {
     var idx = -1;
@@ -7708,12 +7740,10 @@ function botAiList_(feature) {
   }
   var key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
   if (key && !out.some(function (m) { return m.apiKeys.indexOf(key) > -1; })) {
-    out.push({ source: 'system', provider: 'gemini', apiKeys: [key], models: [PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || BOT_AI_PROVIDERS.gemini.model], endpoint: BOT_AI_PROVIDERS.gemini.endpoint, name: '' });
+    var sysModel = PropertiesService.getScriptProperties().getProperty('GEMINI_MODEL') || BOT_AI_PROVIDERS.gemini.model;
+    out.push({ source: 'system', provider: 'gemini', apiKeys: [key], models: aiIsEmbedModel_(sysModel) ? [BOT_AI_PROVIDERS.gemini.model] : [sysModel], embedModels: [], endpoint: BOT_AI_PROVIDERS.gemini.endpoint, name: '' });
   }
-  return aiChain_(out).map(function (c) {
-    c.maxRounds = rounds;
-    return c;
-  });
+  return out;
 }
 
 /** 呼叫一個 AI（純文字，沒有工具）。messages：[{role:'user'|'assistant', text}]。失敗丟出錯誤。 */
@@ -7892,14 +7922,35 @@ function botSearchCfg_() {
   };
 }
 
-/** 用哪一組 AI 金鑰算向量（Gemini 或 OpenAI 相容；Claude 沒有 embedding）。找不到回傳 null。 */
+/**
+ * 向量用哪個模型、哪些金鑰（Gemini 或 OpenAI 相容；Claude 沒有 embedding）。找不到回傳 null。
+ *   組的順序跟對話一樣：指定「向量」的那組 → 整個系統 → 其餘依清單。
+ *   模型：依這個順序第一組有寫向量模型的（組裡寫了幾個就取第一個）；都沒寫就用第一組服務的預設向量模型。
+ *     只用一個模型、不自動換模型：不同向量模型算出來的向量不能互相比，換模型等於整個知識庫要重算。
+ *   金鑰：同服務、同 Endpoint 的每一組金鑰依序全部排進來（去重複），今日額度用完的排最後；一支失敗就換下一支（botEmbed_）。
+ */
 function botEmbedCfg_() {
   var want = botSearchCfg_().embedProvider;
-  var list = botAiList_('vector');
-  var pick = list.filter(function (m) { return want === 'auto' ? m.provider === 'gemini' || m.provider === 'openai' : m.provider === want; })[0] || null;
-  if (!pick) return null;
-  var model = BOT_EMBED_MODELS[pick.provider];
-  return { provider: pick.provider, apiKey: pick.apiKey, endpoint: pick.endpoint, model: model, dim: BOT_VEC_DIM, key: pick.provider + ':' + model + ':' + BOT_VEC_DIM };
+  var ents = botAiOrdered_('vector').filter(function (m) { return want === 'auto' ? m.provider === 'gemini' || m.provider === 'openai' : m.provider === want; });
+  if (!ents.length) return null;
+  var head = ents.filter(function (m) { return (m.embedModels || []).length; })[0] || ents[0];
+  var provider = head.provider;
+  var model = (head.embedModels || [])[0] || BOT_EMBED_MODELS[provider];
+  var seen = {};
+  var keys = [];
+  ents.forEach(function (m) {
+    if (m.provider !== provider || m.endpoint !== head.endpoint) return;
+    m.apiKeys.forEach(function (k) {
+      if (seen[k]) return;
+      seen[k] = true;
+      keys.push(k);
+    });
+  });
+  var q = aiQuotaGet_();
+  var now = Date.now();
+  var tired = function (k) { return q[aiQuotaId_({ provider: provider, model: model, apiKey: k })] > now; };
+  keys = keys.filter(function (k) { return !tired(k); }).concat(keys.filter(tired));
+  return { provider: provider, apiKey: keys[0], apiKeys: keys, endpoint: head.endpoint, model: model, dim: BOT_VEC_DIM, key: provider + ':' + model + ':' + BOT_VEC_DIM };
 }
 
 function botNormVec_(v) {
@@ -7909,33 +7960,70 @@ function botNormVec_(v) {
   return v.map(function (x) { return Math.round((x / n) * 10000) / 10000; });
 }
 
-/** 一批文字 → 向量（已正規化，內積 = 餘弦相似度）。kind = 'doc' 文件 / 'query' 查詢。失敗丟出錯誤（金鑰會被遮掉）。 */
-function botEmbed_(cfg, texts, kind) {
+/**
+ * 一批文字 → 向量（已正規化，內積 = 餘弦相似度）。kind = 'doc' 文件 / 'query' 查詢。
+ * 金鑰依 cfg.apiKeys 順序用：一支失敗（金鑰錯、今日額度用完、太頻繁、忙碌重試後仍失敗）就換下一支，之後的批次從成功那支接著用；
+ * 今日額度用完記恢復時間（跟對話分開記：記的是向量模型＋金鑰），恢復前直接跳過（opts.ignoreQuota 測試時不跳）。全部失敗丟出最後一個錯誤（金鑰會被遮掉）。
+ */
+function botEmbed_(cfg, texts, kind, opts) {
+  var keys = cfg.apiKeys && cfg.apiKeys.length ? cfg.apiKeys : [cfg.apiKey];
   var out = [];
-  var base = String(cfg.endpoint).replace(/\/+$/, '');
+  var cur = 0;
   for (var i = 0; i < texts.length; i += 50) {
     var part = texts.slice(i, i + 50).map(function (t) { return String(t).slice(0, 6000) || ' '; });
-    var url, headers, payload, pick;
-    if (cfg.provider === 'openai') {
-      url = base + '/embeddings';
-      headers = { Authorization: 'Bearer ' + cfg.apiKey };
-      payload = { model: cfg.model, input: part, dimensions: cfg.dim };
-      pick = function (b) { return (b.data || []).map(function (d) { return d.embedding; }); };
-    } else {
-      url = base + '/models/' + cfg.model + ':batchEmbedContents';
-      headers = { 'x-goog-api-key': cfg.apiKey };
-      payload = {
-        requests: part.map(function (t) {
-          return { model: 'models/' + cfg.model, content: { parts: [{ text: t }] }, taskType: kind === 'query' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT', outputDimensionality: cfg.dim };
-        }),
-      };
-      pick = function (b) { return (b.embeddings || []).map(function (d) { return d.values; }); };
+    var vecs = null;
+    var lastErr = null;
+    for (var k = cur; k < keys.length && !vecs; k++) {
+      var c = { provider: cfg.provider, model: cfg.model, apiKey: keys[k], keyNo: k + 1, keyCount: keys.length };
+      var until = opts && opts.ignoreQuota ? 0 : aiQuotaGet_()[aiQuotaId_(c)];
+      if (until) {
+        lastErr = new Error('向量略過（' + aiTag_(c) + '）：今日額度用完，' + aiHhmm_(until) + ' 恢復');
+        continue;
+      }
+      try {
+        vecs = botEmbedOnce_(c, cfg.endpoint, cfg.dim, part, kind);
+        cur = k;
+      } catch (e) {
+        if (!e.aiKind) throw e; // 回傳格式不對之類，換金鑰也沒用
+        lastErr = e;
+      }
     }
+    if (!vecs) throw lastErr || new Error('沒有可用的向量金鑰');
+    vecs.forEach(function (v) { out.push(botNormVec_(v)); });
+  }
+  return out;
+}
+
+/** 用一支金鑰算一批（≤ 50 筆）；忙碌等 3 秒重試一次；今日額度用完寫標記。HTTP／連線錯誤丟出帶 aiKind 的錯誤（讓 botEmbed_ 換下一支）。 */
+function botEmbedOnce_(c, endpoint, dim, part, kind) {
+  var base = String(endpoint).replace(/\/+$/, '');
+  var url, headers, payload, pick;
+  if (c.provider === 'openai') {
+    url = base + '/embeddings';
+    headers = { Authorization: 'Bearer ' + c.apiKey };
+    payload = { model: c.model, input: part, dimensions: dim };
+    pick = function (b) { return (b.data || []).map(function (d) { return d.embedding; }); };
+  } else {
+    url = base + '/models/' + c.model + ':batchEmbedContents';
+    headers = { 'x-goog-api-key': c.apiKey };
+    payload = {
+      requests: part.map(function (t) {
+        return { model: 'models/' + c.model, content: { parts: [{ text: t }] }, taskType: kind === 'query' ? 'RETRIEVAL_QUERY' : 'RETRIEVAL_DOCUMENT', outputDimensionality: dim };
+      }),
+    };
+    pick = function (b) { return (b.embeddings || []).map(function (d) { return d.values; }); };
+  }
+  var fail = function (text, k) {
+    var e = new Error(text);
+    e.aiKind = k;
+    return e;
+  };
+  for (var attempt = 0; ; attempt++) {
     var res;
     try {
       res = UrlFetchApp.fetch(url, { method: 'post', contentType: 'application/json', headers: headers, muteHttpExceptions: true, payload: JSON.stringify(payload) });
     } catch (e) {
-      throw new Error('無法連線到 embedding 服務，請確認網路與 Endpoint');
+      throw fail('無法連線到 embedding 服務，請確認網路與 Endpoint', 'other');
     }
     var body = {};
     try {
@@ -7944,16 +8032,26 @@ function botEmbed_(cfg, texts, kind) {
       // 非 JSON
     }
     var code = res.getResponseCode();
-    if (code < 200 || code >= 300) {
-      var err = body.error;
-      var msg = (err && (err.message || (typeof err === 'string' ? err : ''))) || 'HTTP ' + code;
-      throw new Error('embedding 服務錯誤（' + cfg.model + '）：' + String(msg).split(cfg.apiKey).join('••••').slice(0, 300));
+    if (code >= 200 && code < 300) {
+      var vecs = pick(body);
+      if (vecs.length !== part.length) throw new Error('embedding 回傳數量不對（要 ' + part.length + ' 個，收到 ' + vecs.length + ' 個）');
+      return vecs;
     }
-    var vecs = pick(body);
-    if (vecs.length !== part.length) throw new Error('embedding 回傳數量不對（要 ' + part.length + ' 個，收到 ' + vecs.length + ' 個）');
-    vecs.forEach(function (v) { out.push(botNormVec_(v)); });
+    var err = body.error;
+    var msg = String((err && (err.message || (typeof err === 'string' ? err : ''))) || 'HTTP ' + code);
+    var k = aiErrKind_(code, msg + ' ' + ((err && (err.status || err.type || err.code)) || ''));
+    if (k === 'busy' && attempt === 0) {
+      Utilities.sleep(AI_BUSY_WAIT_MS);
+      continue;
+    }
+    var why = '';
+    if (k === 'daily') {
+      var reset = aiQuotaReset_(c.provider, Date.now());
+      aiQuotaMark_(c, reset);
+      why = '今日額度用完，' + aiHhmm_(reset) + ' 恢復｜';
+    }
+    throw fail('embedding 服務錯誤（' + c.model + (c.keyCount > 1 ? ' 金鑰' + c.keyNo : '') + '）：' + why + msg.split(c.apiKey).join('••••').slice(0, 300), k);
   }
-  return out;
 }
 
 function botKbEmbedText_(r) {
