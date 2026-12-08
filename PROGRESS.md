@@ -260,7 +260,7 @@
 - 修正：`robot-app.js` 在左下的網頁載入 widget.js 時加 `data-position="left"`；`linebot/public/widget.js` 讀 `script.dataset.position`，有帶就用它，沒帶照後台 `position`。右下的網頁不帶，行為不變。
 - 改到既有行為：aoitools、cetustool 的客服視窗改開在左邊（原本右邊）；其他網頁不變。
 - 驗證：真實網頁換成本機檔測，aoitools／cetustool 客服視窗 `w left`（距左 20px），www.cetus.tw `w right`（距右 20px）；linebot typecheck＋160 項通過。
-- 發布：commit eaa966e 已 push；linebot `vercel --prod` 已發布（正式 widget.js 已含 dataset.position）；jsDelivr 已清快取 2 次，但部分節點仍回舊版 robot-app.js，所以真實網頁最後一次測試客服視窗**還在右邊**。下次接手先重測：真實網頁的 robot-app.js 有 `chatSide` 就正常；還是舊版就再清一次 `https://purge.jsdelivr.net/gh/OMG8787/cetus_salesWeb@main/robot-app.js`。
+- 發布：commit eaa966e 已 push；linebot `vercel --prod` 已發布（正式 widget.js 已含 dataset.position）；jsDelivr 已清快取 2 次，但部分節點仍回舊版 robot-app.js，之後再清一次後 CDN 全面更新。2026-12-08 真實網頁（不換本機檔、robot-app.js?v=499085）最終確認：aoitools、cetustool 客服視窗 `w left`（距左 20px），www.cetus.tw `w right`（距右 20px）。完成。（以後 CDN 卡舊版：清 `https://purge.jsdelivr.net/gh/OMG8787/cetus_salesWeb@main/robot-app.js`。）
 
 ## 交接（2026-12-08 收尾，下一個對話從這裡接）
 - 使用者原話（12-08）：「部屬完畢，繼續完工」→ Code.gs 已重貼、setup、發新部署版本。
