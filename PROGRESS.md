@@ -243,6 +243,16 @@
   4. 測試按鈕多測向量模型（多打幾次 API）。
 - 驗證：新 `apps-script/tests/ai-embed.test.js` 28 項；後端全套 41 個檔通過；linebot typecheck＋160 項（新增 1 項多金鑰）通過；無頭 Chrome 示範模式 6 項（向量標籤、卡片摘要、目前摘要、測試結果、沒有 JS 錯誤；截圖 bot-embed.png）。沒用真的金鑰打 AI。
 
+## 2026-12-08（二）官網小機器人：指定網頁放左下、可縮小（已 push；Code.gs 可晚點貼）
+- 使用者原話：「有一個右下角小機器人的服務，我希望大部分調用的網站還是右下角，但是特定幾個放在左下角或是可以縮小／因為有時候會擋住重要資訊」；「https://www.cetus.tw/下方所有子分頁都是右下角／這兩個是放左下角，可以縮小 https://austincetus-maker.github.io/aoitools/ https://austincetus-maker.github.io/cetustool/」
+- `robot-app.js`：`leftOnPaths`（完整網址含任一段文字、不分大小寫 → 整隻放左下，選單／泡泡／頭上文字跟著換邊）；程式預設已寫 `austincetus-maker.github.io/aoitools`、`austincetus-maker.github.io/cetustool`；後台 `leftOn` 與程式預設**合併**（concat，不蓋掉）。`minimizable`：**只有左下的網頁**有「－」縮小鈕 → 縮成 44px 小圓鈕（sessionStorage `aoi_robot_min`，本次瀏覽換頁保留、關分頁重開恢復），點小圓鈕還原並展開；`RobotWidget.minimize()`／`restore()`。cetus.tw 全站右下、沒有縮小鈕。
+- `Code.gs` `botRobotCfg_`：新欄位 `leftOn`（一行一個或陣列，去空白、去重複，最多 20 條、每條 200 字）、`minimize`（預設 true）；`bot.test.js` 補 2 項。linebot `web.ts` 原樣轉送 robot，不用改。
+- 後台 `bot.html`／`bot.js`：「距離右邊」改「距離左右邊緣」（同一個數字）；加「左下角的網頁顯示『－』縮小鈕」勾選、「改放左下角的網頁」文字框。README 小機器人段已補。
+- 改到既有行為：後台「距離右邊」改名「距離左右邊緣」；左下網頁多了縮小鈕（右下的不變）。
+- 為何 Code.gs 不用先部署：兩個網址寫在 `robot-app.js` 預設；舊版後端回傳沒有 `leftOn`／`minimize`，`applyRemote` 欄位不存在就沿用程式預設；部署後回傳 `leftOn: []` 也因合併不會洗掉。
+- 驗證：後端全套 41 個檔通過；無頭 Chrome 截圖右下／左下／縮小／左下縮小四種狀態；模擬點擊流程（縮小 → 記住 → 縮小時滑過不展開 → 點小圓鈕還原並清記錄）；網址比對 6 例（cetus.tw 首頁與子頁右下、aoitools／cetustool 與子頁左下、同網域其他路徑右下）；右下無縮小鈕、左下有。沒在兩個真實網頁上看過畫面。
+- commit 848998b、03b6be8 已 push（使用者：「好，push 上去」）；已清 jsDelivr 快取並確認 CDN 是新版。cetus.tw 首頁原始碼找不到 robot script（可能由網站後台插入），不影響（本來就右下）。
+
 ## 交接（2026-12-08 收尾，下一個對話從這裡接）
 - 使用者原話（12-08）：「部屬完畢，繼續完工」→ Code.gs 已重貼、setup、發新部署版本。
 - 已 commit 並 push：9f03eec（12-04～12-07 全部：AI 多金鑰／多模型、讀價格信整套、產品頁、夜間模式、紀錄檔清理）；GitHub Pages 自動部署。之後的 commit 是盤點索引＋這份交接。
@@ -253,6 +263,8 @@
   2. 關掉 讀價格信.bat／撈客戶.bat 黑色視窗重開。
   3. 讀價格信重讀：2026-11-04 起（抽出結果已存 state.extracted，重跑不再花額度）→ 先截預覽畫面給 Claude 看，**不要先按寫入**。
   4. 第一次在撈客戶.bat 按「匯入」自己確認（會寫進正式名單）；順便看用量顯示是否正常。
+  5. （12-08 小機器人）打開 aoitools、cetustool 確認機器人在左下、有「－」縮小鈕（瀏覽器最慢約 1 小時拿到新版）。
+  6. （可晚點）`Code.gs` 整份重貼 → 發新部署版本：之後才能在後台自己加左下網頁或關縮小鈕；不貼不影響現在兩個網頁。
 - **下次接手先做**：使用者回報讀價格信結果 → 讀 `tools/price-mail/logs/<當天>.log` 找問題；檢查預覽裡同型號多筆是否正確標「有較新報價」。
 - **未完成／等使用者**：
   - linebot 額度回寫（可選）：linebot 遇今日額度用完不會回寫標記；要的話改 `linebot/src/ai.ts` 並重新上傳 Vercel。
