@@ -253,6 +253,14 @@
 - 驗證：後端全套 41 個檔通過；無頭 Chrome 截圖右下／左下／縮小／左下縮小四種狀態；模擬點擊流程（縮小 → 記住 → 縮小時滑過不展開 → 點小圓鈕還原並清記錄）；網址比對 6 例（cetus.tw 首頁與子頁右下、aoitools／cetustool 與子頁左下、同網域其他路徑右下）；右下無縮小鈕、左下有。沒在兩個真實網頁上看過畫面。
 - commit 848998b、03b6be8 已 push（使用者：「好，push 上去」）；已清 jsDelivr 快取並確認 CDN 是新版。cetus.tw 首頁原始碼找不到 robot script（可能由網站後台插入），不影響（本來就右下）。
 
+## 2026-12-08（三）真實網頁確認小機器人＋客服視窗跟著放左邊（要重新上傳 linebot）
+- 使用者原話：「Code.gs發布完畢」；「第 5 項：打開 aoitools、cetustool，確認機器人在左下、有「－」縮小鈕。幫我完成」；「都完成後發布」。
+- 真實網頁確認（無頭 Chrome＋DevTools 協定）：aoitools、cetustool 機器人都在左下（距左 80px）、有「－」鈕，點了縮成小圓鈕、sessionStorage `aoi_robot_min`=1。
+- 發現：第一次進站自動跳出的「線上客服」視窗（linebot `widget.js`，後台 autoOpen）仍開在右下，會蓋住右邊的推薦相機表格。
+- 修正：`robot-app.js` 在左下的網頁載入 widget.js 時加 `data-position="left"`；`linebot/public/widget.js` 讀 `script.dataset.position`，有帶就用它，沒帶照後台 `position`。右下的網頁不帶，行為不變。
+- 改到既有行為：aoitools、cetustool 的客服視窗改開在左邊（原本右邊）；其他網頁不變。
+- 驗證：真實網頁換成本機檔測，aoitools／cetustool 客服視窗 `w left`（距左 20px），www.cetus.tw `w right`（距右 20px）；linebot typecheck＋160 項通過。
+
 ## 交接（2026-12-08 收尾，下一個對話從這裡接）
 - 使用者原話（12-08）：「部屬完畢，繼續完工」→ Code.gs 已重貼、setup、發新部署版本。
 - 已 commit 並 push：9f03eec（12-04～12-07 全部：AI 多金鑰／多模型、讀價格信整套、產品頁、夜間模式、紀錄檔清理）；GitHub Pages 自動部署。之後的 commit 是盤點索引＋這份交接。
@@ -263,8 +271,8 @@
   2. 關掉 讀價格信.bat／撈客戶.bat 黑色視窗重開。
   3. 讀價格信重讀：2026-11-04 起（抽出結果已存 state.extracted，重跑不再花額度）→ 先截預覽畫面給 Claude 看，**不要先按寫入**。
   4. 第一次在撈客戶.bat 按「匯入」自己確認（會寫進正式名單）；順便看用量顯示是否正常。
-  5. （12-08 小機器人）打開 aoitools、cetustool 確認機器人在左下、有「－」縮小鈕（瀏覽器最慢約 1 小時拿到新版）。
-  6. （可晚點）`Code.gs` 整份重貼 → 發新部署版本：之後才能在後台自己加左下網頁或關縮小鈕；不貼不影響現在兩個網頁。
+  5. ~~（12-08 小機器人）打開 aoitools、cetustool 確認機器人在左下、有「－」縮小鈕~~ → 已由 Claude 用無頭 Chrome 在兩個真實網頁確認（見 12-08（三））。
+  6. ~~（可晚點）`Code.gs` 整份重貼 → 發新部署版本~~ → 已完成（12-08 使用者：「Code.gs發布完畢」）：後台 BOT 設定可以自己加左下網頁、關縮小鈕。
 - **下次接手先做**：使用者回報讀價格信結果 → 讀 `tools/price-mail/logs/<當天>.log` 找問題；檢查預覽裡同型號多筆是否正確標「有較新報價」。
 - **未完成／等使用者**：
   - linebot 額度回寫（可選）：linebot 遇今日額度用完不會回寫標記；要的話改 `linebot/src/ai.ts` 並重新上傳 Vercel。

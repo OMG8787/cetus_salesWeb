@@ -19,6 +19,7 @@
 
   var BOT = "aoi";
   var NO_LAUNCHER = script.dataset.launcher === "false";
+  var POSITION = script.dataset.position; // 嵌入的網頁指定左右（官網小機器人放左下的網頁會帶 left），沒帶就照後台設定
   var API = (script.dataset.api || new URL(script.src, location.href).origin).replace(/\/$/, "") + "/api/widget";
   var POLL_MS = 2000;
   var POLL_MAX_MS = 30 * 60 * 1000;
@@ -250,7 +251,7 @@
   /* ───────── 載入設定、還原對話 ───────── */
   function applyConfig(c) {
     cfg = c;
-    wrap.className = "w " + (c.position === "left" ? "left" : "right") + (NO_LAUNCHER ? " nolaunch" : "");
+    wrap.className = "w " + ((POSITION || c.position) === "left" ? "left" : "right") + (NO_LAUNCHER ? " nolaunch" : "");
     wrap.style.setProperty("--c", c.color);
     // 依背景亮度挑文字顏色
     var n = parseInt(c.color.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;

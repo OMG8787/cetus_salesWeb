@@ -58,6 +58,7 @@
   // ===== 智能客服視窗（載入機器人伺服器上的 widget.js；沒有用到時不影響官網）=====
   var chatPromise = null;
   var chatOk = null; // null = 還在載入 / true = 可用 / false = 不可用
+  var chatSide = ''; // 小機器人放左下的網頁＝'left'：客服視窗也跟著開在左邊（其他網頁照後台設定）
   function loadChat() {
     if (chatPromise) return chatPromise;
     chatPromise = new Promise(function (resolve) {
@@ -69,6 +70,7 @@
       sc.src = base + '/widget.js';
       sc.async = true;
       sc.setAttribute('data-launcher', 'false'); // 不要另外一顆圓形按鈕，由這個小機器人的選單開啟
+      if (chatSide) sc.setAttribute('data-position', chatSide);
       sc.onload = done;
       sc.onerror = function () { resolve(false); };
       document.head.appendChild(sc);
@@ -135,6 +137,7 @@
     var href = String(location.href).toLowerCase();
     var LEFT = (CONFIG.leftOnPaths || []).some(function (p) { p = String(p || '').trim().toLowerCase(); return p && href.indexOf(p) !== -1; });
     var SIDE = LEFT ? 'left' : 'right';      // 靠哪一邊
+    if (LEFT) chatSide = 'left';
     var ALIGN = LEFT ? 'flex-start' : 'flex-end';
     var DIR = LEFT ? 1 : -1;                 // 滑過選項時往畫面內移動的方向
     var MINI_KEY = 'aoi_robot_min';
