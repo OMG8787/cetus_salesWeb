@@ -1,7 +1,7 @@
 /**
  * robot-widget.js
  * 放在 GitHub 上、會常常修改的檔案。
- * 功能：在官網右下角（指定網頁可改左下）固定顯示小機器人，可縮小成小圓鈕，滑鼠移上去（手機為點擊）會展開選單。
+ * 功能：在官網右下角（指定網頁可改左下，左下的可縮小成小圓鈕）固定顯示小機器人，滑鼠移上去（手機為點擊）會展開選單。
  * 使用 Shadow DOM，不會被官網原有的 CSS 影響，也不會污染官網樣式。
  */
 (function () {
@@ -44,10 +44,14 @@
     // 不想顯示的頁面（網址路徑包含以下任一字串就不顯示）
     hideOnPaths: [], // 例如 ['/checkout', '/admin']
 
-    // 改放左下角的網頁（完整網址包含以下任一字串就放左邊，其他照舊右下；可寫網域或路徑）
-    leftOnPaths: [], // 例如 ['/products/aoi', 'shop.example.com']
+    // 改放左下角的網頁（完整網址包含以下任一字串就放左邊，其他照舊右下，例如 www.cetus.tw；可寫網域或路徑）
+    // 這裡是固定的預設，後台「改放左下角的網頁」填的會再加上去（兩邊合併，不會互相蓋掉）
+    leftOnPaths: [
+      'austincetus-maker.github.io/aoitools',
+      'austincetus-maker.github.io/cetustool'
+    ],
 
-    // 機器人角落顯示「－」縮小鈕：訪客按了縮成小圓鈕，這次瀏覽期間換頁也維持縮小，點小圓鈕還原
+    // 放左下角的網頁，機器人角落顯示「－」縮小鈕：訪客按了縮成小圓鈕，這次瀏覽期間換頁也維持縮小，點小圓鈕還原（右下角的網頁不顯示）
     minimizable: true
   };
 
@@ -86,7 +90,7 @@
     if (typeof r.banner === 'string') CONFIG.banner = r.banner;
     if (typeof r.greeting === 'string') CONFIG.greeting = r.greeting;
     if (typeof r.greetingSeconds === 'number') CONFIG.greetingDurationMs = r.greetingSeconds * 1000;
-    if (Array.isArray(r.leftOn)) CONFIG.leftOnPaths = r.leftOn;
+    if (Array.isArray(r.leftOn)) CONFIG.leftOnPaths = CONFIG.leftOnPaths.concat(r.leftOn); // 程式預設 + 後台清單
     if (typeof r.minimize === 'boolean') CONFIG.minimizable = r.minimize;
     if (Array.isArray(r.items)) {
       CONFIG.items = r.items.filter(function (it) { return it && it.on !== false && it.label; }).map(function (it) {
@@ -134,8 +138,9 @@
     var ALIGN = LEFT ? 'flex-start' : 'flex-end';
     var DIR = LEFT ? 1 : -1;                 // 滑過選項時往畫面內移動的方向
     var MINI_KEY = 'aoi_robot_min';
+    var CAN_MINI = CONFIG.minimizable && LEFT; // 只有放左下角的網頁可以縮小
     var mini = false;
-    try { mini = CONFIG.minimizable && sessionStorage.getItem(MINI_KEY) === '1'; } catch (e) { mini = false; }
+    try { mini = CAN_MINI && sessionStorage.getItem(MINI_KEY) === '1'; } catch (e) { mini = false; }
     var host = document.createElement('div');
     host.id = HOST_ID;
     // 用極高的 z-index 確保浮在官網最上方
@@ -316,7 +321,7 @@
       wrap.appendChild(banner);
     }
     wrap.appendChild(bot);
-    if (CONFIG.minimizable) {
+    if (CAN_MINI) {
       var minBtn = document.createElement('button');
       minBtn.className = 'min';
       minBtn.type = 'button';
