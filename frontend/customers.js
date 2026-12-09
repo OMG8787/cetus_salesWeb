@@ -90,7 +90,10 @@ function renderCustomerTable() {
 
   let rows = allCustomers.slice();
   const kw = (document.getElementById('cust-search').value || '').trim().toLowerCase();
-  if (kw) rows = rows.filter((c) => ['CompanyName', 'Contact', 'Phone', 'CompanyPhone', 'TaxId', 'Address', 'Email', 'Notes'].some((f) => String(c[f] || '').toLowerCase().includes(kw)));
+  renderTagFilter();
+  const tagFilter = document.getElementById('cust-filter-tag').value;
+  if (tagFilter) rows = rows.filter((c) => (tagFilter === '-' ? !custTagList(c.Tags).length : custTagList(c.Tags).includes(tagFilter)));
+  if (kw) rows = rows.filter((c) => ['CompanyName', 'Contact', 'Phone', 'CompanyPhone', 'TaxId', 'Address', 'Email', 'Notes', 'Tags'].some((f) => String(c[f] || '').toLowerCase().includes(kw)));
   if (categoryFilter) rows = rows.filter((c) => c.Category === categoryFilter);
   const typeFilter = document.getElementById('cust-filter-type').value;
   const levelFilter = document.getElementById('cust-filter-level').value;
@@ -112,7 +115,7 @@ function renderCustomerTable() {
     const transactedText = c.HasTransacted === '是' ? `已交易${c.LastTransactionDate ? '（' + c.LastTransactionDate + '）' : ''}` : '未交易';
     const nameArg = encodeURIComponent(c.CompanyName || '');
     const nm = `decodeURIComponent('${nameArg}')`;
-    tr.innerHTML = `<td>${htmlEsc(c.CompanyName)}${[c.TaxId && '統編 ' + c.TaxId, c.CompanyPhone && '公司電話 ' + c.CompanyPhone, c.Address].filter(Boolean).map((x) => '<div class="calc-hint" style="margin:0;">' + htmlEsc(x) + '</div>').join('')}${websiteLinkHtml(c.Website)}</td><td>${htmlEsc(c.Contact)}</td><td>${htmlEsc(c.Phone)}</td><td>${htmlEsc(c.Category || '')}</td><td>${typeBadge(c.CustomerType)}<br><select class="lv-select" onchange="setCustomerLevel(${nm}, this.value, this)" ${canWrite('customers') ? '' : 'disabled'}>${custLevelOptions(Number(c.Level) || 2)}</select></td><td>${htmlEsc(c.Urgency || '')}</td><td>${customerFollowUpHtml(c.NextFollowUpDate, c.NextFollowUpNote, c.NextFollowUpTime)}</td><td>${htmlEsc(transactedText)}</td>
+    tr.innerHTML = `<td>${htmlEsc(c.CompanyName)}${[c.TaxId && '統編 ' + c.TaxId, c.CompanyPhone && '公司電話 ' + c.CompanyPhone, c.Address].filter(Boolean).map((x) => '<div class="calc-hint" style="margin:0;">' + htmlEsc(x) + '</div>').join('')}${websiteLinkHtml(c.Website)}${custTagsHtml(c)}</td><td>${htmlEsc(c.Contact)}</td><td>${htmlEsc(c.Phone)}</td><td>${htmlEsc(c.Category || '')}</td><td>${typeBadge(c.CustomerType)}<br><select class="lv-select" onchange="setCustomerLevel(${nm}, this.value, this)" ${canWrite('customers') ? '' : 'disabled'}>${custLevelOptions(Number(c.Level) || 2)}</select></td><td>${htmlEsc(c.Urgency || '')}</td><td>${customerFollowUpHtml(c.NextFollowUpDate, c.NextFollowUpNote, c.NextFollowUpTime)}</td><td>${htmlEsc(transactedText)}</td>
       <td>
         <button onclick="openCustomerContactsModal(${nm})">聯絡窗口</button>
         <button onclick="viewCasesForCompany(${nm})">相關案件</button>
@@ -125,6 +128,32 @@ function renderCustomerTable() {
       </td>`;
     tbody.appendChild(tr);
   });
+}
+
+// ---------------- 自訂分類 ----------------
+function custTagList(v) {
+  return String(v || '').split('、').map((t) => t.trim()).filter(Boolean);
+}
+
+/** 公司欄下方：自訂分類小標籤＋備註摘要（滑過去看完整備註）。 */
+function custTagsHtml(c) {
+  const tags = custTagList(c.Tags);
+  const note = String(c.Notes || '').trim();
+  return (tags.length ? `<div class="cust-tags">${tags.map((t) => `<span class="ps-utag">🏷 ${htmlEsc(t)}</span>`).join('')}</div>` : '') + (note ? `<div class="ps-note" title="${htmlEsc(note)}">📝 ${htmlEsc(note.slice(0, 40))}${note.length > 40 ? '…' : ''}</div>` : '');
+}
+
+/** 自訂分類下拉：列出目前客戶用過的分類（保留已選的）。 */
+function renderTagFilter() {
+  const sel = document.getElementById('cust-filter-tag');
+  const keep = sel.value;
+  const count = {};
+  allCustomers.forEach((c) => custTagList(c.Tags).forEach((t) => (count[t] = (count[t] || 0) + 1)));
+  const tags = Object.keys(count).sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+  const none = allCustomers.filter((c) => !custTagList(c.Tags).length).length;
+  sel.innerHTML = '<option value="">全部自訂分類</option>' + tags.map((t) => `<option value="${htmlEsc(t)}">🏷 ${htmlEsc(t)}（${count[t]}）</option>`).join('') + `<option value="-">未分類（${none}）</option>`;
+  sel.value = tags.includes(keep) || keep === '-' ? keep : '';
+  const dl = document.getElementById('ce-tag-list');
+  if (dl) dl.innerHTML = tags.map((t) => `<option value="${htmlEsc(t)}">`).join('');
 }
 
 // ---------------- 客戶分級 ----------------
@@ -277,7 +306,7 @@ function openCustomerEditModal(name) {
   set('ce-company', c.CompanyName); set('ce-contact', c.Contact); set('ce-phone', c.Phone); set('ce-company-phone', c.CompanyPhone); set('ce-taxid', c.TaxId); set('ce-address', c.Address); set('ce-website', c.Website); set('ce-email', c.Email);
   set('ce-category', c.Category || '一般客戶'); set('ce-type', c.CustomerType); set('ce-level', String(Number(c.Level) || 2)); set('ce-urgency', c.Urgency || '中'); set('ce-followup', c.NextFollowUpDate); set('ce-followup-time', c.NextFollowUpTime); set('ce-followup-note', c.NextFollowUpNote);
   document.getElementById('ce-has-transacted').checked = c.HasTransacted === '是';
-  set('ce-last-transaction', c.LastTransactionDate); set('ce-notes', c.Notes);
+  set('ce-last-transaction', c.LastTransactionDate); set('ce-notes', c.Notes); set('ce-tags', custTagList(c.Tags).join(', '));
   document.getElementById('customer-edit-modal').style.display = 'flex';
 }
 
@@ -298,7 +327,7 @@ async function saveCustomerEdit() {
     fields: {
       CompanyName: val('ce-company').trim(), Contact: val('ce-contact'), Phone: val('ce-phone'), CompanyPhone: val('ce-company-phone'), TaxId: val('ce-taxid').trim(), Address: val('ce-address').trim(), Website: val('ce-website').trim(), Email: val('ce-email'),
       Category: val('ce-category'), CustomerType: val('ce-type'), Level: val('ce-level'), Urgency: val('ce-urgency'), NextFollowUpDate: val('ce-followup'), NextFollowUpTime: val('ce-followup-time'), NextFollowUpNote: val('ce-followup-note'),
-      HasTransacted: hasTx ? '是' : '', LastTransactionDate: last, Notes: val('ce-notes'),
+      HasTransacted: hasTx ? '是' : '', LastTransactionDate: last, Notes: val('ce-notes'), Tags: val('ce-tags'),
     },
   });
   if (!result.success) return alert(result.message);

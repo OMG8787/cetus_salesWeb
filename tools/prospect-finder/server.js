@@ -128,7 +128,18 @@ function mailPrompt(mc) {
     '',
     '### 模板',
     tpls,
-  ].join('\n');
+  ].concat(mailSamplesPrompt(mc)).join('\n');
+}
+
+/** 業務親自改過再寄出的信（系統「學習範例」）：寫信時照這些信的寫法，比模板優先。 */
+function mailSamplesPrompt(mc) {
+  const list = Array.isArray(mc.samples) ? mc.samples : [];
+  if (!list.length) return [];
+  return [
+    '',
+    '### 業務親自改寫後寄出的信（最重要：照這些信的語氣、長度、段落結構、開頭結尾與用詞寫，模板只當骨架；不要照抄裡面的公司名稱與細節）',
+    ...list.map((x, i) => `— 範例 ${i + 1}（${x.kind}，寄給 ${x.company}）—\n主旨：${x.subject}\n${x.body}`),
+  ];
 }
 
 function buildPrompt(q, exclude) {

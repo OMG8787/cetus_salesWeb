@@ -5,7 +5,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>開發名單庫 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261204c" />
+<link rel="stylesheet" href="style.css?v=20261209b" />
 <link rel="stylesheet" href="dark.css?v=20261111b" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
@@ -181,7 +181,10 @@
     <div id="ps-step-map" style="display:none;">
       <div id="ps-file-info" style="font-weight:600;"></div>
       <label style="display:block;margin-top:8px;">來源名稱（之後可以依來源篩選）：</label>
-      <input id="ps-source" maxlength="60" placeholder="例如：經濟部生產中工廠名錄、2026 台北國際自動化工業大展" />
+      <input id="ps-source" maxlength="60" placeholder="例如：2026-12-09 台北國際自動化工業大展" />
+      <div class="calc-hint">已經自動帶入今天的日期，可以直接改成好認的名稱；之後在左側「來源」點 ✏️ 也能改名。</div>
+      <label style="display:block;margin-top:8px;">自訂分類（選填，這批名單都會加上；多個用逗號分開）：</label>
+      <input id="ps-tags" maxlength="120" placeholder="例如：展覽, 12月重點" />
       <label style="display:block;margin-top:8px;">這批名單的類型（檔案裡沒寫類型的套用這個；產業或備註有寫「設備商」的會自動標設備商）：</label>
       <select id="ps-type-default"><option value="">不指定</option><option value="設備商">設備商</option><option value="一般使用者">一般使用者</option></select>
       <div class="calc-hint" style="margin-top:10px;">欄位對應（系統已自動對好，錯的可以改；不需要的選「不匯入」）：</div>
@@ -296,6 +299,10 @@
     <div class="ps-label" style="margin-top:14px;">信件模板（4 款，依名單自動選：標了同業 → 同業；設備商 → 設備商；一般使用者 → 一般客戶；其他 → 公版）</div>
     <div class="calc-hint">可用的代入字：<b>{公司}</b> 對方公司簡稱、<b>{寄件人}</b> 上面的自我介紹名字、<b>{產品}</b> 名單上的產品。署名會自動接在最後，模板裡不用寫。AI 寫信時以模板為骨架、依對方官網改寫；沒有 AI 時預覽直接套模板。</div>
     <div id="pmc-tpls"></div>
+    <div class="ps-label" style="margin-top:14px;">📚 學習範例：AI 照你改過的信學寫法 <span id="pmc-samples-n" class="calc-hint"></span></div>
+    <div class="calc-hint">在「✉️ 預覽/寄信」把信改成你要的樣子，再按「寄出」或「存成 Gmail 草稿」，系統就會把改後的信存成範例；之後 AI 寫新信會照這些信的語氣、長度、結構來寫（沒改過的信不會存）。寫壞或特殊情況的信可以按「不要學這封」。</div>
+    <label style="display:block;margin:6px 0;"><input type="checkbox" id="pmc-learn" style="width:auto;" /> AI 寫信時參考我改過的信（建議打開）</label>
+    <div id="pmc-samples" class="pmc-samples"></div>
     <div class="pcv-btns" style="margin-top:10px;"><button type="button" class="ps-btn ps-btn-primary" onclick="saveMailCfg()">💾 儲存</button> <span id="pmc-msg" class="calc-hint"></span></div>
   </div>
 </div>
@@ -341,7 +348,7 @@
     <div id="pse-cards"></div>
     <div class="ps-section-title">聯繫紀錄</div>
     <div id="pse-logs" class="ps-logs"><span class="calc-hint">讀取中…</span></div>
-    <details class="ps-company"><summary>公司資料（狀態、負責業務、聯絡方式、備註）</summary>
+    <details class="ps-company"><summary>公司資料（狀態、負責業務、聯絡方式、分類、備註）</summary>
     <label>類型：</label><select id="pse-type"><option value="">（未設定）</option><option value="一般使用者">一般使用者</option><option value="設備商">設備商</option></select>
     <label>開發狀態：</label><select id="pse-stage"></select>
     <label>下次追蹤日：</label><input id="pse-next" type="date" />
@@ -355,6 +362,7 @@
     <button type="button" class="btn-mini" id="pse-contact-add" onclick="addContactRow()">＋ 新增聯絡人</button>
     <label>網站：</label><input id="pse-website" maxlength="200" />
     <div id="pse-enrich" class="calc-hint" style="margin-top:6px;"></div>
+    <label>自訂分類（多個用逗號分開）：</label><input id="pse-tags" maxlength="200" placeholder="例如：重點, 待報價" />
     <label>備註：</label><textarea id="pse-notes" rows="4" maxlength="500"></textarea>
     <label style="display:block;margin-top:6px;"><input type="checkbox" id="pse-optout" style="width:auto;" /> 拒絕聯絡（對方要求不要再聯絡；之後寄信一定會排除）</label>
     <div style="margin-top:10px;"><button type="button" class="ps-btn ps-btn-primary" onclick="saveEdit()">儲存公司資料</button> <span id="pse-msg" class="calc-hint"></span></div>
@@ -363,12 +371,12 @@
 </div>
 
 <script src="config.js?v=20261109b"></script>
-<script src="demo.js?v=20261109b"></script>
+<script src="demo.js?v=20261209a"></script>
 <script src="common.js?v=20261203a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
 <script src="prospects-lib.js?v=20261118a"></script>
 <script src="cardpeople.js?v=20261119a"></script>
-<script src="prospects.js?v=20261204b"></script>
+<script src="prospects.js?v=20261209b"></script>
 </body>
 </html>

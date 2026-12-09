@@ -5,7 +5,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>客戶管理 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261204c" />
+<link rel="stylesheet" href="style.css?v=20261209b" />
 <link rel="stylesheet" href="dark.css?v=20261109b" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
@@ -118,7 +118,7 @@
   <div class="calc-hint">客戶分級：一般使用者、設備商各自 8 級（1 陌生開發名單 = 開發名單庫；2～8 在這裡）。點數字可以篩選，點第 1 級會打開開發名單庫。</div>
   <div id="lv-board" class="lv-board"></div>
   <div>
-    搜尋：<input id="cust-search" placeholder="公司/聯絡人/電話/Email/備註" oninput="renderCustomerTable()" />
+    搜尋：<input id="cust-search" placeholder="公司/聯絡人/電話/Email/備註/自訂分類" oninput="renderCustomerTable()" />
     篩選：
     <select id="cust-filter-category" onchange="renderCustomerTable()">
       <option value="">全部分類</option>
@@ -127,6 +127,7 @@
       <option value="機構合作設備商">機構合作設備商</option>
       <option value="一般客戶">一般客戶</option>
     </select>
+    <select id="cust-filter-tag" onchange="renderCustomerTable()" title="自己加的分類（在「編輯」裡設定）"><option value="">全部自訂分類</option></select>
     <select id="cust-filter-type" onchange="renderCustomerTable()"><option value="">全部類型</option><option value="一般使用者">一般使用者</option><option value="設備商">設備商</option><option value="-">未設定類型</option></select>
     <select id="cust-filter-level" onchange="renderCustomerTable()"><option value="">全部等級</option><option value="2">2 有興趣</option><option value="3">3 有需求</option><option value="4">4 已經拜訪過</option><option value="5">5 需要追蹤</option><option value="6">6 樣品測試評估</option><option value="7">7 成案</option><option value="8">8 已經成交</option></select>
     <select id="cust-filter-urgency" onchange="renderCustomerTable()">
@@ -202,6 +203,9 @@
     <label>下次洽談內容：</label><textarea id="ce-followup-note" rows="3" placeholder="下次追蹤時要談什麼、準備什麼（會顯示在業務行事曆的「本次需要洽談」）"></textarea>
     <label class="er-check"><input type="checkbox" id="ce-has-transacted" /> 已交易過</label>
     <label>上次交易日：</label><input id="ce-last-transaction" type="date" />
+    <label>自訂分類（自己加的標籤，多個用逗號分開，例如：VIP, 北區, 年底追蹤）：</label>
+    <input id="ce-tags" maxlength="200" list="ce-tag-list" placeholder="例如：VIP, 北區" /><datalist id="ce-tag-list"></datalist>
+    <label>備註：</label>
     <textarea id="ce-notes" placeholder="備註" rows="6"></textarea>
     <button onclick="saveCustomerEdit()">儲存</button>
     <button type="button" style="background:#8e44ad;" onclick="openNewCaseModal()" title="用這間客戶的資料直接建立案件，並設定下次追蹤日">建立案件</button>
@@ -271,11 +275,11 @@
 </div>
 
 <script src="config.js?v=20261109b"></script>
-<script src="demo.js?v=20261109b"></script>
+<script src="demo.js?v=20261209a"></script>
 <script src="common.js?v=20261203a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
 <script src="cardpeople.js?v=20261119a"></script>
-<script src="customers.js?v=20261119a"></script>
+<script src="customers.js?v=20261209a"></script>
 </body>
 </html>

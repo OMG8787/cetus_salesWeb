@@ -290,7 +290,25 @@
 - 改到既有行為：案件管理一打開不再顯示已結案的案件（要看請把狀態改成全部專案）；從客戶管理「相關案件」點過來也一樣只先顯示進行中。
 - 驗證：`node --check` 通過；用 node 跑 `caseStatusMatch` 5 種案件 × 6 種選項筆數正確。畫面沒測到（無頭 Chrome 這次開不起來）。
 
+## 2026-12-09 開發名單／客戶：自訂分類、來源改名、依匯入日期查詢（Code.gs 已重貼部署；已 commit／push）
+- 使用者原話：「撈客戶功能我希望可以新增匯入的時候可以改分類名稱，這樣我之後再看的時候就可以知道我找的日期或是名稱等。另外開發客戶跟客戶名單應該要可以分類、做備註等。另外要可以根據匯入日期查詢」（附開發名單左側「來源」清單截圖）。
+- 做了：
+  - 開發名單：新欄位 `Tags`（自訂分類，「、」分隔、最多 10 個、每個 20 字；舊名單分頁第一次讀到會自動補欄位）。匯入時可填「自訂分類」整批加上；來源名稱預設帶今天日期（例如「2026-12-09 檔名」），可改。左側多「自訂分類」「匯入日期」兩個篩選；「來源」「自訂分類」每項滑過去有 ✏️ 可改名（所有名單一起改；改成已有名稱 = 合併；分類改成空白 = 移除）。編輯視窗多「自訂分類」欄；批次多「加上／移除自訂分類」。列表公司欄下顯示匯入日期、分類標籤、備註摘要。
+  - 客戶管理：新欄位 `Tags`（同規則），編輯視窗多「自訂分類」欄（會提示已用過的分類），篩選列多「全部自訂分類」下拉（含「未分類」），搜尋也會找分類；列表公司欄下顯示分類標籤與備註摘要；修改紀錄寫「自訂分類：A → B」。名單轉客戶時分類一起帶過去。
+  - 後端：`psTagList_`／`psTags_`、`handleProspectRename`（action `prospectRename`，客戶區塊編輯權限）、`custTagsEnsure_`；`psRun_` 多兩個分面（tag、imp）；`prospectImport` 收 `tags`；`prospectBulk` 收 `TagsAdd`／`TagsRemove`。版本：prospects.js、customers.js、demo.js、style.css 都是 20261209a。
+- 驗證：新測試 `apps-script/tests/prospects-tags.test.js` 25 項；後端全套 43 檔通過；前端 `node --check` 通過。客戶頁用無頭 Chrome 示範模式測過：存分類、標籤顯示、篩選都對（截圖看過）。**開發名單頁畫面沒測到**：示範模式沒有開發名單的假資料（demo.js 沒有 prospect 動作），要使用者 Ctrl+F5 後看。
+- 畫面測試排錯：上次無頭 Chrome「開不起來」的原因之一是本機 8765 埠被別的程式（「任務看板」）占用，打開的根本不是我們的頁面；這次改用 8791 埠就正常。腳本 `serve.mjs`、`ui.mjs`、`site/`（DEMO_MODE=true 的前端副本）在暫存區 `C:/Users/jason/AppData/Local/Temp/claude/s/942914582147/scratchpad/`。
+- 使用者要做：重貼 `Code.gs` 發新版本（還沒貼之前，前端的分類欄、改名、匯入日期篩選都不會生效）→ 前端 Ctrl+F5 → 開發名單左側看「自訂分類」「匯入日期」、點來源旁的 ✏️ 改名試一次。
+
+## 2026-12-09（二）開發信學習業務改過的信（Code.gs 已重貼部署；已 commit／push；本機撈客戶工具要重開）
+- 使用者原話：「然後陌生開發信件要學習，因為目前都不是我要的內容，我都要重新改過」。
+- 做了：業務在「✉️ 預覽/寄信」改過內容後按「寄出」或「存成 Gmail 草稿」，內容跟系統原本給的（AI 草稿或模板）不同 → 存成學習範例（名單試算表新分頁 `MailSamples`，最多 300 封，超過刪最舊）；沒改過的不存、批次寄信與測試寄出不存。AI 寫新信（一鍵生成、查官網時一起寫）帶入最新 4 封範例（同款模板優先），有範例時開頭、長度、語氣照範例寫，不再硬性 300～450 字。寄信設定多「📚 學習範例」：開關（預設開）、範例清單（改後 vs 原本對照）、「不要學這封」刪除。Claude 代查的 `mailCfg` 也回傳最新 6 封範例，本機 `tools/prospect-finder/server.js` 的寫信提示詞帶入。
+- 後端：`psMailLearn_`、`psMailSamples_`、`psMailSamplesText_`、`handleProspectMailSamples`、`handleProspectMailSampleDelete`（action `prospectMailSamples` 查看 / `prospectMailSampleDelete` 客戶區塊編輯）；寄信設定新鍵 `learn`。前端 prospects.js 20261209b、style.css 20261209b。
+- 驗證：新測試 `prospects-mail-learn.test.js` 13 項；後端全套 44 檔通過；前端、本機工具 `node --check` 通過。**畫面沒測到**（示範模式沒有開發名單假資料），要使用者 Ctrl+F5 後看。
+- 使用者要做：重貼 Code.gs 發新版本；Ctrl+F5；改幾封信寄出或存草稿，再到「⚙️ 寄信設定」看範例有沒有記到；撈客戶.bat 關掉重開。
+
 ## 交接（2026-12-08 第二次收尾，下一個對話從這裡接）
+- 12-09 收尾：使用者原話「部屬完畢，寫交接後發布」→ Code.gs 已重貼、發新部署版本（不用 setup：Tags 欄、MailSamples 分頁第一次用到時自動補）；12-09 兩節的修改已 commit 並 push（GitHub Pages 會自動發布前端）。12-08（六）（七）兩節標題寫「尚未 commit」，實際已在 commit 86c0c32。12-09 使用者還要做：Ctrl+F5 看開發名單「自訂分類／匯入日期」篩選與 ✏️ 改名、改兩三封信寄出或存草稿後到「⚙️ 寄信設定」看學習範例、撈客戶.bat 重開；下次接手先問開發信學了之後品質如何。拆檔清單裡 prospects.js 現在 1831 行、demo.js 1579 行，建議時程照下面不變；拆檔清單裡 prospects.js 現在 1795 行、demo.js 1579 行，建議時程照下面不變。
 - 這場對話做完（12-08 全部已 commit／push、已部署）：
   - 小機器人左下＋客服視窗跟著放左邊（robot-app.js、linebot widget.js；commit eaa966e、a8eb877）：linebot 已發布 Vercel、Code.gs 已重貼，Claude 用無頭 Chrome 在 aoitools、cetustool 真實網頁確認過。
   - 案件進度與草稿助手（見 12-08（四））＋評估報告「🛠 改進事項」區塊（見 12-08（五））：commit 3a2a49c 已 push；使用者原話：「Code.gs部屬完畢了，幫我把功能都一起 commit 並 push」。

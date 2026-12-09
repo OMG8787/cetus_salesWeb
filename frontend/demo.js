@@ -97,7 +97,7 @@ function demoDocResult(filenamePrefix, format, textSummary) {
   return { success: true, filename: filenamePrefix + ext, mimeType: 'text/plain', base64: btoa(unescape(encodeURIComponent(textSummary))) };
 }
 
-const DEMO_FIELD_LABELS = {
+const DEMO_FIELD_LABELS = { Tags: '自訂分類',
   CompanyName: '公司名稱', Contact: '聯絡人', Phone: '聯繫人電話', Email: 'Email', CompanyPhone: '公司電話', TaxId: '統一編號', Address: '地址',
   Category: '分類', Urgency: '急迫性', Notes: '客戶備註', HasTransacted: '交易狀態', LastTransactionDate: '最近交易日',
   NextFollowUpDate: '下次追蹤日', NextFollowUpTime: '預約時間', NextFollowUpNote: '下次洽談內容',
@@ -132,6 +132,7 @@ function demoSaveCustomer(db, params) {
     if (db.customers.some((c, i) => i !== idx && key(c.CompanyName) === key(fields.CompanyName))) return { success: false, message: '已經有「' + fields.CompanyName + '」這間客戶了，不能改成重複的名稱。' };
   }
   if (fields.NextFollowUpDate === '') fields.NextFollowUpTime = '';
+  if (fields.Tags !== undefined) fields.Tags = [...new Set(String(fields.Tags || '').split(/[,，、;；|]/).map((t) => t.trim().slice(0, 20)).filter(Boolean))].slice(0, 10).join('、');
   const changed = Object.keys(fields).filter((k) => String(cust[k] == null ? '' : cust[k]).trim() !== String(fields[k] == null ? '' : fields[k]).trim());
   const oldObj = Object.assign({}, cust);
   const lines = changed.map((k) => `${DEMO_FIELD_LABELS[k] || k}：${oldObj[k] ? String(oldObj[k]).slice(0, 40) : '（空白）'} → ${fields[k] ? String(fields[k]).slice(0, 40) : '（空白）'}`);

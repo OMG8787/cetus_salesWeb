@@ -45,7 +45,7 @@
  *   Staff         - Name, Role（業務/FAE 自動完成 + 快速新增用）
  *   Customers     - CompanyName, Contact, Phone, Email, NextFollowUpDate, Category,
  *                    Urgency, Notes, CalendarEventId, HasTransacted, LastTransactionDate,
- *                    NextFollowUpNote（下次追蹤說明：這次進度到哪、下次要做什麼）, NextFollowUpTime（預約時間 HH:mm，沒有就是整天）, CompanyPhone（公司電話；Phone 是聯繫人電話）, TaxId（統一編號）, Address（公司地址）
+ *                    NextFollowUpNote（下次追蹤說明：這次進度到哪、下次要做什麼）, NextFollowUpTime（預約時間 HH:mm，沒有就是整天）, CompanyPhone（公司電話；Phone 是聯繫人電話）, TaxId（統一編號）, Address（公司地址）, Tags（自訂分類，「、」分隔，最多 10 個）
  *                    （Contact/Phone/Email 是主要聯絡人，多個聯絡窗口/電話/信箱存在 CustomerContacts；
  *                    Category 固定四選一：AOI同業資料／器材原廠／機構合作設備商／一般客戶）
  *   CustomerContacts - CompanyName, ContactName, Phone, Email, Title, Notes
@@ -284,7 +284,7 @@ SCHEMA[SHEET_PRICE_HISTORY] = ['Date', 'ProductInternalModel', 'Supplier', 'Pric
 SCHEMA[SHEET_CASES] = ['CaseID', 'CustomerName', 'EndCustomerName', 'ProjectContact', 'ContactPhone', 'Salesperson', 'FAE', 'ProductApplication', 'TestObject', 'SoftwareName', 'SoftwareCustomization', 'SoftwareCustomizationNote', 'Status', 'CreatedDate', 'RequirementDetails', 'AttachmentLinksJson', 'EvaluationResult', 'EvaluationReportHtml', 'LastUpdated', 'Urgency', 'CloseResult', 'CloseDate', 'CloseAmount', 'CloseNote', 'OrderItems'];
 SCHEMA[SHEET_CCD_REQUIREMENTS] = ['CaseID', 'CcdIndex', 'Description', 'FovLengthMm', 'FovWidthMm', 'WdMm', 'AccuracyUm', 'FlyingSpeedMmS', 'InspectionSpeedPs', 'LightingNote'];
 SCHEMA[SHEET_STAFF] = ['Name', 'Role'];
-SCHEMA[SHEET_CUSTOMERS] = ['CompanyName', 'Contact', 'Phone', 'Email', 'NextFollowUpDate', 'Category', 'Urgency', 'Notes', 'CalendarEventId', 'HasTransacted', 'LastTransactionDate', 'NextFollowUpNote', 'NextFollowUpTime', 'CompanyPhone', 'TaxId', 'Address', 'Website', 'CustomerType', 'Level', 'LevelAt'];
+SCHEMA[SHEET_CUSTOMERS] = ['CompanyName', 'Contact', 'Phone', 'Email', 'NextFollowUpDate', 'Category', 'Urgency', 'Notes', 'CalendarEventId', 'HasTransacted', 'LastTransactionDate', 'NextFollowUpNote', 'NextFollowUpTime', 'CompanyPhone', 'TaxId', 'Address', 'Website', 'CustomerType', 'Level', 'LevelAt', 'Tags'];
 SCHEMA[SHEET_CONTACT_LOGS] = ['Date', 'CompanyName', 'Contact', 'Method', 'Summary', 'Salesperson', 'CaseID', 'CreatedAt', 'Changes'];
 SCHEMA[SHEET_CUSTOMER_CONTACTS] = ['CompanyName', 'ContactName', 'Phone', 'Email', 'Title', 'Notes'];
 SCHEMA[SHEET_CASE_COMPANIES] = ['CaseID', 'CompanyName', 'Role'];
@@ -6267,6 +6267,7 @@ function normTimeStr_(v) {
 
 function handleGetCustomers(body) {
   custLevelEnsure_();
+  custTagsEnsure_();
   var sheet = getSheet(SHEET_CUSTOMERS);
   var data = sheet.getDataRange().getValues();
   if (data.length < 2) return { success: true, customers: [] };
@@ -6400,8 +6401,10 @@ function handleAddCustomer(body) {
     CustomerType: CUST_TYPES.indexOf(String(body.customerType || '')) > -1 ? String(body.customerType) : '',
     Level: String(custLevelNum_(body.level) >= 2 ? custLevelNum_(body.level) : 2),
     LevelAt: nowStr(),
+    Tags: psTags_(body.tags),
   };
 
+  custTagsEnsure_();
   appendObjectRow(SHEET_CUSTOMERS, customer);
   var rowNum = sheet.getLastRow();
   syncCustomerFollowUpToCalendar(rowNum, header, sheet, customer);
@@ -6429,6 +6432,7 @@ var CUSTOMER_FIELD_LABELS = {
   NextFollowUpTime: '預約時間',
   NextFollowUpNote: '下次洽談內容',
   CustomerType: '類型',
+  Tags: '自訂分類',
   Level: '等級',
 };
 var CUSTOMER_FOLLOW_FIELDS = ['NextFollowUpDate', 'NextFollowUpTime', 'NextFollowUpNote'];
@@ -6456,7 +6460,7 @@ function describeCustomerChanges_(oldObj, newObj, changed) {
     return v === '' ? '（空白）' : v;
   };
   var lines = [];
-  ['CompanyName', 'Contact', 'Phone', 'Email', 'CompanyPhone', 'TaxId', 'Address', 'Website', 'Category', 'Urgency', 'CustomerType'].forEach(function (f) {
+  ['CompanyName', 'Contact', 'Phone', 'Email', 'CompanyPhone', 'TaxId', 'Address', 'Website', 'Category', 'Tags', 'Urgency', 'CustomerType'].forEach(function (f) {
     if (has(f)) lines.push(CUSTOMER_FIELD_LABELS[f] + '：' + show(clip_(custVal_(f, oldObj[f]), 60)) + ' → ' + show(clip_(custVal_(f, newObj[f]), 60)));
   });
   if (has('Level')) lines.push('等級：' + custLevelLabel_(oldObj.Level) + ' → ' + custLevelLabel_(newObj.Level));
@@ -6573,6 +6577,7 @@ function customerOut_(rowNum) {
 function applyCustomerUpdate_(rowNum, fields, opts) {
   opts = opts || {};
   custLevelEnsure_();
+  custTagsEnsure_();
   var sheet = getSheet(SHEET_CUSTOMERS);
   var header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
   var oldObj = readRowAsObject(SHEET_CUSTOMERS, rowNum);
@@ -6583,6 +6588,7 @@ function applyCustomerUpdate_(rowNum, fields, opts) {
     var v = fields[k] == null ? '' : fields[k];
     if (k === 'NextFollowUpTime') v = normTimeStr_(v);
     else if (k === 'NextFollowUpDate') v = dateKey_(v);
+    else if (k === 'Tags') v = psTags_(v);
     else if (k === 'Website') {
       var w = cleanWebsite_(v);
       if (w === null) { badWebsite = true; return; }
@@ -12178,8 +12184,12 @@ function handleCopyGenerate(body) {
 // ============================================================
 var PS_SHEET = 'Prospects';
 // 前 7 欄是「篩選用」：Source〜Has 連續放在一起，一次讀就好；Search 只有關鍵字搜尋時才讀。
-var PS_COLS = ['Key', 'Source', 'City', 'CatCodes', 'Stage', 'Has', 'Search', 'Name', 'TaxId', 'RegNo', 'Address', 'Owner', 'Category', 'Products', 'Status', 'Org', 'Website', 'Phone', 'Email', 'Contact', 'Notes', 'Optout', 'AssignedTo', 'ImportedAt', 'UpdatedAt', 'Enriched', 'EnrichedAt', 'EnrichNote', 'ExtraContacts', 'NextFollowUp', 'LastContactAt', 'Hidden', 'HiddenAt', 'HiddenBy', 'ConvertedTo', 'ConvertedAt', 'Type', 'MailSubject', 'MailBody', 'MailAt', 'MailSentAt', 'Peer', 'Contacts'];
+var PS_COLS = ['Key', 'Source', 'City', 'CatCodes', 'Stage', 'Has', 'Search', 'Name', 'TaxId', 'RegNo', 'Address', 'Owner', 'Category', 'Products', 'Status', 'Org', 'Website', 'Phone', 'Email', 'Contact', 'Notes', 'Optout', 'AssignedTo', 'ImportedAt', 'UpdatedAt', 'Enriched', 'EnrichedAt', 'EnrichNote', 'ExtraContacts', 'NextFollowUp', 'LastContactAt', 'Hidden', 'HiddenAt', 'HiddenBy', 'ConvertedTo', 'ConvertedAt', 'Type', 'MailSubject', 'MailBody', 'MailAt', 'MailSentAt', 'Peer', 'Contacts', 'Tags'];
 var PS_LOG_SHEET = 'ProspectLogs';
+var PS_SAMPLE_SHEET = 'MailSamples';
+var PS_SAMPLE_COLS = ['ID', 'Time', 'User', 'Kind', 'Company', 'Subject', 'Body', 'Before'];
+var PS_SAMPLE_MAX = 300; // 最多留幾封學習範例，超過刪最舊的
+var PS_SAMPLE_USE = 4; // 寫信時參考幾封
 var PS_LOG_COLS = ['ID', 'Key', 'Time', 'User', 'Method', 'Content', 'Stage', 'NextFollowUp'];
 var PS_LOG_METHODS = ['電話', 'Email', '拜訪', 'LINE', '展覽', '其他'];
 var PS_STAGES = ['未處理', '開發中', '已聯絡', '有興趣', '無意願', '已轉客戶', '無效'];
@@ -12205,6 +12215,8 @@ function prospectPerms_() {
     prospectClear: ['admin', 'd'],
     prospectMailCfg: ['customers', 'r'], prospectMailCfgSave: ['admin', 'w'], prospectMailPreview: ['customers', 'w'], prospectMailSend: ['customers', 'w'], prospectMailBulk: ['customers', 'w'],
     prospectToCustomer: ['customers', 'w'], prospectDelete: ['customers', 'd'], prospectLookup: ['customers', 'r'],
+    prospectRename: ['customers', 'w'],
+    prospectMailSamples: ['customers', 'r'], prospectMailSampleDelete: ['customers', 'w'],
   };
 }
 
@@ -12231,6 +12243,9 @@ function prospectRoutes_() {
     prospectToCustomer: { auth: true, fn: handleProspectToCustomer },
     prospectDelete: { auth: true, fn: handleProspectDelete },
     prospectLookup: { auth: true, fn: handleProspectLookup },
+    prospectRename: { auth: true, fn: handleProspectRename },
+    prospectMailSamples: { auth: true, fn: handleProspectMailSamples },
+    prospectMailSampleDelete: { auth: true, fn: handleProspectMailSampleDelete },
     claudeApi: { auth: false, fn: handleClaudeApi }, // Claude 專用金鑰（不用登入，用金鑰驗證；見檔尾）
   };
 }
@@ -12520,6 +12535,13 @@ function psMergeInto_(ex, inc, update) {
     ex.Notes = inc.Notes;
     changed = true;
   }
+  if (inc.Tags) {
+    var mt = psTags_([ex.Tags, inc.Tags].join('、'));
+    if (mt !== String(ex.Tags || '')) {
+      ex.Tags = mt;
+      changed = true;
+    }
+  }
   if (!ex.Peer && inc.Peer) {
     ex.Peer = inc.Peer; // 可能是同業的說明：只補空白
     changed = true;
@@ -12548,6 +12570,7 @@ function handleProspectImport(body) {
   var source = psClean_(body.source, 60).replace(/[、|]/g, ',');
   if (!source) return { success: false, message: '請填「來源」（例如：經濟部生產中工廠名錄）' };
   var update = !!body.update;
+  var tags = psTags_(body.tags); // 這批名單一起加上的自訂分類
   return withLock_(function () {
     var sh = psSheet_(true);
     var last = sh.getLastRow();
@@ -12581,6 +12604,7 @@ function handleProspectImport(body) {
         invalid++;
         return;
       }
+      if (tags) rec.Tags = tags;
       psDerive_(rec);
       var target = keyMap[rec.Key];
       if (!target && rec.TaxId) target = rec.RegNo ? taxNoReg[rec.TaxId] : taxFirst[rec.TaxId];
@@ -12687,7 +12711,7 @@ function psFilter_(b) {
   var dueBy = isDateStr(b.dueBy) ? String(b.dueBy) : '';
   var hidden = b.hidden === 'only' ? 'only' : '';
   var ptypes = psList_(b.ptypes, 3).filter(function (x) { return x === 'D' || x === 'U' || x === 'N'; });
-  return { hidden: hidden, ptypes: ptypes, q: q, sources: psList_(b.sources), cities: psList_(b.cities), cats: psList_(b.cats), stages: psList_(b.stages), has: has, assigned: assigned, site: site, follow: follow, dueBy: dueBy };
+  return { hidden: hidden, ptypes: ptypes, q: q, tags: psList_(b.tags), imps: psList_(b.imps), sources: psList_(b.sources), cities: psList_(b.cities), cats: psList_(b.cats), stages: psList_(b.stages), has: has, assigned: assigned, site: site, follow: follow, dueBy: dueBy };
 }
 
 function psSet_(arr) {
@@ -12702,9 +12726,10 @@ function psSet_(arr) {
  * 所以選了某個產業後，來源與縣市的數字會跟著變，但產業清單仍看得到其他產業有幾筆可選。
  * 一個迴圈、每列算 6 個條件：全過 → 計入所有分面；只有 1 個沒過 → 只計入那個沒過的分面。
  */
-function psRun_(scan, search, asg, f, me, fol, today) {
+function psRun_(scan, search, asg, f, me, fol, today, tagCol, impCol) {
   var sSet = psSet_(f.sources), cSet = psSet_(f.cities), kSet = psSet_(f.cats), tSet = psSet_(f.stages), ySet = psSet_(f.ptypes || []);
-  var fac = { source: {}, city: {}, cat: {}, stage: {}, has: {}, ptype: {} };
+  var gSet = psSet_(f.tags || []), iSet = psSet_(f.imps || []);
+  var fac = { source: {}, city: {}, cat: {}, stage: {}, has: {}, ptype: {}, tag: {}, imp: {} };
   var hits = [];
   var hiddenN = 0;
   var bump = function (m, k) { m[k] = (m[k] || 0) + 1; };
@@ -12719,12 +12744,16 @@ function psRun_(scan, search, asg, f, me, fol, today) {
     var stage = String(r[3]) || PS_STAGES[0];
     var has = String(r[4]);
     var ptype = has.indexOf('D') > -1 ? 'D' : has.indexOf('U') > -1 ? 'U' : 'N';
-    var fl = [true, true, true, true, true, true, true]; // source, city, cat, stage, has, other(q / assigned), type
+    var tags = tagCol ? psTagList_(tagCol[i]) : [];
+    var imp = impCol ? String(impCol[i] || '').slice(0, 10) || '未知' : '未知';
+    var fl = [true, true, true, true, true, true, true, true, true]; // source, city, cat, stage, has, other(q / assigned), type, tag, imp
     if (f.sources.length) fl[0] = srcs.some(function (x) { return sSet[x]; });
     if (f.cities.length) fl[1] = !!cSet[city];
     if (f.cats.length) fl[2] = cats.some(function (x) { return kSet[x]; });
     if (f.stages.length) fl[3] = !!tSet[stage];
     if (f.ptypes && f.ptypes.length) fl[6] = !!ySet[ptype];
+    if (f.tags && f.tags.length) fl[7] = f.tags.indexOf('（未分類）') > -1 && !tags.length ? true : tags.some(function (x) { return gSet[x]; });
+    if (f.imps && f.imps.length) fl[8] = !!iSet[imp];
     if (f.has) for (var h = 0; h < f.has.length; h++) if (has.indexOf(f.has.charAt(h)) < 0) fl[4] = false;
     if (f.site === 'unchecked' && has.indexOf('C') > -1) fl[4] = false;
     if (f.site === 'checked' && has.indexOf('C') < 0) fl[4] = false;
@@ -12741,7 +12770,7 @@ function psRun_(scan, search, asg, f, me, fol, today) {
       fl[5] = f.follow === 'due' ? !!nd && nd <= today : f.follow === 'planned' ? nd > today : !nd;
     }
     var miss = 0, which = -1;
-    for (var k = 0; k < 7; k++) if (!fl[k]) { miss++; which = k; }
+    for (var k = 0; k < 9; k++) if (!fl[k]) { miss++; which = k; }
     if (miss > 1 || (miss === 1 && which === 5)) continue;
     if (miss === 0) hits.push(i);
     if (miss === 0 || which === 0) srcs.forEach(function (x) { if (x) bump(fac.source, x); });
@@ -12750,6 +12779,8 @@ function psRun_(scan, search, asg, f, me, fol, today) {
     if (miss === 0 || which === 3) bump(fac.stage, stage);
     if (miss === 0 || which === 4) for (var p = 0; p < has.length; p++) if ('HDU'.indexOf(has.charAt(p)) < 0) bump(fac.has, has.charAt(p));
     if (miss === 0 || which === 6) bump(fac.ptype, ptype);
+    if (miss === 0 || which === 7) (tags.length ? tags : ['（未分類）']).forEach(function (x) { bump(fac.tag, x); });
+    if (miss === 0 || which === 8) bump(fac.imp, imp);
   }
   return { hits: hits, facets: fac, hidden: hiddenN };
 }
@@ -12765,14 +12796,16 @@ function psFacetList_(m, order) {
 function psMatch_(sh, body) {
   var f = psFilter_(body);
   var n = Math.max(0, sh.getLastRow() - 1);
-  if (!n) return { f: f, n: 0, hits: [], hidden: 0, facets: { source: {}, city: {}, cat: {}, stage: {}, has: {}, ptype: {} } };
+  if (!n) return { f: f, n: 0, hits: [], hidden: 0, facets: { source: {}, city: {}, cat: {}, stage: {}, has: {}, ptype: {}, tag: {}, imp: {} } };
   var scan = sh.getRange(2, 2, n, 5).getValues();
   var search = f.q.length ? psColVals_(sh, psCol_('Search'), n) : null;
   var me = String((body._user && body._user.username) || '');
   var asg = f.assigned ? psColVals_(sh, psCol_('AssignedTo'), n) : null;
   var fol = f.follow ? psColVals_(sh, psCol_('NextFollowUp'), n) : null;
   var today = f.dueBy || todayStr();
-  var res = psRun_(scan, search, asg, f, me, fol, today);
+  var tagCol = psColVals_(sh, psCol_('Tags'), n);
+  var impCol = psColVals_(sh, psCol_('ImportedAt'), n);
+  var res = psRun_(scan, search, asg, f, me, fol, today, tagCol, impCol);
   // 看「待追蹤 / 已排定」時，依追蹤日期排序（最早要聯繫的在最前面）
   if (fol && f.follow !== 'none') res.hits.sort(function (a, b) { return fol[a] < fol[b] ? -1 : fol[a] > fol[b] ? 1 : a - b; });
   res.f = f;
@@ -12812,7 +12845,7 @@ function handleProspectStatus(body) {
 
 function handleProspectQuery(body) {
   var sh = psSheet_(false);
-  var empty = { success: true, ready: !!sh, total: 0, all: 0, hidden: 0, page: 1, pages: 1, rows: [], facets: { source: [], city: [], cat: [], stage: [], has: [], ptype: [] }, industry: PS_INDUSTRY, stages: PS_STAGES };
+  var empty = { success: true, ready: !!sh, total: 0, all: 0, hidden: 0, page: 1, pages: 1, rows: [], facets: { source: [], city: [], cat: [], stage: [], has: [], ptype: [], tag: [], imp: [] }, industry: PS_INDUSTRY, stages: PS_STAGES };
   if (!sh || sh.getLastRow() < 2) return empty;
   var res = psMatch_(sh, body);
   var size = Math.min(100, Math.max(10, Math.floor(Number(body.size)) || 30));
@@ -12830,6 +12863,8 @@ function handleProspectQuery(body) {
       stage: psFacetList_(res.facets.stage, PS_STAGES),
       has: psFacetList_(res.facets.has),
       ptype: psFacetList_(res.facets.ptype || {}),
+      tag: psFacetList_(res.facets.tag || {}),
+      imp: psFacetList_(res.facets.imp || {}).sort(function (a, b) { return a.v === '未知' ? 1 : b.v === '未知' ? -1 : a.v < b.v ? 1 : a.v > b.v ? -1 : 0; }),
     },
     industry: PS_INDUSTRY, stages: PS_STAGES,
   };
@@ -12851,7 +12886,7 @@ function psAssignee_(v, body) {
   return s === '@me' ? String((body._user && body._user.username) || '') : s;
 }
 
-var PS_EDITABLE = { Contacts: 1, Stage: 1, Notes: 1, Website: 1, Phone: 1, Email: 1, Contact: 1, Optout: 1, AssignedTo: 1, NextFollowUp: 1, Type: 1 };
+var PS_EDITABLE = { Tags: 1, Contacts: 1, Stage: 1, Notes: 1, Website: 1, Phone: 1, Email: 1, Contact: 1, Optout: 1, AssignedTo: 1, NextFollowUp: 1, Type: 1 };
 
 function psCheckStage_(v) {
   var s = psClean_(v, 20);
@@ -12892,6 +12927,7 @@ function handleProspectUpdate(body) {
         else if (k === 'AssignedTo') o.AssignedTo = psAssignee_(v, body);
         else if (k === 'NextFollowUp') o.NextFollowUp = psDate_(v);
         else if (k === 'Type') o.Type = psTypeStrict_(v);
+        else if (k === 'Tags') o.Tags = psTags_(v);
         else if (k === 'Contacts') {
           var cs = psContactsClean_(v, true);
           o.Contacts = cs.length ? JSON.stringify(cs) : '';
@@ -12922,6 +12958,9 @@ function handleProspectBulk(body) {
       upd.HiddenBy = set.Hidden ? String((body._user && body._user.username) || '') : '';
     }
     if (set.Type !== undefined) upd.Type = psTypeStrict_(set.Type);
+    var tagAdd = psTagList_(set.TagsAdd);
+    var tagDel = psTagList_(set.TagsRemove);
+    if (tagAdd.length || tagDel.length) upd.Tags = { add: tagAdd, del: tagDel };
   } catch (e) {
     return { success: false, message: e.message };
   }
@@ -12954,12 +12993,91 @@ function handleProspectBulk(body) {
           if (upd.Hidden !== undefined) hv = hv.replace(/H/g, '') + (upd.Hidden ? 'H' : '');
           if (upd.Type !== undefined) hv = hv.replace(/[DU]/g, '') + psTypeLetter_(upd.Type);
           vals[i][0] = hv;
+        } else if (c === 'Tags') {
+          var cur = psTagList_(vals[i][0]).filter(function (t) { return upd.Tags.del.indexOf(t) < 0; });
+          vals[i][0] = psTags_(cur.concat(upd.Tags.add).join('、'));
         } else vals[i][0] = c === 'UpdatedAt' ? stamp : upd[c];
       });
       range.setValues(vals);
     });
     return { success: true, count: hits.length };
   });
+}
+
+// ---------- 自訂分類（名單與客戶共用）----------
+var PS_TAG_MAX = 10;
+
+/** 自訂分類文字或陣列 → 清單：逗號、頓號、分號都可以分開；每個最多 20 字、最多 10 個、去重。 */
+function psTagList_(v) {
+  var raw = Array.isArray(v) ? v : String(v == null ? '' : v).split(/[,，、;；|\n]/);
+  var out = [];
+  raw.forEach(function (t) {
+    t = psClean_(t, 20);
+    if (t && t !== '（未分類）' && out.indexOf(t) < 0 && out.length < PS_TAG_MAX) out.push(t);
+  });
+  return out;
+}
+
+/** 存檔用：以「、」連接。 */
+function psTags_(v) {
+  return psTagList_(v).join('、');
+}
+
+/**
+ * 改名：field = Source（來源）或 Tags（自訂分類）；from → to。
+ * 來源不能改成空白；分類改成空白 = 從所有名單移除這個分類。同名合併（不會出現兩個一樣的）。
+ */
+function handleProspectRename(body) {
+  var field = body.field === 'Tags' ? 'Tags' : body.field === 'Source' ? 'Source' : '';
+  if (!field) return { success: false, message: '只能改來源或自訂分類' };
+  var from = String(body.from || '').trim();
+  var to = field === 'Source' ? psClean_(body.to, 60).replace(/[、|]/g, ',') : psClean_(body.to, 20).replace(/[,，、;；|]/g, ' ');
+  if (!from) return { success: false, message: '缺少原本的名稱' };
+  if (field === 'Source' && !to) return { success: false, message: '來源名稱不能空白' };
+  if (to === from) return { success: true, count: 0 };
+  return withLock_(function () {
+    var sh = psSheet_(false);
+    if (!sh || sh.getLastRow() < 2) return { success: false, message: '名單庫還是空的' };
+    var n = sh.getLastRow() - 1;
+    var range = sh.getRange(2, psCol_(field), n, 1);
+    var vals = range.getValues();
+    var count = 0;
+    vals.forEach(function (r) {
+      var list = field === 'Tags' ? psTagList_(r[0]) : String(r[0] || '').split('、').filter(Boolean);
+      if (list.indexOf(from) < 0) return;
+      var out = [];
+      list.forEach(function (x) {
+        var y = x === from ? to : x;
+        if (y && out.indexOf(y) < 0) out.push(y);
+      });
+      r[0] = out.join('、');
+      count++;
+    });
+    if (count) range.setValues(vals);
+    if (field === 'Source') {
+      var props = PropertiesService.getScriptProperties();
+      try {
+        var last = JSON.parse(props.getProperty('PS_LAST_IMPORT') || '{}');
+        if (last.source === from) {
+          last.source = to;
+          props.setProperty('PS_LAST_IMPORT', JSON.stringify(last));
+        }
+      } catch (e) {
+        // 讀不到最後匯入紀錄就略過
+      }
+    }
+    return { success: true, count: count };
+  });
+}
+
+/** 客戶表第一次用到自訂分類時補上 Tags 欄（只檢查一次）。 */
+var CUST_TAGS_OK_ = false;
+function custTagsEnsure_() {
+  if (CUST_TAGS_OK_) return;
+  var sheet = getSheet(SHEET_CUSTOMERS);
+  var header = sheet.getRange(1, 1, 1, Math.max(1, sheet.getLastColumn())).getValues()[0].map(String);
+  if (header.indexOf('Tags') < 0) ensureSheet_(getDb_(false), SHEET_CUSTOMERS, SCHEMA[SHEET_CUSTOMERS], TEXT_COLUMNS[SHEET_CUSTOMERS] || [], []);
+  CUST_TAGS_OK_ = true;
 }
 
 function handleProspectClear(body) {
@@ -13504,6 +13622,7 @@ var PS_MAIL_DEFAULTS = {
   attachUser: '',
   attachSupplier: '',
   attachMotion: '',
+  learn: 'on', // 寫信時參考業務改過的信（學習範例）
   intro: '鑫堡股份有限公司（CETUS）主要從事工業機器視覺及 AOI 檢測系統整合，提供工業相機、鏡頭、光源、視覺演算法及客製化檢測軟體開發；另外也提供運動控制相關產品，包含運動控制卡、EtherCAT 控制器、線性馬達及伺服驅動等。AOI 可處理的項目包含：外觀瑕疵檢測、尺寸量測、定位辨識、異物檢測、OCR／條碼辨識、多角度影像檢查及自動化分選。',
   strategy: '如果評估後發現對方與鑫堡在機械設備、運動控制、技術整合或專案配合上沒有明確的互補合作機會，就不勉強尋找合作切入點，直接以 AOI 生產線瑕疵檢測作為主要推廣方向。\n依照以下原則撰寫：\n1. 有明確合作互補性：主打雙方技術整合、機械設備合作、運動控制或客戶轉介。\n2. 對方本身是設備商或自動化廠商：主打 AOI 作為設備選配模組，協助客戶增加視覺檢測功能。\n3. 對方是製造商或工廠：直接推廣 AOI 生產線檢測，包含外觀瑕疵、尺寸量測、異物檢測、OCR／條碼辨識及自動化分選。\n4. 雙方沒有明確合作關聯：不硬談合作，直接介紹鑫堡的 AOI 檢測方案，爭取產線檢測需求。\n核心原則：以實際商業機會為主，不為了談合作而談合作；AOI 是主要業務，優先爭取檢測設備導入機會。',
 };
@@ -13668,7 +13787,7 @@ function handleProspectMailCfg(body) {
 function handleProspectMailCfgSave(body) {
   var inc = body.cfg || {};
   var next = {};
-  var lim = { sender: 40, fromName: 60, signature: 600, attach: 300, attachUser: 300, attachSupplier: 300, attachMotion: 300, intro: 1500, strategy: 2500 };
+  var lim = { sender: 40, fromName: 60, signature: 600, attach: 300, attachUser: 300, attachSupplier: 300, attachMotion: 300, intro: 1500, strategy: 2500, learn: 3 };
   PS_MAIL_TPLS.forEach(function (t) {
     lim[psTplField_(t.key, 'subject')] = 120;
     lim[psTplField_(t.key, 'body')] = 3000;
@@ -13676,6 +13795,7 @@ function handleProspectMailCfgSave(body) {
   Object.keys(lim).forEach(function (k) {
     next[k] = typeof inc[k] === 'string' ? psClean_(inc[k], lim[k], k === 'signature' || k === 'intro' || k === 'strategy' || /^tpl.*Body$/.test(k)) : '';
   });
+  next.learn = inc.learn === 'off' || inc.learn === false ? 'off' : 'on';
   var badAtt = PS_MAIL_ATTACHES.filter(function (a) { return next[a.field] && !psDriveId_(next[a.field]); })[0];
   if (badAtt) return { success: false, message: '「' + badAtt.label + '」附件請貼 Google Drive 的檔案連結（或檔案 ID）；電腦上的路徑（例如 D:\\...）Apps Script 讀不到' };
   PropertiesService.getScriptProperties().setProperty('PS_MAIL_CFG', JSON.stringify(next));
@@ -13696,15 +13816,21 @@ function psMailDraft_(rec, pageText, kind) {
   var system = '你是鑫堡股份有限公司的業務開發信寫手。使用繁體中文，語氣專業、誠懇、簡潔，不誇大。只根據提供的官網文字談對方的能力，文字裡沒有寫的事一律不要編造。';
   var tpl = psMailTplFor_(cfg, rec, kind);
   var typeText = (psMailTplPick_(kind) && PS_MAIL_KIND_TEXT[kind]) || PS_MAIL_TYPE_TEXT[typeLetter] || '未分類（請依官網內容判斷是設備商還是製造商）';
+  var samples = cfg.learn === 'off' ? [] : psMailSamples_(tpl.kind, PS_SAMPLE_USE);
+  var learnText = samples.length ? '\n\n' + psMailSamplesText_(samples) : '';
+  var shape = samples.length
+    ? '開頭、結尾、長度、段落數、語氣與用詞，一律比照上面「業務親自改寫後寄出的信」；'
+    : '以「' + String(rec.Name).replace(/(股份)?有限公司$/, '') + '團隊您好：」開頭；第二句「我是鑫堡股份有限公司的 ' + cfg.sender + '。」；約 300 到 450 字；';
   var prompt = '【鑫堡簡介與可提供項目】\n' + cfg.intro +
     '\n\n【寫信原則】\n' + cfg.strategy +
     '\n\n【這類對象的信件範本：' + tpl.label + '】（照範本的架構、段落與重點寫，依對方官網內容把介紹與合作方式改得具體；範本沒提到、官網也沒寫的事不要編）\n主旨：' + tpl.subject + '\n正文：\n' + tpl.body +
     '\n\n【對方資料】\n公司名稱：' + rec.Name + '\n類型：' + typeText +
     (rec.Products ? '\n登記產品：' + String(rec.Products).slice(0, 200) : '') + (rec.Category ? '\n產業類別：' + String(rec.Category).slice(0, 120) : '') +
     '\n\n【對方官網文字（節錄）】\n' + String(pageText || '').slice(0, PS_MAIL_TEXT_MAX) +
+    learnText +
     '\n\n【輸出格式】只輸出一行 JSON，不要加說明或 markdown：{"angle":"collab|equipment|factory|aoi","subject":"信件主旨","body":"信件正文"}\n' +
     'angle：collab = 有明確合作互補；equipment = 對方是設備商，主打 AOI 選配模組；factory = 對方是製造商 / 工廠，主打產線檢測；aoi = 沒有明確關聯，直接介紹 AOI 方案。\n' +
-    '正文要求：以「' + String(rec.Name).replace(/(股份)?有限公司$/, '') + '團隊您好：」開頭；第二句「我是鑫堡股份有限公司的 ' + cfg.sender + '。」；接著簡介鑫堡、說明從官網了解到對方的哪些能力或產品（要具體、只引用官網文字有的內容）、提出可合作或可導入的具體做法、最後邀請安排時間交流；約 300 到 450 字；段落之間空一行；不要寫署名與聯絡方式（系統會自動加上）；信裡有附上公司簡介 PDF 的話，可以提一句「附件為公司 AOI 檢測系統簡介」。';
+    '正文要求：' + shape + '內容要說明從官網了解到對方的哪些能力或產品（要具體、只引用官網文字有的內容）、提出可合作或可導入的具體做法、邀請安排時間交流；段落之間空一行；不要寫署名與聯絡方式（系統會自動加上）；信裡有附上公司簡介 PDF 的話，可以提一句「附件為公司 AOI 檢測系統簡介」。';
   var failures = [];
   for (var i = 0; i < list.length; i++) {
     try {
@@ -13856,8 +13982,111 @@ function handleProspectMailSend(body) {
     o2.MailSentAt = now;
     psSheet_(false).getRange(f2.row, 1, 1, PS_COLS.length).setValues([psArr_(o2)]);
   });
+  var learned = psMailLearn_(found.obj, subject, text, body);
   var logged = handleProspectLogAdd({ _user: body._user, key: key, row: found.row, method: 'Email', content: '寄出開發信：「' + subject + '」→ ' + toList.join('、') + (attName ? '（附件：' + attName + '）' : '（沒有附件）'), nextFollowUp: found.obj.NextFollowUp || '', stage: psMailStage_(found.obj) });
-  return { success: true, sentAt: now, attach: attName, row: logged && logged.success ? logged.row : null, logError: logged && logged.success ? '' : (logged && logged.message) || '' };
+  return { success: true, learned: learned, sentAt: now, attach: attName, row: logged && logged.success ? logged.row : null, logError: logged && logged.success ? '' : (logged && logged.message) || '' };
+}
+
+// ---- 學習範例：業務改過再寄出（或存成 Gmail 草稿）的信，AI 之後寫信照著學 ----
+function psSampleSheet_(create) {
+  var ss = psSs_(create);
+  if (!ss) return null;
+  var sh = ss.getSheetByName(PS_SAMPLE_SHEET);
+  if (sh || !create) return sh;
+  sh = ss.insertSheet(PS_SAMPLE_SHEET);
+  sh.getRange(1, 1, 1, PS_SAMPLE_COLS.length).setValues([PS_SAMPLE_COLS]).setFontWeight('bold').setBackground('#eef2f7');
+  sh.setFrozenRows(1);
+  sh.getRange(1, 1, sh.getMaxRows(), PS_SAMPLE_COLS.length).setNumberFormat('@');
+  return sh;
+}
+
+/** 信件正文去掉最後的署名、統一空白（比對與當範例用）。 */
+function psMailCore_(text, sig) {
+  var t = String(text || '').replace(/\r\n?/g, '\n').trim();
+  var g = String(sig || '').replace(/\r\n?/g, '\n').trim();
+  if (g && t.slice(-g.length) === g) t = t.slice(0, -g.length).trim();
+  return t;
+}
+
+function psSameText_(a, b) {
+  var n = function (x) { return String(x || '').replace(/\s+/g, ''); };
+  return n(a) === n(b);
+}
+
+/**
+ * 業務按「寄出」或「存成 Gmail 草稿」時：內容跟系統原本給的（AI 草稿或模板）不一樣，就是業務改過的 → 存成學習範例。
+ * 沒改的不存（避免把 AI 自己寫的當成範例）。回傳有沒有存。失敗不影響寄信。
+ */
+function psMailLearn_(o, subject, text, body) {
+  try {
+    var cfg = psMailCfg_();
+    var kind = psMailTplPick_(body.tpl) || psMailTplKind_(o);
+    var before = o.MailBody ? o.MailBody : psMailTplFor_(cfg, o, kind).body;
+    var after = psMailCore_(text, cfg.signature);
+    if (after.length < 40 || psSameText_(psMailCore_(before, cfg.signature), after)) return false;
+    var sh = psSampleSheet_(true);
+    var last = sh.getLastRow();
+    var maxId = 0;
+    if (last >= 2) psColVals_(sh, 1, last - 1).forEach(function (v) { maxId = Math.max(maxId, Number(v) || 0); });
+    var row = { ID: String(maxId + 1), Time: nowStr(), User: String((body._user && body._user.username) || ''), Kind: kind, Company: String(o.Name || ''), Subject: psClean_(subject, 200), Body: after.slice(0, 4000), Before: psMailCore_(before, cfg.signature).slice(0, 4000) };
+    ensureRows_(sh, last + 1);
+    var r = sh.getRange(last + 1, 1, 1, PS_SAMPLE_COLS.length);
+    r.setNumberFormat('@');
+    r.setValues([PS_SAMPLE_COLS.map(function (c) { return row[c]; })]);
+    var extra = sh.getLastRow() - 1 - PS_SAMPLE_MAX;
+    if (extra > 0) sh.deleteRows(2, extra);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function psSampleRows_() {
+  var sh = psSampleSheet_(false);
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, PS_SAMPLE_COLS.length).getValues().map(function (v) {
+    var o = {};
+    PS_SAMPLE_COLS.forEach(function (c, i) { o[c] = v[i] == null ? '' : String(v[i]); });
+    return o;
+  });
+}
+
+/** 寫信要參考的範例：最新的優先，同一款（同業 / 設備商 / 一般客戶 / 公版）先挑，不夠再用其他款補。kind 空白 = 不分款。 */
+function psMailSamples_(kind, n) {
+  var rows = psSampleRows_().reverse();
+  var same = kind ? rows.filter(function (r) { return r.Kind === kind; }) : rows;
+  var pick = same.slice(0, n);
+  rows.forEach(function (r) { if (pick.length < n && pick.indexOf(r) < 0) pick.push(r); });
+  return pick.map(function (r) { return { kind: r.Kind, company: r.Company, subject: r.Subject, body: String(r.Body).slice(0, 1500) }; });
+}
+
+function psMailSamplesText_(samples) {
+  return '【業務親自改寫後寄出的信（最重要，請學這些信的寫法）】\n' +
+    '下面是業務把 AI 草稿改過之後真正寄出的信，代表業務要的樣子。請模仿它們的語氣、長度、段落結構、用詞、開頭結尾與重點取捨；範本只當骨架參考，兩者衝突時以這些信為準。不要照抄裡面的公司名稱、人名或對方的細節。\n\n' +
+    samples.map(function (x, i) {
+      var label = (PS_MAIL_TPLS.filter(function (t) { return t.key === x.kind; })[0] || {}).label || x.kind;
+      return '— 範例 ' + (i + 1) + '（' + label + '，寄給 ' + x.company + '）—\n主旨：' + x.subject + '\n' + x.body;
+    }).join('\n\n');
+}
+
+function handleProspectMailSamples(body) {
+  var rows = psSampleRows_().reverse().slice(0, 100);
+  return { success: true, learn: psMailCfg_().learn !== 'off', total: psSampleRows_().length, samples: rows.map(function (r) { return { id: r.ID, time: r.Time, user: r.User, kind: r.Kind, company: r.Company, subject: r.Subject, body: r.Body, before: r.Before }; }), tpls: PS_MAIL_TPLS };
+}
+
+/** 刪掉不想讓 AI 學的範例（例如寫壞的、特殊情況的）。 */
+function handleProspectMailSampleDelete(body) {
+  var id = String(body.id || '');
+  if (!id) return { success: false, message: '缺少範例編號' };
+  return withLock_(function () {
+    var sh = psSampleSheet_(false);
+    if (!sh || sh.getLastRow() < 2) return { success: false, message: '找不到這個範例' };
+    var ids = psColVals_(sh, 1, sh.getLastRow() - 1);
+    var i = ids.indexOf(id);
+    if (i < 0) return { success: false, message: '找不到這個範例（可能已被刪除）' };
+    sh.deleteRow(i + 2);
+    return { success: true };
+  });
 }
 
 /** 寄出開發信後的開發狀態：還沒處理的變「開發中」（「已聯絡」留給雙方真的聯繫上）；已經往後走的不動（回 null）。 */
@@ -14006,6 +14235,7 @@ function psMailToDraft_(key, found, to, subject, text, body) {
   var cfg = psMailCfg_();
   var mo = psMailOpts_(cfg, body);
   if (!mo.ok) return { success: false, message: mo.message + '，沒有建立草稿' };
+  var learned = psMailLearn_(found.obj, subject, text, body);
   var opts = mo.opts;
   var attName = mo.attName;
   var draft;
@@ -14029,7 +14259,7 @@ function psMailToDraft_(key, found, to, subject, text, body) {
   } catch (e2) {
     id = '';
   }
-  return { success: true, draft: true, attach: attName, draftUrl: id ? 'https://mail.google.com/mail/u/0/#drafts?compose=' + id : 'https://mail.google.com/mail/u/0/#drafts' };
+  return { success: true, learned: learned, draft: true, attach: attName, draftUrl: id ? 'https://mail.google.com/mail/u/0/#drafts?compose=' + id : 'https://mail.google.com/mail/u/0/#drafts' };
 }
 
 // ------------------------------------------------------------
@@ -14389,6 +14619,7 @@ function psFillFromProspect_(body, o) {
   if (!b.website && o.Website && cleanWebsite_(o.Website) !== null) b.website = o.Website;
   if (!b.nextFollowUpDate && o.NextFollowUp) b.nextFollowUpDate = o.NextFollowUp;
   if (!b.customerType && o.Type) b.customerType = o.Type;
+  b.tags = psTags_([b.tags, o.Tags].join('、'));
   var pn = psProspectNotes_(o);
   b.notes = b.notes ? String(b.notes) + '\n' + pn : pn;
   return b;
@@ -14780,7 +15011,7 @@ function handleClaudeApi(body) {
       var tpls = PS_MAIL_TPLS.map(function (t) {
         return { key: t.key, label: t.label, subject: cfg[psTplField_(t.key, 'subject')], body: cfg[psTplField_(t.key, 'body')] };
       });
-      return { success: true, cfg: { sender: cfg.sender, intro: cfg.intro, strategy: cfg.strategy, signature: cfg.signature, templates: tpls } };
+      return { success: true, cfg: { sender: cfg.sender, intro: cfg.intro, strategy: cfg.strategy, signature: cfg.signature, templates: tpls, learn: cfg.learn !== 'off', samples: cfg.learn === 'off' ? [] : psMailSamples_('', 6) } };
     }
     if (op === 'importCheck') return handleProspectImportCheck({ rows: body.rows });
     if (op === 'import') return claudeImport_(body);

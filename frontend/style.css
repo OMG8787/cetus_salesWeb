@@ -876,6 +876,17 @@ html[data-theme="dark"] .cp-table th, html[data-theme="dark"] .cp-table td { bor
 .ps-table .ps-src { font-size: 11px; color: #889; margin-top: 2px; }
 .ps-table .ps-stage { margin: 0; padding: 3px 4px; font-size: 12px; }
 .ps-table tr.ps-optout td { background: #fbeceb; }
+.ps-utags { margin-top: 3px; }
+.pmc-samples { max-height: 360px; overflow: auto; }
+.pmc-sample { border: 1px solid rgba(128,128,128,.3); border-radius: 6px; padding: 6px 8px; margin: 4px 0; }
+.pmc-sample summary { cursor: pointer; }
+.pmc-sample-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 6px; }
+.pmc-sample pre { white-space: pre-wrap; font-family: inherit; font-size: 12px; margin: 0; max-height: 220px; overflow: auto; }
+.ps-utag { display: inline-block; background: rgba(165, 105, 189, .2); color: #9b59b6; border-radius: 10px; padding: 0 7px; margin: 0 3px 2px 0; font-size: 11px; }
+.ps-note { font-size: 11px; color: #c0703a; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.ps-ren { background: none !important; border: 0 !important; padding: 0 2px !important; margin: 0 2px !important; font-size: 11px; cursor: pointer; opacity: .35; width: auto !important; min-width: 0 !important; box-shadow: none !important; }
+.ps-opt:hover .ps-ren { opacity: 1; }
+.cust-tags { margin-top: 2px; }
 .ps-tag { display: inline-block; background: #eef2f7; color: #334; border-radius: 4px; padding: 1px 6px; margin: 0 3px 3px 0; font-size: 12px; }
 .ps-tag-more { background: #dde3ec; }
 .ps-pager { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: center; margin: 12px 0; font-size: 13px; }

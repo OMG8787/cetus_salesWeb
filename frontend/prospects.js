@@ -5,7 +5,7 @@
  */
 
 const IMPORT_CHUNK = 2000;
-const state = { q: '', sources: new Set(), cities: new Set(), cats: new Set(), stages: new Set(), has: new Set(), ptypes: new Set(), assigned: '', site: '', follow: '', hidden: '', page: 1, size: 30 };
+const state = { q: '', tags: new Set(), imps: new Set(), sources: new Set(), cities: new Set(), cats: new Set(), stages: new Set(), has: new Set(), ptypes: new Set(), assigned: '', site: '', follow: '', hidden: '', page: 1, size: 30 };
 let data = null; // 最近一次查詢結果
 let selected = new Set(); // 勾選的 Key
 let selectAllMatching = false; // 是否已選「符合條件的全部」
@@ -24,6 +24,8 @@ function readOnly() {
 function filterBody() {
   return {
     q: state.q,
+    tags: [...state.tags],
+    imps: [...state.imps],
     sources: [...state.sources],
     cities: [...state.cities],
     cats: [...state.cats],
@@ -115,7 +117,7 @@ function facetBlock(title, key, list, setRef, labelOf, opts) {
   const rows = shown
     .map(
       (x) =>
-        `<label class="ps-opt${x.n === 0 ? ' ps-zero' : ''}"><input type="checkbox" data-facet="${key}" value="${e(x.v)}" ${setRef.has(x.v) ? 'checked' : ''}/> <span class="ps-opt-name" title="${e(labelOf(x.v))}">${e(labelOf(x.v))}</span><span class="ps-n">${x.n.toLocaleString()}</span></label>`
+        `<label class="ps-opt${x.n === 0 ? ' ps-zero' : ''}"><input type="checkbox" data-facet="${key}" value="${e(x.v)}" ${setRef.has(x.v) ? 'checked' : ''}/> <span class="ps-opt-name" title="${e(labelOf(x.v))}">${e(labelOf(x.v))}</span>${opts.rename && !readOnly() && x.v !== '（未分類）' ? `<button type="button" class="ps-ren" data-ren="${key}" data-v="${e(x.v)}" title="改名${key === 'tag' ? '（改成空白 = 移除這個分類）' : ''}">✏️</button>` : ''}<span class="ps-n">${x.n.toLocaleString()}</span></label>`
     )
     .join('');
   const more = opts.limit && items.length > opts.limit ? `<button type="button" class="ps-more" data-more="${key}">${opts.expanded ? '收合' : `顯示全部 ${items.length} 項`}</button>` : '';
@@ -142,7 +144,9 @@ function renderFilters() {
     facetBlock('類型', 'ptype', ptypeList, state.ptypes, (v) => ptypeLabel[v]) +
     facetBlock('開發狀態', 'stage', stageList, state.stages, (v) => v) +
     facetBlock('產業分類', 'cat', f.cat, state.cats, catLabel, { pre: `<div class="ps-groups"><span class="calc-hint">快速選取：</span>${groups}</div>`, limit: 12, expanded: expandedFacets.has('cat') }) +
-    facetBlock('來源', 'source', f.source, state.sources, (v) => v) +
+    facetBlock('自訂分類', 'tag', f.tag || [], state.tags, (v) => v, { rename: true, limit: 12, expanded: expandedFacets.has('tag') }) +
+    facetBlock('匯入日期', 'imp', f.imp || [], state.imps, (v) => (v === '未知' ? '日期不明（較早匯入）' : v), { limit: 8, expanded: expandedFacets.has('imp') }) +
+    facetBlock('來源', 'source', f.source, state.sources, (v) => v, { rename: true }) +
     facetBlock('縣市', 'city', f.city, state.cities, (v) => v, { limit: 10, expanded: expandedFacets.has('city') }) +
     facetBlock('聯絡方式', 'has', hasList, state.has, (v) => hasLabel[v]);
 }
@@ -150,7 +154,7 @@ function renderFilters() {
 document.addEventListener('change', (ev) => {
   const t = ev.target;
   if (!t || !t.dataset || !t.dataset.facet) return;
-  const set = { cat: state.cats, source: state.sources, city: state.cities, stage: state.stages, has: state.has, ptype: state.ptypes }[t.dataset.facet];
+  const set = { cat: state.cats, source: state.sources, city: state.cities, stage: state.stages, has: state.has, ptype: state.ptypes, tag: state.tags, imp: state.imps }[t.dataset.facet];
   if (!set) return;
   if (t.checked) set.add(t.value);
   else set.delete(t.value);
@@ -160,6 +164,11 @@ document.addEventListener('change', (ev) => {
 document.addEventListener('click', (ev) => {
   const t = ev.target;
   if (!t || !t.dataset) return;
+  if (t.dataset.ren) {
+    ev.preventDefault();
+    renameFacet(t.dataset.ren, t.dataset.v);
+    return;
+  }
   if (t.dataset.more) {
     if (expandedFacets.has(t.dataset.more)) expandedFacets.delete(t.dataset.more);
     else expandedFacets.add(t.dataset.more);
@@ -183,10 +192,30 @@ document.addEventListener('click', (ev) => {
     } else if (k === 'assigned') {
       state.assigned = '';
       document.getElementById('ps-assigned').value = '';
-    } else ({ cat: state.cats, source: state.sources, city: state.cities, stage: state.stages, has: state.has, ptype: state.ptypes }[k] || new Set()).delete(v);
+    } else ({ cat: state.cats, source: state.sources, city: state.cities, stage: state.stages, has: state.has, ptype: state.ptypes, tag: state.tags, imp: state.imps }[k] || new Set()).delete(v);
     filtersChanged();
   }
 });
+
+/** 來源 / 自訂分類改名：所有名單一起改；改成已經有的名稱 = 合併。分類改成空白 = 移除。 */
+async function renameFacet(kind, from) {
+  const isTag = kind === 'tag';
+  const to = prompt(isTag ? `把自訂分類「${from}」改成什麼？\n（改成已經有的分類會合併；清空 = 從所有名單移除這個分類）` : `把來源「${from}」改成什麼？\n（建議加上日期，例如「2026-12-09 自動化展」；改成已經有的來源會合併）`, from);
+  if (to === null) return;
+  const v = to.trim();
+  if (v === from) return;
+  if (!v && !isTag) return alert('來源名稱不能空白');
+  if (!v && !confirm(`確定要把「${from}」這個分類從所有名單移除嗎？`)) return;
+  const r = await callApi('prospectRename', { field: isTag ? 'Tags' : 'Source', from, to: v });
+  if (!r || !r.success) return alert((r && r.message) || '改名失敗');
+  const set = isTag ? state.tags : state.sources;
+  if (set.has(from)) {
+    set.delete(from);
+    if (v) set.add(v);
+  }
+  loadStatus();
+  load();
+}
 
 function filtersChanged() {
   state.page = 1;
@@ -231,7 +260,7 @@ function onFollowChange() {
 
 /** 一鍵：我負責、今天以前要聯繫的（依追蹤日排序，最早的在前）。 */
 function showMyDue() {
-  ['sources', 'cities', 'cats', 'stages', 'has', 'ptypes'].forEach((k) => state[k].clear());
+  ['sources', 'cities', 'cats', 'stages', 'has', 'ptypes', 'tags', 'imps'].forEach((k) => state[k].clear());
   state.q = '';
   state.site = '';
   state.assigned = 'me';
@@ -254,7 +283,7 @@ function onSizeChange() {
 }
 
 function resetFilters() {
-  ['sources', 'cities', 'cats', 'stages', 'has', 'ptypes'].forEach((k) => state[k].clear());
+  ['sources', 'cities', 'cats', 'stages', 'has', 'ptypes', 'tags', 'imps'].forEach((k) => state[k].clear());
   state.q = '';
   state.assigned = '';
   state.site = '';
@@ -272,6 +301,8 @@ function renderChips() {
   if (state.q) chips.push(['q', state.q, `關鍵字：${state.q}`]);
   state.cats.forEach((v) => chips.push(['cat', v, `產業：${catName(v)}`]));
   state.sources.forEach((v) => chips.push(['source', v, `來源：${v}`]));
+  state.tags.forEach((v) => chips.push(['tag', v, `分類：${v}`]));
+  state.imps.forEach((v) => chips.push(['imp', v, `匯入：${v === '未知' ? '日期不明' : v}`]));
   state.cities.forEach((v) => chips.push(['city', v, v]));
   state.stages.forEach((v) => chips.push(['stage', v, `狀態：${v}`]));
   const hasLabel = { P: '有電話', E: '有 Email', W: '有網站' };
@@ -353,6 +384,12 @@ function removeContactRow(i) {
 
 const ENRICH_LABEL = { ok: '找到聯絡方式', nocontact: '有官網、沒找到聯絡方式', nosite: '找不到官網', blocked: '網站不允許自動讀取', error: '查詢失敗' };
 
+/** 自訂分類（「、」分隔）→ 小標籤。 */
+function tagsHtml(tags) {
+  const list = String(tags || '').split('、').filter(Boolean);
+  return list.length ? `<div class="ps-utags">${list.map((t) => `<span class="ps-utag">🏷 ${e(t)}</span>`).join('')}</div>` : '';
+}
+
 function catHtml(r) {
   const names = psCatNames(r.CatCodes, industry);
   if (!names.length) return '<span class="calc-hint">—</span>';
@@ -373,7 +410,7 @@ function renderRows() {
       const src = (r.Source || '').split('、').join('、');
       return `<tr data-i="${i}" class="${r.Optout ? 'ps-optout' : ''}">
         <td><input type="checkbox" data-key="${e(r.Key)}" ${selected.has(r.Key) || selectAllMatching ? 'checked' : ''} ${selectAllMatching ? 'disabled' : ''} /></td>
-        <td class="ps-name"><div>${psTypeBadge(r.Type)} <b>${e(r.Name)}</b> ${warn}${r.ConvertedTo ? ` <span class="ps-conv" title="已轉成客戶：${e(r.ConvertedTo)}（${e(String(r.ConvertedAt || '').slice(0, 10))}）">✅ 已轉客戶</span>` : r.IsCustomer ? ` <span class="ps-iscust" title="客戶管理裡已有：${e(r.IsCustomer)}">已是客戶</span>` : ''}${r.Peer ? ` <span class="ps-peer" title="可能是同業：${e(r.Peer)}">⚠️ 同業</span>` : ''}${r.Hidden ? ` <span class="ps-hid" title="${e(r.HiddenBy || '')} ${e(r.HiddenAt || '')} 隱藏">🙈 隱藏</span>` : ''}</div><div class="calc-hint">${r.TaxId ? '統編 ' + e(r.TaxId) : ''}${r.Org ? '　' + e(r.Org) : ''}</div><div class="ps-src" title="來源：${e(src)}">📂 ${e(src.split('、').map(shortSource).join('、'))}</div></td>
+        <td class="ps-name"><div>${psTypeBadge(r.Type)} <b>${e(r.Name)}</b> ${warn}${r.ConvertedTo ? ` <span class="ps-conv" title="已轉成客戶：${e(r.ConvertedTo)}（${e(String(r.ConvertedAt || '').slice(0, 10))}）">✅ 已轉客戶</span>` : r.IsCustomer ? ` <span class="ps-iscust" title="客戶管理裡已有：${e(r.IsCustomer)}">已是客戶</span>` : ''}${r.Peer ? ` <span class="ps-peer" title="可能是同業：${e(r.Peer)}">⚠️ 同業</span>` : ''}${r.Hidden ? ` <span class="ps-hid" title="${e(r.HiddenBy || '')} ${e(r.HiddenAt || '')} 隱藏">🙈 隱藏</span>` : ''}</div><div class="calc-hint">${r.TaxId ? '統編 ' + e(r.TaxId) : ''}${r.Org ? '　' + e(r.Org) : ''}</div><div class="ps-src" title="來源：${e(src)}${r.ImportedAt ? '\n匯入：' + e(r.ImportedAt) : ''}">📂 ${e(src.split('、').map(shortSource).join('、'))}${r.ImportedAt ? ` <span class="calc-hint">${e(String(r.ImportedAt).slice(0, 10))}</span>` : ''}</div>${tagsHtml(r.Tags)}${r.Notes ? `<div class="ps-note" title="${e(r.Notes)}">📝 ${e(String(r.Notes).slice(0, 40))}${String(r.Notes).length > 40 ? '…' : ''}</div>` : ''}</td>
         <td class="ps-cat">${catHtml(r)}<div class="ps-prod" title="${e(r.Products || '')}">${e((r.Products || '').slice(0, 70))}</div></td>
         <td class="ps-addr"><div><b>${e(r.City || '')}</b> <span class="calc-hint">${e(r.Address || '').replace(e(r.City || ''), '')}</span></div>${r.Owner ? `<div class="calc-hint">負責人 ${e(r.Owner)}</div>` : ''}</td>
         <td class="ps-contact">${contactHtml(r)}</td>
@@ -455,7 +492,7 @@ function renderBulk() {
     return;
   }
   // 勾選變動會重畫這一列：先記下已經選好的動作與選項，重畫後放回去
-  const keep = ['ps-bulk-action', 'ps-bulk-stage', 'ps-bulk-type', 'ps-bulk-attach'].map((id) => [id, (document.getElementById(id) || {}).value]);
+  const keep = ['ps-bulk-action', 'ps-bulk-stage', 'ps-bulk-type', 'ps-bulk-attach', 'ps-bulk-tag'].map((id) => [id, (document.getElementById(id) || {}).value]);
   const canAll = !selectAllMatching && data.total > data.rows.length && data.rows.length > 0 && data.rows.every((r) => selected.has(r.Key));
   el.style.display = '';
   el.innerHTML = `<span>已選 <b>${n.toLocaleString()}</b> 筆${selectAllMatching ? '（符合目前條件的全部）' : ''}</span>
@@ -467,6 +504,8 @@ function renderBulk() {
       ${canDelete() ? '<option value="delete">🗑 刪除</option>' : ''}
       <option value="stage">設定開發狀態…</option>
       <option value="type">設定類型…</option>
+      <option value="tagadd">🏷 加上自訂分類…</option>
+      <option value="tagdel">🏷 移除自訂分類…</option>
       <option value="me">指派給我</option>
       <option value="unassign">取消指派</option>
       <option value="optout">標記拒絕聯絡</option>
@@ -492,6 +531,7 @@ function onBulkAction() {
   const extra = document.getElementById('ps-bulk-extra');
   if (act === 'stage') extra.innerHTML = `<select id="ps-bulk-stage"><option value="">選開發狀態…</option>${stages.map((s) => `<option value="${e(s)}">${e(s)}</option>`).join('')}</select>`;
   else if (act === 'type') extra.innerHTML = '<select id="ps-bulk-type"><option value="-">選類型…</option><option value="設備商">設備商</option><option value="一般使用者">一般使用者</option><option value="">清除類型</option></select>';
+  else if (act === 'tagadd' || act === 'tagdel') extra.innerHTML = `<input id="ps-bulk-tag" list="ps-tag-list" maxlength="60" placeholder="${act === 'tagadd' ? '分類名稱，多個用逗號分開' : '要移除的分類'}" style="width:200px;display:inline-block;margin:0;" /><datalist id="ps-tag-list">${((data.facets && data.facets.tag) || []).filter((x) => x.v !== '（未分類）').map((x) => `<option value="${e(x.v)}">`).join('')}</datalist>`;
   else if (act === 'mail')
     extra.innerHTML =
       '<select id="ps-bulk-attach" title="附件"><option value="auto">附件：依每家類型自動選</option><option value="equip">附件：設備商推 AOI</option><option value="user">附件：一般客戶 AOI</option><option value="supplier">附件：供應廠商</option><option value="motion">附件：運動控制客戶</option><option value="none">不附檔案</option></select>';
@@ -592,6 +632,11 @@ async function applyBulk(kind) {
     if (tv === '-') return alert('請先選要設定的類型');
     set.Type = tv;
     what = tv ? `類型設為「${tv}」` : '清除類型';
+  } else if (kind === 'tagadd' || kind === 'tagdel') {
+    const tv = document.getElementById('ps-bulk-tag').value.trim();
+    if (!tv) return alert('請先填分類名稱');
+    set[kind === 'tagadd' ? 'TagsAdd' : 'TagsRemove'] = tv;
+    what = kind === 'tagadd' ? `加上分類「${tv}」` : `移除分類「${tv}」`;
   } else if (kind === 'me') {
     set.AssignedTo = '@me'; // 伺服器換成登入帳號
     what = '指派給你';
@@ -781,6 +826,7 @@ function openEdit(i) {
   renderContactRows();
   set('pse-website', r.Website);
   set('pse-notes', r.Notes);
+  set('pse-tags', String(r.Tags || '').split('、').join(', '));
   document.getElementById('pse-optout').checked = !!r.Optout;
   document.getElementById('pse-next').value = r.NextFollowUp || '';
   openLogPanel(r);
@@ -788,7 +834,7 @@ function openEdit(i) {
   renderEditTools(r);
   document.getElementById('pse-enrich').innerHTML = (r.ExtraContacts ? `其他聯絡方式：${e(r.ExtraContacts)}<br>` : '') + (r.Enriched ? `官網查詢（${e(r.EnrichedAt || '')}）：${e(ENRICH_LABEL[r.Enriched] || r.Enriched)}　${e(r.EnrichNote || '')}` : '');
   document.getElementById('pse-msg').textContent = ro ? '你只有查看權限' : '';
-  ['pse-type', 'pse-stage', 'pse-next', 'pse-assigned', 'pse-contact', 'pse-phone', 'pse-email', 'pse-website', 'pse-notes', 'pse-optout'].forEach((id) => (document.getElementById(id).disabled = ro));
+  ['pse-type', 'pse-stage', 'pse-next', 'pse-assigned', 'pse-contact', 'pse-phone', 'pse-email', 'pse-website', 'pse-notes', 'pse-tags', 'pse-optout'].forEach((id) => (document.getElementById(id).disabled = ro));
   document.getElementById('ps-edit-modal').style.display = 'flex';
 }
 
@@ -806,7 +852,7 @@ async function saveEdit() {
       document.getElementById('pse-next').value = '';
     }
   }
-  const fields = { Type: v('pse-type'), Stage: v('pse-stage'), AssignedTo: v('pse-assigned'), Contact: v('pse-contact'), Phone: v('pse-phone'), Email: v('pse-email'), Website: v('pse-website'), Notes: document.getElementById('pse-notes').value, Optout: document.getElementById('pse-optout').checked, NextFollowUp: v('pse-next'), Contacts: editContacts.map((c) => ({ name: (c.name || '').trim(), title: (c.title || '').trim(), phone: (c.phone || '').trim(), email: (c.email || '').trim() })).filter((c) => c.name || c.phone || c.email) };
+  const fields = { Type: v('pse-type'), Stage: v('pse-stage'), AssignedTo: v('pse-assigned'), Contact: v('pse-contact'), Phone: v('pse-phone'), Email: v('pse-email'), Website: v('pse-website'), Notes: document.getElementById('pse-notes').value, Tags: v('pse-tags'), Optout: document.getElementById('pse-optout').checked, NextFollowUp: v('pse-next'), Contacts: editContacts.map((c) => ({ name: (c.name || '').trim(), title: (c.title || '').trim(), phone: (c.phone || '').trim(), email: (c.email || '').trim() })).filter((c) => c.name || c.phone || c.email) };
   const r = await callApi('prospectUpdate', { key: editRow.Key, row: editRow.RowIndex, fields });
   if (!r || !r.success) {
     document.getElementById('pse-msg').textContent = (r && r.message) || '儲存失敗';
@@ -860,7 +906,8 @@ async function onFilePicked(file) {
   }
   importMap = psAutoMap(importFile.headers);
   document.getElementById('ps-file-info').textContent = `${importFile.fileName || file.name}：共 ${importFile.rows.length.toLocaleString()} 筆資料、${importFile.headers.length} 個欄位`;
-  document.getElementById('ps-source').value = psDetectSource(importFile.headers) || file.name.replace(/\.[^.]+$/, '');
+  document.getElementById('ps-source').value = localDate(0) + ' ' + (psDetectSource(importFile.headers) || file.name.replace(/\.[^.]+$/, ''));
+  document.getElementById('ps-tags').value = '';
   document.getElementById('ps-start').value = 1;
   renderMapping();
   document.getElementById('ps-step-file').style.display = 'none';
@@ -890,7 +937,8 @@ function usePastedNames() {
   importFile = { headers: ['公司名稱', '統一編號'], rows, fileName: '貼上的名單' };
   importMap = { Name: 0, TaxId: 1 };
   document.getElementById('ps-file-info').textContent = `貼上的名單：共 ${rows.length.toLocaleString()} 家`;
-  document.getElementById('ps-source').value = '手動輸入';
+  document.getElementById('ps-source').value = localDate(0) + ' 手動輸入';
+  document.getElementById('ps-tags').value = '';
   document.getElementById('ps-start').value = 1;
   renderMapping();
   document.getElementById('ps-step-file').style.display = 'none';
@@ -923,6 +971,7 @@ async function startImport() {
   if (importMap.Name === undefined) return alert('一定要對應「公司名稱」欄位');
   const source = document.getElementById('ps-source').value.trim();
   if (!source) return alert('請填來源名稱');
+  const tags = document.getElementById('ps-tags').value.trim();
   const built = importFinal ? { records: importFinal, skipped: 0 } : psBuildRecords(importFile.rows, importMap);
   const { records, skipped } = built;
   applyDefaultType(records);
@@ -931,7 +980,7 @@ async function startImport() {
   const startAt = Math.max(1, Math.floor(Number(document.getElementById('ps-start').value)) || 1);
   if (startAt > records.length) return alert('起始筆數超過資料總數');
   const todo = records.length - (startAt - 1);
-  if (!importFinal && !confirm(`要匯入 ${todo.toLocaleString()} 筆（來源：${source}）。${todo > 20000 ? '\n筆數很多，約需要 ' + Math.ceil(todo / IMPORT_CHUNK / 4) + ' 分鐘以上，過程中請不要關閉這個分頁。' : ''}\n確定開始嗎？`)) return;
+  if (!importFinal && !confirm(`要匯入 ${todo.toLocaleString()} 筆（來源：${source}${tags ? `；分類：${tags}` : ''}）。${todo > 20000 ? '\n筆數很多，約需要 ' + Math.ceil(todo / IMPORT_CHUNK / 4) + ' 分鐘以上，過程中請不要關閉這個分頁。' : ''}\n確定開始嗎？`)) return;
 
   importing = true;
   importCancelled = false;
@@ -955,7 +1004,7 @@ async function startImport() {
     const chunk = records.slice(done, done + IMPORT_CHUNK);
     let r = null;
     for (let attempt = 0; attempt < 4; attempt++) {
-      r = await callApi('prospectImport', { source, update, rows: chunk }, { silent: true });
+      r = await callApi('prospectImport', { source, tags, update, rows: chunk }, { silent: true });
       if (r && r.success) break;
       const msg = (r && r.message) || '';
       if (!(r && r.networkError) && !/忙碌|逾時|timeout/i.test(msg)) break; // 非網路 / 忙碌問題，重試也沒用
@@ -1323,6 +1372,12 @@ document.addEventListener('click', (ev) => {
   t.remove();
 });
 
+/** 這封信現在用的是哪一款模板（存學習範例時分類用）。 */
+function mailTplKindNow() {
+  const sel = document.getElementById('psm-tpl');
+  return mailTplPicked || (sel && (sel.value || sel.dataset.cur)) || '';
+}
+
 async function sendMail() {
   const to = document.getElementById('psm-to').value.trim();
   const subject = document.getElementById('psm-subject').value.trim();
@@ -1337,7 +1392,7 @@ async function sendMail() {
   setMailBusy(true);
   msg.textContent = '寄送中…';
   const row = mailRow;
-  const r = await callApi('prospectMailSend', { key: row.Key, row: row.RowIndex, to, subject, body, attachKey });
+  const r = await callApi('prospectMailSend', { key: row.Key, row: row.RowIndex, to, subject, body, attachKey, tpl: mailTplKindNow() });
   if (!r || !r.success) {
     msg.textContent = '✗ ' + ((r && r.message) || '寄信失敗');
     setMailBusy(false);
@@ -1348,7 +1403,7 @@ async function sendMail() {
     if (i > -1) data.rows[i] = r.row;
     renderRows();
   }
-  msg.textContent = '✓ 已寄出' + (r.attach ? `（附件：${r.attach}）` : '') + (r.logError ? '；但聯繫紀錄沒有記到：' + r.logError : '，已記到聯繫紀錄');
+  msg.textContent = '✓ 已寄出' + (r.attach ? `（附件：${r.attach}）` : '') + (r.logError ? '；但聯繫紀錄沒有記到：' + r.logError : '，已記到聯繫紀錄') + (r.learned ? '；📚 已存成學習範例，之後 AI 寫信會照你的寫法' : '');
   document.getElementById('psm-state').textContent = '📨 已寄出於 ' + r.sentAt;
   document.getElementById('psm-regen').disabled = false;
   loadStatus();
@@ -1406,7 +1461,7 @@ async function saveMailDraft() {
   setMailBusy(true);
   msg.textContent = '建立 Gmail 草稿中…';
   const row = mailRow;
-  const r = await callApi('prospectMailSend', { key: row.Key, row: row.RowIndex, to, subject, body, attachKey, draftOnly: true });
+  const r = await callApi('prospectMailSend', { key: row.Key, row: row.RowIndex, to, subject, body, attachKey, draftOnly: true, tpl: mailTplKindNow() });
   setMailBusy(false);
   if (!r || !r.success) {
     msg.textContent = '✗ ' + ((r && r.message) || '建立草稿失敗');
@@ -1414,7 +1469,7 @@ async function saveMailDraft() {
   }
   const i = data.rows.findIndex((x) => x.Key === row.Key);
   if (i > -1) data.rows[i].HasMail = 1;
-  msg.innerHTML = '✓ 已存到 Gmail 草稿匣' + (r.attach ? `（附件：${e(r.attach)}）` : '') + `，還沒寄出。<a href="${e(r.draftUrl)}" target="_blank" rel="noopener noreferrer">開啟 Gmail 草稿</a>`;
+  msg.innerHTML = '✓ 已存到 Gmail 草稿匣' + (r.attach ? `（附件：${e(r.attach)}）` : '') + `，還沒寄出。<a href="${e(r.draftUrl)}" target="_blank" rel="noopener noreferrer">開啟 Gmail 草稿</a>` + (r.learned ? '<br>📚 已存成學習範例，之後 AI 寫信會照你的寫法' : '');
 }
 
 async function openMailCfg() {
@@ -1434,6 +1489,35 @@ async function openMailCfg() {
   document.getElementById('pmc-strategy').value = c.strategy;
   renderMailTpls(r.tpls || [], c, r.defaults || {});
   showMailAttach(r.attaches);
+  document.getElementById('pmc-learn').checked = c.learn !== 'off';
+  loadMailSamples();
+}
+
+// ---------- 學習範例：業務改過再寄出（或存草稿）的信 ----------
+async function loadMailSamples() {
+  const box = document.getElementById('pmc-samples');
+  box.innerHTML = '<span class="calc-hint">讀取中…</span>';
+  const r = await callApi('prospectMailSamples', {}, { silent: true });
+  if (!r || !r.success) {
+    box.innerHTML = `<span class="calc-hint">${e((r && r.message) || '讀取失敗（Code.gs 可能還沒更新）')}</span>`;
+    return;
+  }
+  const label = Object.fromEntries((r.tpls || []).map((t) => [t.key, t.label.replace(/（.*$/, '')]));
+  document.getElementById('pmc-samples-n').textContent = r.total ? `（目前 ${r.total} 封，AI 寫信時參考最新 4 封，同款優先）` : '';
+  box.innerHTML = r.samples.length
+    ? r.samples
+        .map(
+          (x) => `<details class="pmc-sample"><summary><b>${e(x.company)}</b>　${e(label[x.kind] || x.kind)}　<span class="calc-hint">${e(x.time)}${x.user ? '　' + e(x.user) : ''}</span>　主旨：${e(x.subject)} <button type="button" class="btn-mini" onclick="event.preventDefault();deleteMailSample('${e(x.id)}')">🗑 不要學這封</button></summary><div class="pmc-sample-cols"><div><div class="calc-hint">你改後寄出的</div><pre>${e(x.body)}</pre></div><div><div class="calc-hint">原本系統給的</div><pre>${e(x.before)}</pre></div></div></details>`
+        )
+        .join('')
+    : '<span class="calc-hint">還沒有範例。在「✉️ 預覽/寄信」改過內容再按「寄出」或「存成 Gmail 草稿」，就會自動存成範例。</span>';
+}
+
+async function deleteMailSample(id) {
+  if (!confirm('刪掉這個範例？AI 之後寫信不會再參考這封。')) return;
+  const r = await callApi('prospectMailSampleDelete', { id });
+  if (!r || !r.success) return alert((r && r.message) || '刪除失敗');
+  loadMailSamples();
 }
 
 /** 信件模板欄位名稱，和後端 psTplField_ 一致：tplPeerSubject / tplPeerBody。 */
@@ -1499,6 +1583,7 @@ async function saveMailCfg() {
     signature: document.getElementById('pmc-sig').value.trim(),
     intro: document.getElementById('pmc-intro').value.trim(),
     strategy: document.getElementById('pmc-strategy').value.trim(),
+    learn: document.getElementById('pmc-learn').checked ? 'on' : 'off',
     ...readMailTpls(),
   };
   const r = await callApi('prospectMailCfgSave', { cfg });
