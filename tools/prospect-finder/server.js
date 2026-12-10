@@ -128,7 +128,14 @@ function mailPrompt(mc) {
     '',
     '### 模板',
     tpls,
-  ].concat(mailSamplesPrompt(mc), mailRulesPrompt(mc)).join('\n');
+  ].concat(mailCapsPrompt(mc), mailSamplesPrompt(mc), mailRulesPrompt(mc)).join('\n');
+}
+
+/** 鑫堡技術與能力清單（寄信設定可改）：條列的配合項目只能從這裡挑。舊版 Code.gs 沒有就不加。 */
+function mailCapsPrompt(mc) {
+  const caps = String(mc.capabilities || '').trim();
+  if (!caps) return [];
+  return ['', '### 鑫堡技術與能力清單（推薦項目只能從這裡挑；「→」後面是適合的對象 / 用途，用來比對對方官網）', caps];
 }
 
 /** 系統的開發信寫法規定（Code.gs 的 PS_MAIL_RULES / PS_MAIL_PUSH，各款一份）：跟模板、範例衝突時以這裡為準。舊版 Code.gs 沒有就不加。 */
@@ -243,6 +250,8 @@ function startJob(q) {
         q.mail = mc;
         mailCache = mc;
         say(`信件模板 ${mc.templates.length} 款，會一起寫開發信草稿`);
+        say(String(mc.capabilities || '').trim() ? `已讀公司技術與能力清單（${String(mc.capabilities).trim().split('\n').length} 行），推薦項目照清單挑` : '⚠ 沒讀到公司技術與能力清單（系統的 Code.gs 可能還沒重貼新版），這次照模板與寫法規定寫');
+        say(mc.learn === false ? '學習範例已關閉（寄信設定沒有勾「參考我改過的信」）' : `已讀你改過的信 ${(mc.samples || []).length} 封，照這些信的語氣與寫法寫`);
       } else {
         say('⚠ 讀不到信件模板（' + ((r && r.message) || '系統的 Code.gs 可能還沒更新') + '），這次只找客戶、不寫信');
       }

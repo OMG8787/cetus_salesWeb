@@ -13624,6 +13624,8 @@ var PS_MAIL_DEFAULTS = {
   attachSupplier: '',
   attachMotion: '',
   learn: 'on', // 寫信時參考業務改過的信（學習範例）
+  // 鑫堡技術與能力清單：AI 寫開發信時先比對對方官網，從這裡挑最合適的 2～4 項推薦（寄信設定可改；格式：能力 → 適合的對象 / 用途）
+  capabilities: '【AOI 視覺檢測（主要業務；可先用對方樣品做取像測試）】\n・外觀瑕疵檢測（刮傷、髒污、缺料）→ 有外觀品質要求的產線：金屬件、塑膠件、電子零組件、包裝\n・尺寸量測 → 有公差要求的加工件、精密零件\n・定位辨識／對位 → 自動化組裝、取放、點膠、雷射加工等需要對位的設備\n・異物檢測 → 食品、藥品、包材等清潔度要求高的產品\n・OCR／條碼辨識 → 需要追溯、讀碼、防混料的產線\n・多角度影像檢查 → 多面或立體要檢查的工件\n・自動化分選 → 要自動分出良品、不良品的產線\n・視覺演算法與客製化檢測軟體 → 標準方案做不到、需要客製的檢測\n【視覺零組件】\n・工業相機、鏡頭、光源（選型、替代料評估）→ 同業、自己做視覺的設備商\n【運動控制】\n・運動控制卡、EtherCAT 控制器、線性馬達、伺服驅動 → 設備商、自動化廠、同業的機台\n【GIVI Misure（鑫堡為台灣代理）】\n・光學尺、磁力尺、Encoder、數位顯示器（DRO）→ 工具機、量測設備、需要位置回授與精度的機台',
   intro: '鑫堡股份有限公司（CETUS）主要從事工業機器視覺及 AOI 檢測系統整合，提供工業相機、鏡頭、光源、視覺演算法及客製化檢測軟體開發；另外也提供運動控制相關產品，包含運動控制卡、EtherCAT 控制器、線性馬達及伺服驅動等；也是 GIVI Misure 台灣代理商，提供光學尺、磁力尺、Encoder 與數位顯示器（DRO）。AOI 可處理的項目包含：外觀瑕疵檢測、尺寸量測、定位辨識、異物檢測、OCR／條碼辨識、多角度影像檢查及自動化分選。',
   strategy: '如果評估後發現對方與鑫堡在機械設備、運動控制、技術整合或專案配合上沒有明確的互補合作機會，就不勉強尋找合作切入點，直接以 AOI 生產線瑕疵檢測作為主要推廣方向。\n依照以下原則撰寫：\n1. 有明確合作互補性：主打雙方技術整合、機械設備合作、運動控制或客戶轉介。\n2. 對方本身是設備商或自動化廠商：主打 AOI 作為設備選配模組，協助客戶增加視覺檢測功能。\n3. 對方是製造商或工廠：直接推廣 AOI 生產線檢測，包含外觀瑕疵、尺寸量測、異物檢測、OCR／條碼辨識及自動化分選。\n4. 雙方沒有明確合作關聯：不硬談合作，直接介紹鑫堡的 AOI 檢測方案，爭取產線檢測需求。\n核心原則：以實際商業機會為主，不為了談合作而談合作；AOI 是主要業務，優先爭取檢測設備導入機會。',
 };
@@ -13659,7 +13661,7 @@ var PS_MAIL_TPL_DEFAULTS = {
 // 開發信的寫法規定（寫死在程式裡，不受寄信設定影響；系統 AI 與本機撈客戶工具共用這一份）
 // 使用者原話（2026-12-10）：「應該直接說明我們目的跟配合項目最後問候即可」「不需要介紹他們公司，只要知道他們有甚麼可以配合上就好」
 var PS_MAIL_RULES = [
-  '1. 正文只有四個部分：①「{公司}團隊您好：」②一句話：我是鑫堡股份有限公司的寄件人，說明來信目的（以合作為目的切入）③條列 2～4 項鑫堡可以配合的項目，每項一行、用「・」開頭，挑對方用得上的寫 ④一句邀約或問候結尾。',
+  '1. 正文只有四個部分：①「{公司}團隊您好：」②一句話：我是鑫堡股份有限公司的寄件人，說明來信目的（以合作為目的切入）③條列 2～4 項鑫堡可以配合的項目，每項一行、用「・」開頭：只能從【鑫堡技術與能力清單】挑，依對方官網的產品、設備、製程選最用得上的，寫成「能力：對對方的用途」（例如「・尺寸量測：出貨前自動檢查加工件公差」），清單裡沒有的能力不可寫 ④一句邀約或問候結尾。',
   '2. 不要介紹對方公司：不寫「從官網了解到」「貴公司是…」「貴公司專精於…」，也不要複述對方的產品、規模、歷史。官網內容只用來判斷要推哪幾項、條列項目怎麼寫得貼近對方的設備或產品。',
   '3. 不要另外寫一段鑫堡的公司介紹或完整產品線（例如「鑫堡專注於…提供…也提供…」）；鑫堡的能力直接寫在條列項目裡。',
   '4. 不要客套贅詞與空泛形容（例如「深耕」「領先」「完整解決方案」「多一項賣點」「創造價值」「誠摯」），不要編造案例、客戶、數字或優惠。',
@@ -13809,13 +13811,13 @@ function handleProspectMailCfg(body) {
 function handleProspectMailCfgSave(body) {
   var inc = body.cfg || {};
   var next = {};
-  var lim = { sender: 40, fromName: 60, signature: 600, attach: 300, attachUser: 300, attachSupplier: 300, attachMotion: 300, intro: 1500, strategy: 2500, learn: 3 };
+  var lim = { sender: 40, fromName: 60, signature: 600, attach: 300, attachUser: 300, attachSupplier: 300, attachMotion: 300, intro: 1500, capabilities: 4000, strategy: 2500, learn: 3 };
   PS_MAIL_TPLS.forEach(function (t) {
     lim[psTplField_(t.key, 'subject')] = 120;
     lim[psTplField_(t.key, 'body')] = 3000;
   });
   Object.keys(lim).forEach(function (k) {
-    next[k] = typeof inc[k] === 'string' ? psClean_(inc[k], lim[k], k === 'signature' || k === 'intro' || k === 'strategy' || /^tpl.*Body$/.test(k)) : '';
+    next[k] = typeof inc[k] === 'string' ? psClean_(inc[k], lim[k], k === 'signature' || k === 'intro' || k === 'capabilities' || k === 'strategy' || /^tpl.*Body$/.test(k)) : '';
   });
   next.learn = inc.learn === 'off' || inc.learn === false ? 'off' : 'on';
   var badAtt = PS_MAIL_ATTACHES.filter(function (a) { return next[a.field] && !psDriveId_(next[a.field]); })[0];
@@ -13848,7 +13850,8 @@ function psMailDraft_(rec, pageText, kind, opts) {
     : '以「' + shortName + '團隊您好：」開頭；第二句「我是鑫堡股份有限公司的 ' + cfg.sender + '，…（來信目的）」；';
   var prev = String(opts.prevBody || '').replace(cfg.signature, '').trim();
   var extra = String(opts.extra || '').trim();
-  var prompt = '【鑫堡簡介與可提供項目】\n' + cfg.intro +
+  var prompt = '【鑫堡簡介】\n' + cfg.intro +
+    '\n\n【鑫堡技術與能力清單】（推薦項目只能從這裡挑；「→」後面是適合的對象 / 用途，用來比對對方）\n' + cfg.capabilities +
     '\n\n【寫信原則】\n' + cfg.strategy +
     '\n\n【這類對象的信件範本：' + tpl.label + '】（參考它的重點與語氣；依對方的設備 / 產品挑要條列的配合項目）\n主旨：' + tpl.subject + '\n正文：\n' + tpl.body +
     '\n\n【對方資料】\n公司名稱：' + rec.Name + '\n類型：' + typeText +
@@ -13858,7 +13861,8 @@ function psMailDraft_(rec, pageText, kind, opts) {
     learnText +
     '\n\n' + psMailRulesText_(tpl.kind) +
     (extra ? '\n\n【這次業務額外交代（優先照做，但不可違反「不編造」）】\n' + extra : '') +
-    '\n\n【輸出格式】只輸出一行 JSON，不要加說明或 markdown：{"angle":"collab|equipment|factory|aoi","subject":"信件主旨","body":"信件正文"}\n' +
+    '\n\n【輸出格式】只輸出一行 JSON，不要加說明或 markdown：{"angle":"collab|equipment|factory|aoi","reason":"推薦理由","subject":"信件主旨","body":"信件正文"}\n' +
+    'reason：給業務看、不放進信裡，1～2 句說明「對方是做什麼的（依官網／名單）→ 所以挑了能力清單的哪幾項」；資料不足判斷不了就照實說。\n' +
     'angle：collab = 有明確合作互補；equipment = 對方是設備商，主打 AOI 選配模組；factory = 對方是製造商 / 工廠，主打產線檢測；aoi = 沒有明確關聯，直接介紹 AOI 方案。\n' +
     '正文要求：' + shape + '照上面的寫法規定；段落之間空一行，條列項目之間不空行；主旨簡短寫出合作項目（不要放對方公司介紹）；可以提一句「附件為公司簡介」。';
   var failures = [];
@@ -13873,7 +13877,7 @@ function psMailDraft_(rec, pageText, kind, opts) {
       if (!bodyText) throw new Error('AI 沒有產生內容');
       var subject = psClean_(o && o.subject ? o.subject : '鑫堡 AOI 檢測方案｜' + rec.Name, 120);
       var angle = o && /^(collab|equipment|factory|aoi)$/.test(String(o.angle)) ? String(o.angle) : 'aoi';
-      return { subject: subject, body: psClean_(bodyText, 4000, true) + '\n\n' + cfg.signature, angle: angle, model: (BOT_AI_PROVIDERS[list[i].provider] || {}).name + '／' + list[i].model };
+      return { subject: subject, body: psClean_(bodyText, 4000, true) + '\n\n' + cfg.signature, angle: angle, reason: psClean_(o && o.reason ? o.reason : '', 300), model: (BOT_AI_PROVIDERS[list[i].provider] || {}).name + '／' + list[i].model };
     } catch (e) {
       failures.push(e.message);
     }
@@ -13931,6 +13935,7 @@ function handleProspectMailPreview(body) {
   var hasDraft = !!o.MailBody;
   var pick = psMailTplPick_(body.tpl);
   var fromSite = false;
+  var reason = '';
   if (body.regen === true) {
     try {
       var text = '';
@@ -13940,6 +13945,7 @@ function handleProspectMailPreview(body) {
       if (!text && !prevBody && !o.Products && !o.Category) throw new Error(o.Website ? '讀不到官網內容（網站打不開，或 robots.txt 不允許讀取），名單也沒有產品資料可以參考' : '這家還沒有官網，名單也沒有產品資料可以參考（可以先用「找官網與聯絡方式」，或直接在下面手寫）');
       var d = psMailDraft_(o, text, pick, { extra: psClean_(body.extra, 500, true), prevBody: prevBody });
       fromSite = !!text;
+      reason = d.reason || '';
       psMailSaveDraft_(found.row, key, d);
       o.MailSubject = d.subject;
       o.MailBody = d.body;
@@ -13960,7 +13966,7 @@ function handleProspectMailPreview(body) {
   var att = psMailAttach_(cfg);
   var toList = psMailTo_(o);
   var more = psEmailList_(o.ExtraContacts).filter(function (x) { return toList.indexOf(x) < 0; });
-  return { success: true, to: toList.join(', '), moreEmails: more, name: o.Name, subject: o.MailSubject, body: o.MailBody, generated: generated, fromSite: fromSite, hasDraft: hasDraft, genError: genError, template: tplUsed, tplKind: pick || psMailTplKind_(o), tpls: PS_MAIL_TPLS, website: o.Website || '', draftAt: o.MailAt || '', sentAt: o.MailSentAt || '', attach: { configured: !!cfg.attach, ok: att.ok, name: att.name, message: att.message }, attaches: psMailAttachList_(cfg), attachDefault: psMailAttachDefault_(cfg, o, pick), peer: o.Peer || '', myEmail: psMyEmail_(body), fromName: cfg.fromName };
+  return { success: true, to: toList.join(', '), moreEmails: more, name: o.Name, subject: o.MailSubject, body: o.MailBody, generated: generated, fromSite: fromSite, reason: reason, hasDraft: hasDraft, genError: genError, template: tplUsed, tplKind: pick || psMailTplKind_(o), tpls: PS_MAIL_TPLS, website: o.Website || '', draftAt: o.MailAt || '', sentAt: o.MailSentAt || '', attach: { configured: !!cfg.attach, ok: att.ok, name: att.name, message: att.message }, attaches: psMailAttachList_(cfg), attachDefault: psMailAttachDefault_(cfg, o, pick), peer: o.Peer || '', myEmail: psMyEmail_(body), fromName: cfg.fromName };
 }
 
 /** 登入者自己的 Email（測試寄出的預設收件人）。 */
@@ -14167,6 +14173,7 @@ function handleProspectMailRewrite(body) {
       out.status = 'ok';
       out.subject = d.subject;
       out.fromSite = !!text;
+      out.reason = d.reason || '';
     } catch (e) {
       out.status = 'error';
       out.message = String(e.message || e).slice(0, 160);
@@ -15124,7 +15131,7 @@ function handleClaudeApi(body) {
       });
       var rules = {};
       PS_MAIL_TPLS.forEach(function (t) { rules[t.key] = psMailRulesText_(t.key); });
-      return { success: true, cfg: { sender: cfg.sender, intro: cfg.intro, strategy: cfg.strategy, signature: cfg.signature, templates: tpls, rules: rules, learn: cfg.learn !== 'off', samples: cfg.learn === 'off' ? [] : psMailSamples_('', 6) } };
+      return { success: true, cfg: { sender: cfg.sender, intro: cfg.intro, capabilities: cfg.capabilities, strategy: cfg.strategy, signature: cfg.signature, templates: tpls, rules: rules, learn: cfg.learn !== 'off', samples: cfg.learn === 'off' ? [] : psMailSamples_('', 6) } };
     }
     if (op === 'importCheck') return handleProspectImportCheck({ rows: body.rows });
     if (op === 'import') return claudeImport_(body);

@@ -1414,6 +1414,7 @@ async function loadMail(regen, useTpl) {
   else if (res.template) st.push('📄 已套用模板「' + res.template + '」，可直接改，或按「✨ 一鍵生成文案」讓 AI 照這個版本依官網改寫' + (res.hasDraft ? '（原本存的草稿還在，沒寄出前不會被蓋掉）' : ''));
   else if (res.draftAt) st.push('草稿產生於 ' + res.draftAt);
   else if (!res.hasDraft && !res.genError) st.push('還沒有文案：按「✨ 一鍵生成文案」讀官網用 AI 寫一封（約 10～30 秒），或直接在下面手寫');
+  if (res.generated && res.reason) st.push('💡 推薦理由：' + res.reason);
   if (res.genError) st.push('⚠️ 沒有產生文案：' + res.genError + '（可以直接在下面手寫）');
   if (res.sentAt) st.push('📨 這家已在 ' + res.sentAt + ' 寄過信，再寄會再寄一封');
   if (!res.to && !(res.moreEmails || []).length) st.push('📭 這家沒有 Email：按「📋 複製內文」貼到對方官網的聯絡表單，或在收件人自己填信箱');
@@ -1565,6 +1566,7 @@ async function openMailCfg() {
   document.getElementById('pmc-sender').value = c.sender;
   document.getElementById('pmc-sig').value = c.signature;
   document.getElementById('pmc-intro').value = c.intro;
+  document.getElementById('pmc-caps').value = c.capabilities || '';
   document.getElementById('pmc-strategy').value = c.strategy;
   renderMailTpls(r.tpls || [], c, r.defaults || {});
   showMailAttach(r.attaches);
@@ -1661,6 +1663,7 @@ async function saveMailCfg() {
     sender: document.getElementById('pmc-sender').value.trim(),
     signature: document.getElementById('pmc-sig').value.trim(),
     intro: document.getElementById('pmc-intro').value.trim(),
+    capabilities: document.getElementById('pmc-caps').value.trim(),
     strategy: document.getElementById('pmc-strategy').value.trim(),
     learn: document.getElementById('pmc-learn').checked ? 'on' : 'off',
     ...readMailTpls(),

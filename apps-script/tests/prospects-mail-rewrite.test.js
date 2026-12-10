@@ -15,7 +15,7 @@ const { ctx, props } = makeEnv({
   fetch: (url, o) => {
     if (/generativelanguage/.test(url)) {
       prompts.push(JSON.parse(o.payload).contents[0].parts[0].text);
-      return { code: 200, body: { candidates: [{ content: { parts: [{ text: '{"angle":"collab","subject":"新主旨","body":"' + aiBody + '"}' }] } }] } };
+      return { code: 200, body: { candidates: [{ content: { parts: [{ text: '{"angle":"collab","reason":"對方做自動化組裝設備，所以推定位對位與運動控制","subject":"新主旨","body":"' + aiBody + '"}' }] } }] } };
     }
     if (SITES[url] !== undefined) return { code: 200, body: SITES[url] };
     return { code: 404, body: '' };
@@ -115,5 +115,20 @@ ok(mc.success && /不要介紹對方公司/.test(mc.cfg.rules.peer) && /不要�
 // 預設模板不再有公司介紹段落
 const cfg = ctx.psMailCfg_();
 ok(['peer', 'equip', 'user', 'other'].every((k) => cfg[ctx.psTplField_(k, 'body')].indexOf('專注於') < 0 && cfg[ctx.psTplField_(k, 'body')].indexOf('了解到貴公司') < 0), '預設模板：沒有「鑫堡專注於」「了解到貴公司」');
+
+// 技術與能力清單：預設就有、帶進提示詞，條列只能從清單挑；可以在寄信設定改；推薦理由回給業務看
+ok(/尺寸量測 →/.test(cfg.capabilities) && /GIVI/.test(cfg.capabilities), '預設的技術與能力清單');
+pv = call('handleProspectMailPreview', { key: b.Key, row: b.RowIndex, regen: true });
+p = prompts[prompts.length - 1];
+ok(/【鑫堡技術與能力清單】/.test(p) && p.indexOf('定位辨識／對位 →') > -1 && /只能從【鑫堡技術與能力清單】挑/.test(p) && /"reason"/.test(p), '提示詞帶能力清單、只能從清單挑、要輸出推薦理由');
+ok(pv.reason === '對方做自動化組裝設備，所以推定位對位與運動控制', '預覽回傳推薦理由');
+props.PS_MAIL_CFG = JSON.stringify({ capabilities: '・雷射打標檢測 → 雷射打標機廠' });
+pv = call('handleProspectMailPreview', { key: b.Key, row: b.RowIndex, regen: true });
+p = prompts[prompts.length - 1];
+ok(p.indexOf('雷射打標檢測 → 雷射打標機廠') > -1 && p.indexOf('尺寸量測 →') < 0, '改過的能力清單會取代預設');
+r = call('handleProspectMailRewrite', { keys: [b.Key] });
+ok(r.results[0].reason && /推定位對位/.test(r.results[0].reason), '批次重寫也回傳推薦理由');
+ok(ctx.handleClaudeApi({ secret: KEY, op: 'mailCfg' }).cfg.capabilities.indexOf('雷射打標檢測') > -1, '本機撈客戶工具拿得到能力清單');
+delete props.PS_MAIL_CFG;
 
 console.log('prospects-mail-rewrite.test.js：' + pass + ' 項通過');
