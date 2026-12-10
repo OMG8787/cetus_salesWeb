@@ -368,3 +368,10 @@
   - 本機撈客戶的假 claude 測試腳本在暫存區（pf-fake.js／pf-test.js，重開機可能不見），重寫時用環境變數 PF_PORT、PF_FAKE_LOG、PF_USAGE_LOG、CLAUDE_EXE、PF_NO_OPEN=1。
   - 案件助手、改進事項的畫面測試腳本在暫存區 `C:/Users/jason/AppData/Local/Temp/claude/s/942914582147/scratchpad/`（cn-ui.mjs、imp-ui.mjs；fe/ 是 DEMO_MODE=true 的前端副本），重開機可能不見。
   - 畫面：無頭 Chrome `--headless=new --screenshot`（測夜間模式時在 `<script>` 前插 `document.documentElement.classList.add("dark")`）。
+
+## 2026-12-10（五）Claude 代寫開發信（不用系統 AI 金鑰）
+- 使用者原話：「一次檢查我的"未處理"的公司開發信件，檢查他們的官網，並且撰寫新的信件，不要使用我APIKEY的流量，使用claude，先寫一封我檢查看看」→ 確認後「先做10家」。
+- 做法：`node tools/claude-api.js list` 取未處理名單 → `websearch.py fetch` 讀官網 → 照寫法規定＋能力清單寫信 → `claude-api.js fill` 只在沒有草稿時存（不寄出）。
+- 已存草稿 3 家：天正國際（row 96）、建暐精密（row 99）、貝達先進材料（row 114）。
+- 第 2～11 筆其餘 8 家沒寫：聯宙（環境監測系統）、Entegris（材料／污染控制外商分公司）、GTI（EDA 軟體代理）、Maxell 台灣（電池膠帶銷售）、台灣三菱電機自動化（FA 大廠，運動控制是競品）→ 跟能力清單不合；德瑞精密（官網讀不到內容）、K-Max（網站擋自動讀取）、Lintec（只看到膠帶，設備業務不確定）→ 待人工判斷。
+- 下一步：未處理 788 家，下一個對話從名單第 12 筆起（list offset 約 12）繼續，每批 20 家；不合的請使用者決定要不要標「無效」或隱藏。
