@@ -12213,7 +12213,7 @@ function prospectPerms_() {
     prospectEnrichPlan: ['customers', 'w'], prospectEnrich: ['customers', 'w'],
     prospectLogs: ['customers', 'r'], prospectLogAdd: ['customers', 'w'], workAgenda: ['customers', 'r'], prospectImportCheck: ['customers', 'w'],
     prospectClear: ['admin', 'd'],
-    prospectMailCfg: ['customers', 'r'], prospectMailCfgSave: ['admin', 'w'], prospectMailPreview: ['customers', 'w'], prospectMailSend: ['customers', 'w'], prospectMailBulk: ['customers', 'w'],
+    prospectMailCfg: ['customers', 'r'], prospectMailCfgSave: ['admin', 'w'], prospectMailPreview: ['customers', 'w'], prospectMailSend: ['customers', 'w'], prospectMailBulk: ['customers', 'w'], prospectMailRewrite: ['customers', 'w'],
     prospectToCustomer: ['customers', 'w'], prospectDelete: ['customers', 'd'], prospectLookup: ['customers', 'r'],
     prospectRename: ['customers', 'w'],
     prospectMailSamples: ['customers', 'r'], prospectMailSampleDelete: ['customers', 'w'],
@@ -12240,6 +12240,7 @@ function prospectRoutes_() {
     prospectMailPreview: { auth: true, fn: handleProspectMailPreview },
     prospectMailSend: { auth: true, fn: handleProspectMailSend },
     prospectMailBulk: { auth: true, fn: handleProspectMailBulk },
+    prospectMailRewrite: { auth: true, fn: handleProspectMailRewrite },
     prospectToCustomer: { auth: true, fn: handleProspectToCustomer },
     prospectDelete: { auth: true, fn: handleProspectDelete },
     prospectLookup: { auth: true, fn: handleProspectLookup },
@@ -13623,7 +13624,7 @@ var PS_MAIL_DEFAULTS = {
   attachSupplier: '',
   attachMotion: '',
   learn: 'on', // 寫信時參考業務改過的信（學習範例）
-  intro: '鑫堡股份有限公司（CETUS）主要從事工業機器視覺及 AOI 檢測系統整合，提供工業相機、鏡頭、光源、視覺演算法及客製化檢測軟體開發；另外也提供運動控制相關產品，包含運動控制卡、EtherCAT 控制器、線性馬達及伺服驅動等。AOI 可處理的項目包含：外觀瑕疵檢測、尺寸量測、定位辨識、異物檢測、OCR／條碼辨識、多角度影像檢查及自動化分選。',
+  intro: '鑫堡股份有限公司（CETUS）主要從事工業機器視覺及 AOI 檢測系統整合，提供工業相機、鏡頭、光源、視覺演算法及客製化檢測軟體開發；另外也提供運動控制相關產品，包含運動控制卡、EtherCAT 控制器、線性馬達及伺服驅動等；也是 GIVI Misure 台灣代理商，提供光學尺、磁力尺、Encoder 與數位顯示器（DRO）。AOI 可處理的項目包含：外觀瑕疵檢測、尺寸量測、定位辨識、異物檢測、OCR／條碼辨識、多角度影像檢查及自動化分選。',
   strategy: '如果評估後發現對方與鑫堡在機械設備、運動控制、技術整合或專案配合上沒有明確的互補合作機會，就不勉強尋找合作切入點，直接以 AOI 生產線瑕疵檢測作為主要推廣方向。\n依照以下原則撰寫：\n1. 有明確合作互補性：主打雙方技術整合、機械設備合作、運動控制或客戶轉介。\n2. 對方本身是設備商或自動化廠商：主打 AOI 作為設備選配模組，協助客戶增加視覺檢測功能。\n3. 對方是製造商或工廠：直接推廣 AOI 生產線檢測，包含外觀瑕疵、尺寸量測、異物檢測、OCR／條碼辨識及自動化分選。\n4. 雙方沒有明確合作關聯：不硬談合作，直接介紹鑫堡的 AOI 檢測方案，爭取產線檢測需求。\n核心原則：以實際商業機會為主，不為了談合作而談合作；AOI 是主要業務，優先爭取檢測設備導入機會。',
 };
 
@@ -13631,29 +13632,50 @@ var PS_MAIL_DEFAULTS = {
 // {公司} = 對方公司簡稱（去掉「股份有限公司」）、{寄件人} = 寄信設定的自我介紹名字、{產品} = 名單上的產品（沒有就寫「相關產品」）。
 // 署名不寫在模板裡，系統會自動接在最後。AI 寫信時以模板為骨架、依官網內容個人化；沒有 AI 或 AI 失敗時直接套模板。
 var PS_MAIL_TPLS = [
-  { key: 'peer', label: '同業（推相機鏡頭光源、運動控制）' },
-  { key: 'equip', label: '設備商（推軟硬體整合、客製化、自薦視覺整合商）' },
+  { key: 'peer', label: '同業（推機台應用、GIVI 光學尺、磁力尺）' },
+  { key: 'equip', label: '設備商（AOI、運動控制、光學尺都推，以合作切入）' },
   { key: 'user', label: '一般客戶（介紹視覺可以做到的事）' },
   { key: 'other', label: '其他（公版）' },
 ];
 var PS_MAIL_TPL_DEFAULTS = {
   peer: {
-    subject: '鑫堡 CETUS｜工業相機、鏡頭、光源與運動控制產品供應合作',
-    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}。\n\n鑫堡長期供應與整合工業相機、鏡頭、光源等機器視覺零組件，同時也提供運動控制產品，包含運動控制卡、EtherCAT 控制器、線性馬達及伺服驅動。了解到貴公司同樣深耕視覺檢測領域，想向您介紹我們在零組件與運動控制上可以提供的協助：\n\n1. 相機、鏡頭、光源：多品牌、多規格可選，可依專案協助選型與替代料評估，交期與價格具競爭力。\n2. 運動控制：運動控制卡、EtherCAT 控制器、線性馬達與伺服驅動，可搭配貴公司的檢測設備做整機整合。\n3. 技術支援：提供樣品借測、打光與成像評估，協助縮短專案開發時間。\n\n若貴公司在專案上有備料、替代料或運動控制整合的需求，歡迎提供規格清單，我們協助評估報價，也很希望有機會安排時間交流。',
+    subject: '鑫堡 CETUS｜機台運動控制與 GIVI 光學尺、磁力尺合作',
+    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}，來信是希望能跟貴公司在設備專案上合作，由鑫堡配合以下項目：\n\n・機台應用：運動控制卡、EtherCAT 控制器、線性馬達、伺服驅動\n・GIVI 光學尺、磁力尺（鑫堡為 GIVI Misure 台灣代理）：位置回授與精度量測\n・相機、鏡頭、光源：協助選型與替代料評估\n\n專案上有相關需求，歡迎提供規格讓我們評估報價，期待有機會合作，謝謝！',
   },
   equip: {
-    subject: '鑫堡 CETUS｜為貴公司設備加上 AOI 視覺檢測的合作提案',
-    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}。\n\n鑫堡專注於工業機器視覺與 AOI 檢測系統整合，提供相機、鏡頭、光源等硬體，以及視覺演算法與客製化檢測軟體。了解到貴公司專精於{產品}，想跟您分享幾個合作方向：\n\n1. 軟硬體整合：依設備的檢測需求，提供從取像硬體選型到檢測軟體的完整方案，讓設備直接具備瑕疵檢測、尺寸量測、定位對位、OCR／條碼辨識等功能。\n2. 客製化開發：針對特殊工件、材質或產線節拍客製檢測流程與操作介面，並可與設備的 PLC／運動控制整合。\n3. 視覺整合合作夥伴：貴公司的客戶有視覺檢測需求時，鑫堡可以擔任貴公司的視覺整合商，從評估、打樣測試到現場導入全程配合，讓設備多一項附加價值。\n\n附件為公司 AOI 檢測系統簡介，若方便，希望能安排時間拜訪或線上交流，了解貴公司設備與客戶的需求。',
+    subject: '鑫堡 CETUS｜設備 AOI 視覺、運動控制與光學尺配套合作',
+    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}，來信是希望與貴公司合作，為設備提供以下配套：\n\n・AOI 視覺檢測：作為設備選配模組，做瑕疵檢測、尺寸量測、定位對位、讀碼\n・運動控制：運動控制卡、EtherCAT 控制器、線性馬達、伺服驅動\n・GIVI 光學尺、磁力尺：設備的位置回授與精度量測\n\n附件為公司簡介，方便的話想約個時間與您交流，謝謝！',
   },
   user: {
-    subject: '鑫堡 CETUS｜用 AOI 視覺檢測提升產線品質與效率',
-    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}。\n\n鑫堡專注於工業機器視覺與 AOI 檢測系統整合。了解到貴公司生產{產品}，產線上的人工目檢、量測與記錄工作，很多都可以交給視覺系統完成，例如：\n\n1. 外觀瑕疵檢測：刮傷、髒污、缺料、變形、異物等，即時判定並剔除不良品。\n2. 尺寸量測：非接觸式量測長度、孔徑、間距、平整度，數據自動記錄、可追溯。\n3. 定位與辨識：工件定位對位、OCR 字元與條碼辨識、混料防呆。\n4. 自動化分選：搭配輸送與分料機構，自動分出良品與不良品，減少人力負擔。\n\n我們可以先用貴公司的樣品做打光與取像測試，確認可行後再提出方案。若產線上有想改善的檢測項目，歡迎回信或安排時間交流。',
+    subject: '鑫堡 CETUS｜產線 AOI 視覺檢測',
+    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}，來信是想提供貴公司產線 AOI 視覺檢測，可以協助：\n\n・外觀瑕疵檢測：刮傷、髒污、缺料、異物\n・尺寸量測與定位對位\n・OCR／條碼辨識、混料防呆\n\n可以先用貴公司的樣品做取像測試，確認可行再提方案。有想改善的檢測項目歡迎回信交流，謝謝！',
   },
   other: {
-    subject: '鑫堡 CETUS｜工業機器視覺與 AOI 檢測方案介紹',
-    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}。\n\n鑫堡股份有限公司（CETUS）主要從事工業機器視覺及 AOI 檢測系統整合，提供工業相機、鏡頭、光源、視覺演算法與客製化檢測軟體開發，也提供運動控制卡、EtherCAT 控制器、線性馬達及伺服驅動等運動控制產品。\n\nAOI 可處理的項目包含外觀瑕疵檢測、尺寸量測、定位辨識、異物檢測、OCR／條碼辨識及自動化分選。不論是產線導入檢測，或是設備整合視覺功能，我們都能從評估、打樣測試到現場導入提供完整協助。\n\n附件為公司簡介，若貴公司有相關需求或想進一步了解，歡迎回信或來電，我們很樂意安排時間交流。',
+    subject: '鑫堡 CETUS｜AOI 視覺檢測與運動控制合作',
+    body: '{公司}團隊您好：\n\n我是鑫堡股份有限公司的 {寄件人}，來信是希望有機會與貴公司合作，鑫堡可以配合：\n\n・AOI 視覺檢測：瑕疵檢測、尺寸量測、定位辨識、OCR／條碼\n・運動控制：運動控制卡、EtherCAT 控制器、線性馬達、伺服驅動\n・GIVI 光學尺、磁力尺\n\n附件為公司簡介，若有相關需求歡迎回信交流，謝謝！',
   },
 };
+
+// 開發信的寫法規定（寫死在程式裡，不受寄信設定影響；系統 AI 與本機撈客戶工具共用這一份）
+// 使用者原話（2026-12-10）：「應該直接說明我們目的跟配合項目最後問候即可」「不需要介紹他們公司，只要知道他們有甚麼可以配合上就好」
+var PS_MAIL_RULES = [
+  '1. 正文只有四個部分：①「{公司}團隊您好：」②一句話：我是鑫堡股份有限公司的寄件人，說明來信目的（以合作為目的切入）③條列 2～4 項鑫堡可以配合的項目，每項一行、用「・」開頭，挑對方用得上的寫 ④一句邀約或問候結尾。',
+  '2. 不要介紹對方公司：不寫「從官網了解到」「貴公司是…」「貴公司專精於…」，也不要複述對方的產品、規模、歷史。官網內容只用來判斷要推哪幾項、條列項目怎麼寫得貼近對方的設備或產品。',
+  '3. 不要另外寫一段鑫堡的公司介紹或完整產品線（例如「鑫堡專注於…提供…也提供…」）；鑫堡的能力直接寫在條列項目裡。',
+  '4. 不要客套贅詞與空泛形容（例如「深耕」「領先」「完整解決方案」「多一項賣點」「創造價值」「誠摯」），不要編造案例、客戶、數字或優惠。',
+  '5. 正文（不含署名）約 80～180 字；結尾問候只寫一句（署名裡已經有 Best Regards），不要寫署名與聯絡方式。',
+].join('\n');
+// 各類對象推什麼（使用者原話：「遇到同業就推機台應台、GIVI光學尺、磁力尺等、遇到設備商就都推，主要是用合作當目的切入」）
+var PS_MAIL_PUSH = {
+  peer: '對方是同業（本身也做視覺 / AOI / 檢測），不要推 AOI 檢測本身。以合作為目的，推：機台應用（運動控制卡、EtherCAT 控制器、線性馬達、伺服驅動）、GIVI 光學尺、磁力尺（鑫堡是 GIVI Misure 台灣代理，也有 Encoder、數位顯示器）；需要時可加相機、鏡頭、光源零組件供應。',
+  equip: '對方是設備商 / 自動化廠商，以合作為目的，鑫堡的產品都可以推：AOI 視覺檢測當設備選配模組、運動控制（運動控制卡、EtherCAT 控制器、線性馬達、伺服驅動）、GIVI 光學尺 / 磁力尺；依對方的設備挑最相關的 2～4 項。',
+  user: '對方是製造商 / 工廠，推 AOI 產線檢測（外觀瑕疵、尺寸量測、定位辨識、異物、OCR／條碼、自動分選），挑對方產品最可能用到的 2～4 項。',
+  other: '先依官網判斷對方是同業、設備商還是工廠，再照對應的做法推；判斷不了就推 AOI 視覺檢測與運動控制、GIVI 光學尺 / 磁力尺。',
+};
+/** 給 AI 的寫法規定全文（kind = peer / equip / user / other）。 */
+function psMailRulesText_(kind) {
+  return '【寫法規定（一定要遵守；跟範本、寫信原則或範例衝突時，以這裡為準）】\n' + PS_MAIL_RULES + '\n6. 這類對象推什麼：' + (PS_MAIL_PUSH[kind] || PS_MAIL_PUSH.other);
+}
 // 存在寄信設定裡的欄位名稱：tplPeerSubject / tplPeerBody …
 function psTplField_(key, part) {
   return 'tpl' + key.charAt(0).toUpperCase() + key.slice(1) + (part === 'subject' ? 'Subject' : 'Body');
@@ -13808,29 +13830,37 @@ var PS_MAIL_TYPE_TEXT = { D: '設備商 / 自動化廠商', U: '一般使用者�
 /** 依官網文字寫一封開發信，回 { subject, body（已含署名）, angle, model }。失敗丟出錯誤。 */
 var PS_MAIL_KIND_TEXT = { peer: '同業（本身也做視覺 / 檢測相關，我們以零組件供應與合作為主）', equip: '設備商 / 自動化廠商', user: '一般使用者（製造商 / 工廠）' };
 
-function psMailDraft_(rec, pageText, kind) {
+/** opts：{ extra: 這次業務額外交代, prevBody: 原本的草稿（重寫時參考裡面對方的資訊） } */
+function psMailDraft_(rec, pageText, kind, opts) {
+  opts = opts || {};
   var list = botAiList_();
   if (!list.length) throw new Error('還沒有設定 AI 模型：請到「BOT 設定 → AI 模型」填入 API Key');
   var cfg = psMailCfg_();
   var typeLetter = psTypeLetter_(rec.Type);
-  var system = '你是鑫堡股份有限公司的業務開發信寫手。使用繁體中文，語氣專業、誠懇、簡潔，不誇大。只根據提供的官網文字談對方的能力，文字裡沒有寫的事一律不要編造。';
+  var system = '你是鑫堡股份有限公司的業務開發信寫手。使用繁體中文（台灣用語），開門見山：直接說明來信目的與可以配合的項目，不介紹對方公司、不寫贅詞。文字裡沒有的事一律不要編造。';
   var tpl = psMailTplFor_(cfg, rec, kind);
   var typeText = (psMailTplPick_(kind) && PS_MAIL_KIND_TEXT[kind]) || PS_MAIL_TYPE_TEXT[typeLetter] || '未分類（請依官網內容判斷是設備商還是製造商）';
   var samples = cfg.learn === 'off' ? [] : psMailSamples_(tpl.kind, PS_SAMPLE_USE);
   var learnText = samples.length ? '\n\n' + psMailSamplesText_(samples) : '';
+  var shortName = String(rec.Name).replace(/(股份)?有限公司$/, '');
   var shape = samples.length
-    ? '開頭、結尾、長度、段落數、語氣與用詞，一律比照上面「業務親自改寫後寄出的信」；'
-    : '以「' + String(rec.Name).replace(/(股份)?有限公司$/, '') + '團隊您好：」開頭；第二句「我是鑫堡股份有限公司的 ' + cfg.sender + '。」；約 300 到 450 字；';
+    ? '語氣與用詞比照上面「業務親自改寫後寄出的信」，結構與長度照寫法規定；'
+    : '以「' + shortName + '團隊您好：」開頭；第二句「我是鑫堡股份有限公司的 ' + cfg.sender + '，…（來信目的）」；';
+  var prev = String(opts.prevBody || '').replace(cfg.signature, '').trim();
+  var extra = String(opts.extra || '').trim();
   var prompt = '【鑫堡簡介與可提供項目】\n' + cfg.intro +
     '\n\n【寫信原則】\n' + cfg.strategy +
-    '\n\n【這類對象的信件範本：' + tpl.label + '】（照範本的架構、段落與重點寫，依對方官網內容把介紹與合作方式改得具體；範本沒提到、官網也沒寫的事不要編）\n主旨：' + tpl.subject + '\n正文：\n' + tpl.body +
+    '\n\n【這類對象的信件範本：' + tpl.label + '】（參考它的重點與語氣；依對方的設備 / 產品挑要條列的配合項目）\n主旨：' + tpl.subject + '\n正文：\n' + tpl.body +
     '\n\n【對方資料】\n公司名稱：' + rec.Name + '\n類型：' + typeText +
     (rec.Products ? '\n登記產品：' + String(rec.Products).slice(0, 200) : '') + (rec.Category ? '\n產業類別：' + String(rec.Category).slice(0, 120) : '') +
-    '\n\n【對方官網文字（節錄）】\n' + String(pageText || '').slice(0, PS_MAIL_TEXT_MAX) +
+    '\n\n【對方官網文字（節錄；只用來判斷推哪幾項，不要在信裡介紹對方）】\n' + (String(pageText || '').slice(0, PS_MAIL_TEXT_MAX) || '（讀不到官網，只依上面的名單資料與原本的草稿判斷）') +
+    (prev ? '\n\n【原本的草稿（業務不滿意，要照新的寫法重寫；只參考裡面跟對方有關的資訊）】\n' + prev.slice(0, 2000) : '') +
     learnText +
+    '\n\n' + psMailRulesText_(tpl.kind) +
+    (extra ? '\n\n【這次業務額外交代（優先照做，但不可違反「不編造」）】\n' + extra : '') +
     '\n\n【輸出格式】只輸出一行 JSON，不要加說明或 markdown：{"angle":"collab|equipment|factory|aoi","subject":"信件主旨","body":"信件正文"}\n' +
     'angle：collab = 有明確合作互補；equipment = 對方是設備商，主打 AOI 選配模組；factory = 對方是製造商 / 工廠，主打產線檢測；aoi = 沒有明確關聯，直接介紹 AOI 方案。\n' +
-    '正文要求：' + shape + '內容要說明從官網了解到對方的哪些能力或產品（要具體、只引用官網文字有的內容）、提出可合作或可導入的具體做法、邀請安排時間交流；段落之間空一行；不要寫署名與聯絡方式（系統會自動加上）；信裡有附上公司簡介 PDF 的話，可以提一句「附件為公司 AOI 檢測系統簡介」。';
+    '正文要求：' + shape + '照上面的寫法規定；段落之間空一行，條列項目之間不空行；主旨簡短寫出合作項目（不要放對方公司介紹）；可以提一句「附件為公司簡介」。';
   var failures = [];
   for (var i = 0; i < list.length; i++) {
     try {
@@ -13900,11 +13930,16 @@ function handleProspectMailPreview(body) {
   var generated = false;
   var hasDraft = !!o.MailBody;
   var pick = psMailTplPick_(body.tpl);
+  var fromSite = false;
   if (body.regen === true) {
     try {
-      var text = psMailSiteText_(o);
-      if (!text) throw new Error(o.Website ? '讀不到官網內容（網站打不開，或 robots.txt 不允許讀取），沒有可以參考的資料' : '這家還沒有官網，沒有可以參考的資料（可以先用「找官網與聯絡方式」）');
-      var d = psMailDraft_(o, text, pick);
+      var text = '';
+      try { text = psMailSiteText_(o); } catch (e0) { text = ''; }
+      // 參考原本的草稿：視窗裡目前的內容（業務可能改過）優先，沒有就用存著的草稿
+      var prevBody = psClean_(body.prevBody, 8000, true) || o.MailBody || '';
+      if (!text && !prevBody && !o.Products && !o.Category) throw new Error(o.Website ? '讀不到官網內容（網站打不開，或 robots.txt 不允許讀取），名單也沒有產品資料可以參考' : '這家還沒有官網，名單也沒有產品資料可以參考（可以先用「找官網與聯絡方式」，或直接在下面手寫）');
+      var d = psMailDraft_(o, text, pick, { extra: psClean_(body.extra, 500, true), prevBody: prevBody });
+      fromSite = !!text;
       psMailSaveDraft_(found.row, key, d);
       o.MailSubject = d.subject;
       o.MailBody = d.body;
@@ -13925,7 +13960,7 @@ function handleProspectMailPreview(body) {
   var att = psMailAttach_(cfg);
   var toList = psMailTo_(o);
   var more = psEmailList_(o.ExtraContacts).filter(function (x) { return toList.indexOf(x) < 0; });
-  return { success: true, to: toList.join(', '), moreEmails: more, name: o.Name, subject: o.MailSubject, body: o.MailBody, generated: generated, hasDraft: hasDraft, genError: genError, template: tplUsed, tplKind: pick || psMailTplKind_(o), tpls: PS_MAIL_TPLS, website: o.Website || '', draftAt: o.MailAt || '', sentAt: o.MailSentAt || '', attach: { configured: !!cfg.attach, ok: att.ok, name: att.name, message: att.message }, attaches: psMailAttachList_(cfg), attachDefault: psMailAttachDefault_(cfg, o, pick), peer: o.Peer || '', myEmail: psMyEmail_(body), fromName: cfg.fromName };
+  return { success: true, to: toList.join(', '), moreEmails: more, name: o.Name, subject: o.MailSubject, body: o.MailBody, generated: generated, fromSite: fromSite, hasDraft: hasDraft, genError: genError, template: tplUsed, tplKind: pick || psMailTplKind_(o), tpls: PS_MAIL_TPLS, website: o.Website || '', draftAt: o.MailAt || '', sentAt: o.MailSentAt || '', attach: { configured: !!cfg.attach, ok: att.ok, name: att.name, message: att.message }, attaches: psMailAttachList_(cfg), attachDefault: psMailAttachDefault_(cfg, o, pick), peer: o.Peer || '', myEmail: psMyEmail_(body), fromName: cfg.fromName };
 }
 
 /** 登入者自己的 Email（測試寄出的預設收件人）。 */
@@ -14092,6 +14127,82 @@ function handleProspectMailSampleDelete(body) {
 /** 寄出開發信後的開發狀態：還沒處理的變「開發中」（「已聯絡」留給雙方真的聯繫上）；已經往後走的不動（回 null）。 */
 function psMailStage_(o) {
   return !o.Stage || o.Stage === PS_STAGES[0] ? '開發中' : null;
+}
+
+// ---- 批次重寫開發信：勾選的公司用 AI 照新的寫法重寫草稿（讀官網＋原本的草稿＋這次額外交代） ----
+var PS_REWRITE_MAX = 10; // 一次請求最多幾家（每家要讀官網＋AI，約 10～30 秒；前端分批送）
+var PS_REWRITE_MS = 200000; // 一次請求最多跑這麼久，剩下的回 later 讓前端再送（Apps Script 單次上限 6 分鐘）
+
+/**
+ * body.keys：要重寫的公司；body.extra：這次額外交代（例如「主旨都改成…」，可空白）；body.tpl：指定款式（空白＝依每家類型）。
+ * 已寄出、拒絕聯絡、隱藏的略過；讀不到官網時改用名單資料與原本的草稿寫，連這些都沒有才略過（nosource）。
+ * 回 { results: [{ key, name, status: ok | sent | optout | hidden | nosource | error | later | notfound, message }] }。
+ */
+function handleProspectMailRewrite(body) {
+  if (body.plan === true) return psRewritePlan_(body);
+  var keys = psList_(body.keys, PS_REWRITE_MAX + 1);
+  if (!keys.length) return { success: false, message: '沒有勾選任何公司' };
+  if (keys.length > PS_REWRITE_MAX) return { success: false, message: '一次最多 ' + PS_REWRITE_MAX + ' 家，請分批送' };
+  if (!botAiList_().length) return { success: false, message: '還沒有設定 AI 模型：請到「BOT 設定 → AI 模型」填入 API Key' };
+  var extra = psClean_(String(body.extra || ''), 500, true);
+  var pick = psMailTplPick_(body.tpl);
+  var sh = psSheet_(false);
+  if (!sh || sh.getLastRow() < 2) return { success: false, message: '名單庫還是空的' };
+  var t0 = Date.now();
+  var results = keys.map(function (key) {
+    var found = psFindRow_(sh, key);
+    if (!found) return { key: key, name: '', status: 'notfound' };
+    var o = found.obj;
+    var out = { key: o.Key, name: o.Name };
+    if (o.Hidden) return (out.status = 'hidden'), out;
+    if (o.Optout) return (out.status = 'optout'), out;
+    if (o.MailSentAt) return (out.status = 'sent'), out;
+    if (Date.now() - t0 > PS_REWRITE_MS) return (out.status = 'later'), out;
+    try {
+      var text = '';
+      try { text = psMailSiteText_(o); } catch (e) { text = ''; }
+      if (!text && !o.MailBody && !o.Products && !o.Category) return (out.status = 'nosource'), out;
+      var d = psMailDraft_(o, text, pick, { extra: extra, prevBody: o.MailBody });
+      psMailSaveDraft_(found.row, o.Key, d);
+      out.status = 'ok';
+      out.subject = d.subject;
+      out.fromSite = !!text;
+    } catch (e) {
+      out.status = 'error';
+      out.message = String(e.message || e).slice(0, 160);
+    }
+    return out;
+  });
+  return { success: true, results: results };
+}
+
+/**
+ * 「符合條件的全部」要重寫時：照目前的篩選，取前 PS_REWRITE_PLAN_MAX 家可以重寫的（沒寄過、沒標拒絕聯絡；隱藏的篩選本來就不含）。
+ * body.since（yyyy-MM-dd HH:mm）：跳過這個時間之後已重寫過的（接續上一批用）。
+ * 回 { keys, matched: 符合篩選的總數, eligible: 其中還要重寫的總數, skipped: { sent, optout, done }, now: 伺服器現在時間 }。
+ */
+var PS_REWRITE_PLAN_MAX = 200;
+function psRewritePlan_(body) {
+  var sh = psSheet_(false);
+  if (!sh || sh.getLastRow() < 2) return { success: false, message: '名單庫還是空的' };
+  var res = psMatch_(sh, Object.assign({}, body.filter || {}, { _user: body._user }));
+  var n = sh.getLastRow() - 1;
+  var keyCol = psColVals_(sh, 1, n);
+  var optCol = psColVals_(sh, psCol_('Optout'), n);
+  var sentCol = psColVals_(sh, psCol_('MailSentAt'), n);
+  var since = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(String(body.since || '')) ? String(body.since) : '';
+  var atCol = since ? psColVals_(sh, psCol_('MailAt'), n) : null;
+  var keys = [];
+  var eligible = 0;
+  var skipped = { sent: 0, optout: 0, done: 0 };
+  res.hits.forEach(function (i) {
+    if (optCol[i]) return skipped.optout++;
+    if (sentCol[i]) return skipped.sent++;
+    if (atCol && atCol[i] >= since) return skipped.done++; // 上一批（since 之後）已經重寫過的
+    eligible++;
+    if (keys.length < PS_REWRITE_PLAN_MAX) keys.push(keyCol[i]);
+  });
+  return { success: true, keys: keys, matched: res.hits.length, eligible: eligible, skipped: skipped, max: PS_REWRITE_PLAN_MAX, now: nowStr() };
 }
 
 // ---- 批次寄信：勾選的公司各自寄出名單上存好的開發信 ----
@@ -15011,7 +15122,9 @@ function handleClaudeApi(body) {
       var tpls = PS_MAIL_TPLS.map(function (t) {
         return { key: t.key, label: t.label, subject: cfg[psTplField_(t.key, 'subject')], body: cfg[psTplField_(t.key, 'body')] };
       });
-      return { success: true, cfg: { sender: cfg.sender, intro: cfg.intro, strategy: cfg.strategy, signature: cfg.signature, templates: tpls, learn: cfg.learn !== 'off', samples: cfg.learn === 'off' ? [] : psMailSamples_('', 6) } };
+      var rules = {};
+      PS_MAIL_TPLS.forEach(function (t) { rules[t.key] = psMailRulesText_(t.key); });
+      return { success: true, cfg: { sender: cfg.sender, intro: cfg.intro, strategy: cfg.strategy, signature: cfg.signature, templates: tpls, rules: rules, learn: cfg.learn !== 'off', samples: cfg.learn === 'off' ? [] : psMailSamples_('', 6) } };
     }
     if (op === 'importCheck') return handleProspectImportCheck({ rows: body.rows });
     if (op === 'import') return claudeImport_(body);

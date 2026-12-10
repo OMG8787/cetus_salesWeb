@@ -258,6 +258,8 @@
       <label class="ps-label" for="psm-test-to">測試寄出（先寄給自己看客戶收到的樣子；可以填多個信箱，用逗號分開；不算已寄出、不記聯繫紀錄）</label>
       <div class="psm-test-row"><input id="psm-test-to" type="text" maxlength="600" placeholder="你的信箱（多個用逗號分開）" /><button type="button" class="ps-btn" id="psm-test" onclick="testMail()">🧪 測試寄出</button></div>
     </div>
+    <label class="ps-label" for="psm-extra">一鍵生成文案的額外要求（可空白；AI 重寫時會參考上面目前的內容）</label>
+    <input id="psm-extra" maxlength="500" placeholder="例如：主旨寫「GIVI 光學尺合作」、多提運動控制" />
     <div class="pcv-btns" style="margin-top:10px;">
       <button type="button" class="ps-btn ps-btn-primary" id="psm-send" onclick="sendMail()">📨 確認寄出</button>
       <button type="button" class="ps-btn" id="psm-draft" onclick="saveMailDraft()" title="放進 Gmail 草稿匣，不會寄出">📝 存成 Gmail 草稿</button>
@@ -377,6 +379,6 @@
 <script src="alerts.js?v=20261112d"></script>
 <script src="prospects-lib.js?v=20261118a"></script>
 <script src="cardpeople.js?v=20261119a"></script>
-<script src="prospects.js?v=20261209b"></script>
+<script src="prospects.js?v=20261210b"></script>
 </body>
 </html>

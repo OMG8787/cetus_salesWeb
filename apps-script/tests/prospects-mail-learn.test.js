@@ -61,7 +61,7 @@ ok(p.indexOf('約 300 到 450 字') < 0 && /比照上面「業務親自改寫後
 // 4. 關掉學習
 ctx.handleProspectMailCfgSave({ cfg: Object.assign({}, ctx.psMailCfg_(), { learn: 'off' }) });
 call('handleProspectMailPreview', { key: b.Key, row: b.RowIndex, regen: true });
-ok(prompts[prompts.length - 1].indexOf('業務親自改寫') < 0 && /約 300 到 450 字/.test(prompts[prompts.length - 1]), '關閉「參考我改過的信」：提示詞不帶範例');
+ok(prompts[prompts.length - 1].indexOf('業務親自改寫') < 0 && /乙自動化團隊您好：」開頭/.test(prompts[prompts.length - 1]) && /80～180 字/.test(prompts[prompts.length - 1]), '關閉「參考我改過的信」：提示詞不帶範例，改用固定開頭與寫法規定的長度');
 ctx.handleProspectMailCfgSave({ cfg: Object.assign({}, ctx.psMailCfg_(), { learn: 'on' }) });
 ok(ctx.psMailCfg_().learn === 'on', '重新開啟');
 

@@ -492,13 +492,14 @@ function renderBulk() {
     return;
   }
   // 勾選變動會重畫這一列：先記下已經選好的動作與選項，重畫後放回去
-  const keep = ['ps-bulk-action', 'ps-bulk-stage', 'ps-bulk-type', 'ps-bulk-attach', 'ps-bulk-tag'].map((id) => [id, (document.getElementById(id) || {}).value]);
+  const keep = ['ps-bulk-action', 'ps-bulk-stage', 'ps-bulk-type', 'ps-bulk-attach', 'ps-bulk-tag', 'ps-bulk-rw-tpl', 'ps-bulk-rw-extra'].map((id) => [id, (document.getElementById(id) || {}).value]);
   const canAll = !selectAllMatching && data.total > data.rows.length && data.rows.length > 0 && data.rows.every((r) => selected.has(r.Key));
   el.style.display = '';
   el.innerHTML = `<span>已選 <b>${n.toLocaleString()}</b> 筆${selectAllMatching ? '（符合目前條件的全部）' : ''}</span>
     ${canAll ? `<button type="button" class="btn-mini" onclick="pickAllMatching()">改選符合條件的全部 ${data.total.toLocaleString()} 筆</button>` : ''}
     <select id="ps-bulk-action" onchange="onBulkAction()">
       <option value="">選擇要對勾選公司做的事…</option>
+      <option value="rewrite">✨ 重寫開發信（AI 照新的寫法重寫草稿）</option>
       <option value="mail">✉️ 寄信（寄出各家存好的開發信）</option>
       ${state.hidden ? '<option value="unhide">↩ 取消隱藏</option>' : '<option value="hide">🙈 隱藏（不是客戶）</option>'}
       ${canDelete() ? '<option value="delete">🗑 刪除</option>' : ''}
@@ -535,6 +536,10 @@ function onBulkAction() {
   else if (act === 'mail')
     extra.innerHTML =
       '<select id="ps-bulk-attach" title="附件"><option value="auto">附件：依每家類型自動選</option><option value="equip">附件：設備商推 AOI</option><option value="user">附件：一般客戶 AOI</option><option value="supplier">附件：供應廠商</option><option value="motion">附件：運動控制客戶</option><option value="none">不附檔案</option></select>';
+  else if (act === 'rewrite')
+    extra.innerHTML =
+      '<select id="ps-bulk-rw-tpl" title="用哪一款寫"><option value="">款式：依每家類型（同業 / 設備商 / 一般客戶）</option><option value="peer">全部當同業寫</option><option value="equip">全部當設備商寫</option><option value="user">全部當一般客戶寫</option><option value="other">全部用公版</option></select>' +
+      '<input id="ps-bulk-rw-extra" maxlength="500" placeholder="這次額外要求（可空白），例如：主旨都寫「GIVI 光學尺合作」" style="width:320px;display:inline-block;margin:0;" />';
   else extra.innerHTML = '';
   document.getElementById('ps-bulk-run').classList.toggle('ps-danger', act === 'delete');
 }
@@ -544,8 +549,77 @@ function runBulk() {
   const act = document.getElementById('ps-bulk-action').value;
   if (!act) return alert('請先選擇要執行的動作');
   if (act === 'mail') return bulkMail();
+  if (act === 'rewrite') return bulkRewrite();
   if (act === 'delete') return bulkDelete();
   return applyBulk(act);
+}
+
+const PS_REWRITE_CHUNK = 3; // 每家要讀官網＋AI（約 10～30 秒），一次送 3 家
+const PS_REWRITE_LIMIT = 200;
+let rwLast = null; // 上一次「符合條件的全部」重寫：{ filter, at（伺服器時間）}，接續用
+const PS_REWRITE_SKIP = { sent: '已經寄過（不重寫）', optout: '拒絕聯絡', hidden: '隱藏名單', nosource: '沒有官網、名單資料也不夠，無法寫', notfound: '找不到（可能已被刪除）' };
+
+/**
+ * 批次重寫開發信：勾選的公司用 AI 照新的寫法（直接說明目的＋可配合項目＋問候，不介紹對方公司）重寫草稿。
+ * 原本的草稿會被取代（已寄出的不動）；分批送、顯示進度；寫好後到各家「✉️ 預覽/寄信」看，或直接用批次寄信。
+ */
+async function bulkRewrite() {
+  let keys = [...selected];
+  let planNote = '';
+  let planStamp = null;
+  if (selectAllMatching) {
+    // 符合條件的全部：伺服器照目前篩選取前 200 家可以重寫的（已寄過、拒絕聯絡的不算）
+    // 接續上一批：同一個篩選、今天做過的，可以跳過那一批開始後已經重寫的
+    const fkey = JSON.stringify(filterBody());
+    let since = '';
+    if (rwLast && rwLast.filter === fkey && confirm(`這個篩選在 ${rwLast.at} 重寫過一批。\n按「確定」= 跳過那之後已經重寫過的，接著做還沒做的\n按「取消」= 從頭重寫`)) since = rwLast.at;
+    const p = await callApi('prospectMailRewrite', { plan: true, filter: filterBody(), since });
+    if (!p || !p.success) return;
+    if (!p.keys.length) return alert(`符合條件的 ${p.matched.toLocaleString()} 家都不用重寫（已寄過 ${p.skipped.sent}、拒絕聯絡 ${p.skipped.optout}${p.skipped.done ? '、這批已重寫 ' + p.skipped.done : ''}）`);
+    keys = p.keys;
+    planStamp = { filter: fkey, at: since || p.now };
+    const left = p.eligible - keys.length;
+    planNote = `\n・符合條件 ${p.matched.toLocaleString()} 家，還要重寫 ${p.eligible.toLocaleString()} 家（已寄過 ${p.skipped.sent}、拒絕聯絡 ${p.skipped.optout}${p.skipped.done ? '、這批已重寫 ' + p.skipped.done : ''} 略過）${left > 0 ? `\n・這次先做前 ${keys.length} 家，剩 ${left.toLocaleString()} 家：做完再執行一次，選「接著做」就會續做` : ''}`;
+  }
+  if (!keys.length) return;
+  if (keys.length > PS_REWRITE_LIMIT) return alert('重寫開發信一次最多 ' + PS_REWRITE_LIMIT + ' 家，請減少勾選');
+  const tpl = document.getElementById('ps-bulk-rw-tpl').value;
+  const extraText = document.getElementById('ps-bulk-rw-extra').value.trim();
+  const mins = Math.max(1, Math.round((keys.length * 20) / 60));
+  if (!confirm(`用 AI 重寫 ${keys.length} 家的開發信草稿？\n・每家會重讀官網，照新的寫法（直接說明來信目的＋可配合的項目＋一句問候，不介紹對方公司）重寫\n・原本存的草稿會被取代；已經寄出的不會動\n・大約要 ${mins} 分鐘，過程中請不要關閉這一頁${planNote}${extraText ? '\n\n這次額外要求：' + extraText : ''}`)) return;
+
+  const msg = document.getElementById('ps-bulk-msg');
+  const runBtn = document.getElementById('ps-bulk-run');
+  runBtn.disabled = true;
+  let queue = keys.slice();
+  const done = { ok: 0, noSite: 0, skip: {}, fail: [] };
+  let tries = 0;
+  while (queue.length && tries < keys.length * 3) {
+    tries++;
+    const batch = queue.slice(0, PS_REWRITE_CHUNK);
+    queue = queue.slice(PS_REWRITE_CHUNK);
+    msg.textContent = `AI 重寫中… 已完成 ${done.ok} / ${keys.length}`;
+    const r = await callApi('prospectMailRewrite', { keys: batch, tpl, extra: extraText }, { silent: true });
+    if (!r || !r.success) {
+      done.fail.push('（這一批 ' + batch.length + ' 家）' + ((r && r.message) || '連線失敗'));
+      if (r && /AI 模型/.test(r.message || '')) break; // 沒設定 AI：後面也不會成功
+      continue;
+    }
+    r.results.forEach((x) => {
+      if (x.status === 'ok') {
+        done.ok++;
+        if (!x.fromSite) done.noSite++;
+      } else if (x.status === 'later') queue.push(x.key);
+      else if (x.status === 'error') done.fail.push(`${x.name}：${x.message || '失敗'}`);
+      else done.skip[x.status] = (done.skip[x.status] || 0) + 1;
+    });
+  }
+  runBtn.disabled = false;
+  msg.textContent = '';
+  if (planStamp) rwLast = planStamp;
+  await load();
+  const skips = Object.keys(done.skip).map((k) => `・${PS_REWRITE_SKIP[k] || k}：${done.skip[k]} 家（略過）`);
+  alert(`已重寫 ${done.ok} 封開發信草稿${done.noSite ? `（其中 ${done.noSite} 家讀不到官網，依名單資料與原本的草稿寫）` : ''}。\n可以按各家的「✉️ 預覽/寄信」看內容，確認後再寄。${skips.length ? '\n\n' + skips.join('\n') : ''}${done.fail.length ? '\n\n失敗：\n' + done.fail.slice(0, 15).join('\n') + (done.fail.length > 15 ? `\n…還有 ${done.fail.length - 15} 家` : '') : ''}`);
 }
 
 const PS_MAIL_BULK_CHUNK = 20;
@@ -1263,7 +1337,7 @@ async function openMail(i) {
   peer.style.display = r.Peer ? '' : 'none';
   peer.textContent = r.Peer ? '⚠️ 可能是同業：' + r.Peer + '（信件以硬體採購 / 軟體客製 / 合作為主）' : '';
   document.getElementById('psm-state').textContent = '讀取中…';
-  ['psm-to', 'psm-subject', 'psm-body'].forEach((id) => (document.getElementById(id).value = ''));
+  ['psm-to', 'psm-subject', 'psm-body', 'psm-extra'].forEach((id) => (document.getElementById(id).value = ''));
   renderMoreEmails([]);
   document.getElementById('psm-msg').textContent = '';
   document.getElementById('psm-attach-sel').innerHTML = '';
@@ -1276,7 +1350,7 @@ async function openMail(i) {
 }
 
 function setMailBusy(b) {
-  ['psm-send', 'psm-test', 'psm-draft', 'psm-regen', 'psm-tpl', 'psm-copy'].forEach((id) => (document.getElementById(id).disabled = b));
+  ['psm-send', 'psm-test', 'psm-draft', 'psm-regen', 'psm-tpl', 'psm-copy', 'psm-extra'].forEach((id) => (document.getElementById(id).disabled = b));
 }
 
 // 業務手動選的信件版本（空白 = 依名單自動選）；切換只換這封信，不改名單類型
@@ -1313,6 +1387,10 @@ async function loadMail(regen, useTpl) {
   const row = mailRow;
   const q = { key: row.Key, row: row.RowIndex, regen: !!regen };
   if (mailTplPicked && (regen || useTpl)) q.tpl = mailTplPicked;
+  if (regen) {
+    q.extra = document.getElementById('psm-extra').value.trim();
+    q.prevBody = document.getElementById('psm-body').value.trim(); // 視窗裡目前的內容（可能改過）給 AI 參考
+  }
   const res = await callApi('prospectMailPreview', q, { silent: true });
   if (mailRow !== row) return; // 視窗已經換成別家
   if (!res || !res.success) {
@@ -1331,7 +1409,8 @@ async function loadMail(regen, useTpl) {
   tplSel.dataset.cur = res.tplKind || '';
   const st = [];
   mailHasDraft = !!res.hasDraft;
-  if (res.generated) st.push('✨ 已依官網內容產生草稿（' + (res.tpls || []).filter((t) => t.key === res.tplKind).map((t) => t.label)[0] + '），請確認後再寄出');
+  if (res.generated && !res.fromSite) st.push('✨ 讀不到官網，已依名單資料與原本的內容產生草稿（' + (res.tpls || []).filter((t) => t.key === res.tplKind).map((t) => t.label)[0] + '），請確認後再寄出');
+  else if (res.generated) st.push('✨ 已依官網內容產生草稿（' + (res.tpls || []).filter((t) => t.key === res.tplKind).map((t) => t.label)[0] + '），請確認後再寄出');
   else if (res.template) st.push('📄 已套用模板「' + res.template + '」，可直接改，或按「✨ 一鍵生成文案」讓 AI 照這個版本依官網改寫' + (res.hasDraft ? '（原本存的草稿還在，沒寄出前不會被蓋掉）' : ''));
   else if (res.draftAt) st.push('草稿產生於 ' + res.draftAt);
   else if (!res.hasDraft && !res.genError) st.push('還沒有文案：按「✨ 一鍵生成文案」讀官網用 AI 寫一封（約 10～30 秒），或直接在下面手寫');

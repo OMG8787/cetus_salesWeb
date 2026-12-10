@@ -102,9 +102,10 @@ ok(r.success && !r.generated && /AI 都失敗/.test(r.genError) && r.genError.in
 aiStatus = 200;
 r = call('handleProspectMailPreview', { key: optRow.Key, row: optRow.RowIndex });
 ok(!r.success && /拒絕聯絡/.test(r.message), '標了拒絕聯絡 → 不能預覽 / 寄信');
-const nosite = find('沒官網');
+call('handleProspectImport', { source: '測試', rows: [rec('無站點機械有限公司', { RegNo: 'M9', TaxId: '20000009' })] });
+const nosite = find('無站點');
 r = call('handleProspectMailPreview', { key: nosite.Key, row: nosite.RowIndex, regen: true });
-ok(r.success && !r.generated && /還沒有官網/.test(r.genError), '沒有官網：說明原因，仍可手寫');
+ok(r.success && r.generated && r.fromSite === false, '沒有官網但有產業分類：依名單資料照樣寫（不再直接失敗）');
 
 // ---- 寄出 ----
 const before = call('handleProspectLogs', { key: a.Key }).logs.length;
@@ -275,9 +276,9 @@ r = call('handleProspectMailSend', { key: mc.Key, row: mc.RowIndex, to: 'sales@m
 ok(r.success && sent[nb2].to === 'sales@multi.com.tw,qa@multi.com.tw', '確認寄出：頓號分隔也會寄給全部');
 
 // ---- 信件模板（4 款）：依同業 / 設備商 / 一般使用者 / 其他自動選 ----
-ok(/設備商（推軟硬體整合/.test(prompt1) && /視覺整合合作夥伴/.test(prompt1), '給 AI 的提示：附上這類對象（設備商）的信件範本');
+ok(/設備商（AOI、運動控制、光學尺都推/.test(prompt1) && /設備選配模組/.test(prompt1), '給 AI 的提示：附上這類對象（設備商）的信件範本');
 cfg = call('handleProspectMailCfg', {});
-ok(cfg.tpls.length === 4 && ['peer', 'equip', 'user', 'other'].every((k) => cfg.tpls.some((t) => t.key === k)) && /相機、鏡頭、光源/.test(cfg.cfg.tplPeerBody) && /運動控制/.test(cfg.cfg.tplPeerBody) && /視覺整合/.test(cfg.cfg.tplEquipBody) && /外觀瑕疵/.test(cfg.cfg.tplUserBody) && cfg.cfg.tplOtherSubject, '預設 4 款模板：同業推相機鏡頭光源＋運動控制、設備商自薦整合商、一般客戶介紹視覺能做的事、公版');
+ok(cfg.tpls.length === 4 && ['peer', 'equip', 'user', 'other'].every((k) => cfg.tpls.some((t) => t.key === k)) && /相機、鏡頭、光源/.test(cfg.cfg.tplPeerBody) && /運動控制/.test(cfg.cfg.tplPeerBody) && /選配模組/.test(cfg.cfg.tplEquipBody) && /GIVI/.test(cfg.cfg.tplEquipBody) && /GIVI/.test(cfg.cfg.tplPeerBody) && /外觀瑕疵/.test(cfg.cfg.tplUserBody) && cfg.cfg.tplOtherSubject, '預設 4 款模板：同業推運動控制＋GIVI（附帶相機鏡頭光源）、設備商全推（AOI 選配＋運動控制＋GIVI）、一般客戶介紹視覺能做的事、公版');
 ok(ctx.psMailTplKind_({ Peer: '也做 AOI', Type: '設備商' }) === 'peer' && ctx.psMailTplKind_({ Type: '設備商' }) === 'equip' && ctx.psMailTplKind_({ Type: '一般使用者' }) === 'user' && ctx.psMailTplKind_({}) === 'other', '選模板：同業優先，其次設備商 / 一般使用者，其他用公版');
 call('handleProspectImport', { source: '模板測試', rows: [
   rec('模板同業視覺股份有限公司', { RegNo: 'T1', Email: 'a@t1.com.tw', Type: '設備商', Peer: '本身也賣 AOI' }),
@@ -289,11 +290,12 @@ const tp = (q) => { const x = find(q); return call('handleProspectMailPreview', 
 r = tp('模板同業');
 ok(r.success && !r.hasDraft && /同業/.test(r.template) && /相機、鏡頭、光源/.test(r.body) && /^模板同業視覺團隊您好/.test(r.body) && /Austin/.test(r.body) && r.body.endsWith(call('handleProspectMailCfg', {}).cfg.signature) && r.subject === ctx.PS_MAIL_DEFAULTS.tplPeerSubject, '沒有草稿：同業套同業模板，換上公司簡稱、寄件人，接署名');
 r = tp('模板設備');
-ok(/設備商/.test(r.template) && /專精於點膠機/.test(r.body) && /視覺整合合作夥伴/.test(r.body), '設備商模板：{產品} 換成名單產品的第一項');
+ok(/設備商/.test(r.template) && /選配模組/.test(r.body) && r.body.indexOf('專精於') < 0, '設備商模板：不介紹對方公司，直接條列可配合的項目');
+ok(ctx.psMailTplFor_(Object.assign({}, ctx.psMailCfg_(), { tplEquipBody: '了解到貴公司專精於{產品}' }), { Name: 'X 股份有限公司', Type: '設備商', Products: '點膠機、塗佈機' }).body === '了解到貴公司專精於點膠機', '自訂模板仍可用 {產品}：換成名單產品的第一項');
 r = tp('模板工廠');
-ok(/一般客戶/.test(r.template) && /生產射出成型零件/.test(r.body) && /外觀瑕疵檢測/.test(r.body), '一般客戶模板');
+ok(/一般客戶/.test(r.template) && /外觀瑕疵檢測/.test(r.body) && r.body.indexOf('射出成型零件') < 0, '一般客戶模板：直接條列 AOI 能做的事，不複述對方產品');
 r = tp('模板其他');
-ok(/公版/.test(r.template) && /AOI 可處理的項目/.test(r.body) && !/\{/.test(r.body), '其他用公版；沒有留下未替換的 {變數}');
+ok(/公版/.test(r.template) && /AOI 視覺檢測/.test(r.body) && !/\{/.test(r.body), '其他用公版；沒有留下未替換的 {變數}');
 ok(find('模板其他').HasMail === 0, '套模板只是預覽，不會自動存成草稿');
 const cfgNow = call('handleProspectMailCfg', {}).cfg;
 const sigNow = cfgNow.signature;
@@ -312,7 +314,7 @@ const tpx = (q, extra) => { const x = find(q); return call('handleProspectMailPr
 r = tpx('模板工廠');
 ok(r.tplKind === 'user' && r.tpls.length === 4, '預覽回傳目前用的款式與 4 款清單');
 r = tpx('模板工廠', { tpl: 'equip' });
-ok(r.tplKind === 'equip' && /設備商/.test(r.template) && /視覺整合合作夥伴/.test(r.body) && /^模板工廠團隊您好/.test(r.body) && r.attachDefault === 'equip', '切換成設備商模板：內文換成設備商版、附件預設跟著換');
+ok(r.tplKind === 'equip' && /設備商/.test(r.template) && /選配模組/.test(r.body) && /^模板工廠團隊您好/.test(r.body) && r.attachDefault === 'equip', '切換成設備商模板：內文換成設備商版、附件預設跟著換');
 r = tpx('模板工廠', { tpl: 'peer' });
 ok(r.tplKind === 'peer' && /相機、鏡頭、光源/.test(r.body), '也可以切成同業模板');
 r = tpx('模板工廠', { tpl: 'xxx' });

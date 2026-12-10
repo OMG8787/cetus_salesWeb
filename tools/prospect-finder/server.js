@@ -122,13 +122,20 @@ function mailPrompt(mc) {
   return [
     '## 開發信草稿（每一家都要寫 mailTemplate / mailSubject / mailBody）',
     '1. 選模板：peerRisk 為 true → peer；自己蓋機台、可整合視覺的設備商 → equip；自己工廠要用檢測的製造業 → user；判斷不了 → other。',
-    '2. 以選到的模板為骨架，保留它的重點與語氣；依你在官網查到的產品、製程，改寫 1～2 句讓信是針對這家寫的。',
+    '2. 以選到的模板為骨架，保留它的重點與語氣；官網查到的產品、製程只用來挑要條列哪幾項配合項目，不要在信裡介紹對方公司。',
     `3. {公司} 換成對方公司簡稱（照官網寫法，不可自己翻譯）、{寄件人} 換成「${mc.sender || '鑫堡業務'}」、{產品} 換成對方的產品。`,
     '4. 不要寫署名（系統會自動接在最後）；不可捏造合作案例、客戶名稱、數字或對方沒寫的需求。繁體中文（台灣用語）。',
     '',
     '### 模板',
     tpls,
-  ].concat(mailSamplesPrompt(mc)).join('\n');
+  ].concat(mailSamplesPrompt(mc), mailRulesPrompt(mc)).join('\n');
+}
+
+/** 系統的開發信寫法規定（Code.gs 的 PS_MAIL_RULES / PS_MAIL_PUSH，各款一份）：跟模板、範例衝突時以這裡為準。舊版 Code.gs 沒有就不加。 */
+function mailRulesPrompt(mc) {
+  const rules = mc.rules && typeof mc.rules === 'object' ? mc.rules : null;
+  if (!rules) return [];
+  return ['', '### 寫法規定（最優先，依選到的模板款式套用）', ...Object.keys(rules).map((k) => `#### ${k}\n${rules[k]}`)];
 }
 
 /** 業務親自改過再寄出的信（系統「學習範例」）：寫信時照這些信的寫法，比模板優先。 */
