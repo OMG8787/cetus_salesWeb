@@ -117,7 +117,7 @@ const cfg = ctx.psMailCfg_();
 ok(['peer', 'equip', 'user', 'other'].every((k) => cfg[ctx.psTplField_(k, 'body')].indexOf('專注於') < 0 && cfg[ctx.psTplField_(k, 'body')].indexOf('了解到貴公司') < 0), '預設模板：沒有「鑫堡專注於」「了解到貴公司」');
 
 // 技術與能力清單：預設就有、帶進提示詞，條列只能從清單挑；可以在寄信設定改；推薦理由回給業務看
-ok(/尺寸量測 →/.test(cfg.capabilities) && /GIVI/.test(cfg.capabilities), '預設的技術與能力清單');
+ok(/尺寸量測 →/.test(cfg.capabilities) && /GIVI/.test(cfg.capabilities) && /FAU 光纖端面檢測/.test(cfg.capabilities) && /CPO 光纖對位/.test(cfg.capabilities), '預設的技術與能力清單（含 FAU、CPO 先進封裝）');
 pv = call('handleProspectMailPreview', { key: b.Key, row: b.RowIndex, regen: true });
 p = prompts[prompts.length - 1];
 ok(/【鑫堡技術與能力清單】/.test(p) && p.indexOf('定位辨識／對位 →') > -1 && /只能從【鑫堡技術與能力清單】挑/.test(p) && /"reason"/.test(p), '提示詞帶能力清單、只能從清單挑、要輸出推薦理由');
