@@ -59,7 +59,7 @@ frontend/
 ├── calc.js                       只有 calc.html 用
 ├── evalreport.js                 只有 evalreport.html 用（編輯畫面）
 ├── evalreport-render.js          評估報告的版面與輸出 HTML（evalreport.html 用）
-├── evalreport-annotate.js        圖片標註視窗（遮蓋型號＝智慧消除文字／浮水印並補回背景、編號、文字、箭頭、框線、手繪；用 Fabric.js，開啟時才從 CDN 載入；評估報告與客戶替代方案建議共用）
+├── evalreport-annotate.js        圖片標註視窗（遮蓋型號＝智慧消除文字／浮水印並補回背景（範例式補圖，格線、虛線會接回去）、編號、文字、箭頭、框線、手繪；用 Fabric.js，開啟時才從 CDN 載入；評估報告與客戶替代方案建議共用）
 ├── cases.js                       只有 cases.html 用
 ├── casenotes.js                   案件進度與草稿助手（cases.html 的案件詳情：三格更新紀錄、AI 整理目前狀況、給設備商／客戶的草稿）
 ├── quote.js                        只有 quote.html 用

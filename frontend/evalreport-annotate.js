@@ -109,17 +109,22 @@ function annotSampleBg(imgEl, x, y, w, h) {
 }
 
 // ---------- 「遮蓋型號」的智慧消除：挖掉文字、用周圍背景補回去（純 JS，不用額外套件） ----------
-// 做法：①找出框內「跟框外背景顏色都不像」的像素＝文字（智慧去字），或整個框都重建（整塊補背景）
-//       ②在附近找一塊紋理最像的背景搬過來（像修圖的仿製印章），再用周圍顏色把亮度 / 漸層差補平（Poisson 式融合）
-//       ③附近找不到合適的就用周圍像素由外往內一圈圈推進補色（Telea 式），再加上跟周圍一樣的雜訊顆粒，避免一塊糊糊的
+// 做法：①找出框內的文字像素（智慧去字：框外一圈「常見」的顏色才算背景，所以跟旁邊細線同色的字也會挖掉），或整個框都重建（整塊補背景）
+//       ②範例式補圖（Criminisi, Pérez, Toyama 2004「Region Filling and Object Removal by Exemplar-Based Image Inpainting」）：
+//         先補「有線條穿進來」的邊緣（優先度＝可信度 × 線條強度），每次從附近找一小塊最像的背景貼上，
+//         所以格線、虛線、實線會沿原方向接過去，不會糊成一團
+//       ③附近完全找不到可用的背景（圖太小）才用周圍像素由外往內推進補色
 const ANNOT_COVER_MODES = [
   ['smart', '智慧去字（挖掉文字，補回背景）'],
   ['block', '整塊補背景（淡浮水印 / 整片重建）'],
   ['solid', '純色覆蓋（舊做法）'],
 ];
-const ANNOT_FILL_R = 3; // 補色時參考周圍幾 px
+const ANNOT_FILL_R = 3; // 推進補色時參考周圍幾 px
+const ANNOT_PATCH_R = 4; // 範例式補圖每次貼的小塊半徑（9×9）
+const ANNOT_GUIDE_W = 0.15; // 要貼進去的那一半跟平滑估計的差，算進比對分數的比重
+const ANNOT_MAX_CANDS = 12000; // 每次最多比對幾個來源位置（太多就跳著比，再在最佳附近細找）
 
-/** 框內「文字」像素：跟框外一圈所有顏色都差超過 tol 的算文字，再往外擴 2px 吃掉字邊的反鋸齒；字太少或太多回傳 null（改整塊重建）。 */
+/** 框內「文字」像素：跟框外一圈「常見顏色」都差超過 tol、而且整串沒碰到框邊的算文字（延伸到框外的線保留），再往外擴 2px 吃掉字邊的反鋸齒；字太少或太多回傳 null（改整塊重建）。 */
 function annotTextMask(d, w, h, r, tol) {
   const g = 3;
   const ring = [];
@@ -130,23 +135,46 @@ function annotTextMask(d, w, h, r, tol) {
     }
   }
   if (!ring.length) return null;
-  const step = Math.max(1, Math.floor(ring.length / 400));
+  const step = Math.max(1, Math.floor(ring.length / 600));
   const ref = [];
   for (let k = 0; k < ring.length; k += step) ref.push(d[ring[k]], d[ring[k] + 1], d[ring[k] + 2]);
+  const minHits = Math.max(2, Math.ceil((ref.length / 3) * 0.04)); // 框外至少 4% 是這個顏色才算背景
   const t2 = tol * tol;
   const raw = new Uint8Array(w * h);
   let n = 0;
   for (let y = r.y; y < r.y + r.h; y++) {
     for (let x = r.x; x < r.x + r.w; x++) {
       const i = (y * w + x) * 4;
-      let bgLike = false;
-      for (let j = 0; j < ref.length; j += 3) {
+      let hits = 0;
+      for (let j = 0; j < ref.length && hits < minHits; j += 3) {
         const a = d[i] - ref[j];
         const b = d[i + 1] - ref[j + 1];
         const c = d[i + 2] - ref[j + 2];
-        if (a * a + b * b + c * c <= t2) { bgLike = true; break; }
+        if (a * a + b * b + c * c <= t2) hits++;
       }
-      if (!bgLike) { raw[y * w + x] = 1; n++; }
+      if (hits < minHits) { raw[y * w + x] = 1; n++; }
+    }
+  }
+  // 碰到框邊的一整串（延伸到框外的格線、虛線、資料線）是圖的一部分，保留；只挖整個在框內的字
+  const seen = new Uint8Array(w * h);
+  for (let y = r.y; y < r.y + r.h; y++) {
+    for (let x = r.x; x < r.x + r.w; x++) {
+      const s0 = y * w + x;
+      if (!raw[s0] || seen[s0]) continue;
+      const comp = [s0];
+      seen[s0] = 1;
+      let edge = false;
+      for (let k = 0; k < comp.length; k++) {
+        const cx = comp[k] % w, cy = (comp[k] - cx) / w;
+        if (cx === r.x || cy === r.y || cx === r.x + r.w - 1 || cy === r.y + r.h - 1) edge = true;
+        for (let yy = Math.max(r.y, cy - 1); yy <= Math.min(r.y + r.h - 1, cy + 1); yy++) {
+          for (let xx = Math.max(r.x, cx - 1); xx <= Math.min(r.x + r.w - 1, cx + 1); xx++) {
+            const j = yy * w + xx;
+            if (raw[j] && !seen[j]) { seen[j] = 1; comp.push(j); }
+          }
+        }
+      }
+      if (edge || annotLineLike_(d, w, h, r, comp, tol)) { for (const j of comp) raw[j] = 0; n -= comp.length; }
     }
   }
   const area = r.w * r.h;
@@ -162,6 +190,35 @@ function annotTextMask(d, w, h, r, tol) {
     }
   }
   return mask;
+}
+
+/** 框內一小段又細又長、而且框外同一列（或同一行）有同色線條接著的＝虛線的一段，不是字。 */
+function annotLineLike_(d, w, h, r, comp, tol) {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1, s0 = 0, s1 = 0, s2 = 0;
+  for (const j of comp) {
+    const x = j % w, y = (j - x) / w;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+    s0 += d[j * 4]; s1 += d[j * 4 + 1]; s2 += d[j * 4 + 2];
+  }
+  const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+  const horiz = bh <= 4 && bw >= 2 * bh;
+  const vert = bw <= 4 && bh >= 2 * bw;
+  if (!horiz && !vert) return false;
+  const m0 = s0 / comp.length, m1 = s1 / comp.length, m2 = s2 / comp.length;
+  const t2 = tol * tol;
+  const near = (x, y) => {
+    if (x < 0 || y < 0 || x >= w || y >= h) return false;
+    const i = (y * w + x) * 4;
+    const a = d[i] - m0, b = d[i + 1] - m1, c = d[i + 2] - m2;
+    return a * a + b * b + c * c <= t2;
+  };
+  const g = 12; // 往框外看多遠（虛線的間隔）
+  if (horiz) {
+    for (let y = y0; y <= y1; y++) for (let k = 1; k <= g; k++) if (near(r.x - k, y) || near(r.x + r.w - 1 + k, y)) return true;
+  } else {
+    for (let x = x0; x <= x1; x++) for (let k = 1; k <= g; k++) if (near(x, r.y - k) || near(x, r.y + r.h - 1 + k)) return true;
+  }
+  return false;
 }
 
 /** 由外往內一圈圈補：每個未知像素＝周圍 R 範圍內已知像素的距離加權平均。v 是每像素 3 個值的 Float32Array，known 會被改掉。 */
@@ -218,64 +275,219 @@ function annotDiffuse(v, known, w, h, R) {
   }
 }
 
-/** 在附近找一塊可以搬過來的背景：周圍一圈要像、搬過來的那塊本身不能有字（跟平滑補色差太多就不要）。找不到回傳 null。 */
-function annotFindClone(d, w, h, known, b, smooth, sigma) {
-  const P = ANNOT_FILL_R + 1;
-  const cx0 = Math.max(0, b.x0 - P), cy0 = Math.max(0, b.y0 - P);
-  const cx1 = Math.min(w - 1, b.x1 + P), cy1 = Math.min(h - 1, b.y1 + P);
-  const bw = cx1 - cx0 + 1, bh = cy1 - cy0 + 1;
-  const refs = [];
-  const holes = [];
-  for (let y = cy0; y <= cy1; y++) for (let x = cx0; x <= cx1; x++) (known[y * w + x] ? refs : holes).push(y * w + x);
-  if (refs.length < 8 || !holes.length) return null;
-  const pick = (arr, max) => { const s = Math.max(1, Math.floor(arr.length / max)); return arr.filter((_, k) => k % s === 0); };
-  const rs = pick(refs, 400);
-  const hs = pick(holes, 300);
-  const holeLimit = 3 * Math.pow(Math.max(2.5 * sigma, 14), 2);
-  const variance = (list, dx, dy, useSmooth) => {
-    const off = dy * w + dx;
-    let s0 = 0, s1 = 0, s2 = 0, q = 0;
-    for (const i of list) {
-      const j = (i + off) * 4;
-      const a = (useSmooth ? smooth[i * 3] : d[i * 4]) - d[j];
-      const bb = (useSmooth ? smooth[i * 3 + 1] : d[i * 4 + 1]) - d[j + 1];
-      const c = (useSmooth ? smooth[i * 3 + 2] : d[i * 4 + 2]) - d[j + 2];
-      s0 += a; s1 += bb; s2 += c; q += a * a + bb * bb + c * c;
+/**
+ * 範例式補圖（Criminisi 2004）：mask=1 的像素用附近背景一小塊一小塊補回（直接改 d）。b 是 mask 的外框 {x0,y0,x1,y1}。
+ * 補好的像素會把 mask 設回 0（請傳複本）。回傳 true＝全部補完；false＝還有沒補到的（交給推進補色）。
+ */
+function annotExemplarFill(d, w, h, mask, b) {
+  const N = w * h;
+  const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
+  // 框越大，每次貼的小塊越大、比對的來源越少（大框也能在 1～2 秒內補完）
+  const R = Math.max(ANNOT_PATCH_R, Math.min(8, Math.round(Math.sqrt(bw * bh) / 16)));
+  const S2 = (2 * R + 1) * (2 * R + 1);
+  const maxCands = Math.max(1500, Math.round(ANNOT_MAX_CANDS * Math.min(1, 6000 / (bw * bh))));
+  const known = new Uint8Array(N);
+  const conf = new Float32Array(N);
+  const filled = new Uint8Array(N);
+  let remaining = 0;
+  for (let i = 0; i < N; i++) {
+    if (mask[i]) remaining++; else { known[i] = 1; conf[i] = 1; }
+  }
+
+  // 拆成「平滑底色」＋「細節」：只在細節上找小塊貼（線條、紋理照樣延伸），底色用周圍推進補平（漸層接得起來）
+  const W1 = w + 1;
+  const LB = 20; // 底色的模糊半徑（要比格線、條紋的間距大，紋理才會留在細節層）
+  const low = new Float32Array(N * 3);
+  {
+    // 只用 use=1 的像素做方框模糊（累計表），結果寫進 low；第二次把跟第一次差很多的像素（線條、字）排除，底色才不會被線染色
+    const blur = (use) => {
+      const sum = [new Float64Array(W1 * (h + 1)), new Float64Array(W1 * (h + 1)), new Float64Array(W1 * (h + 1))];
+      const cnt = new Float64Array(W1 * (h + 1));
+      for (let y = 0; y < h; y++) {
+        const r = [0, 0, 0];
+        let rc = 0;
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          if (use[i]) { r[0] += d[i * 4]; r[1] += d[i * 4 + 1]; r[2] += d[i * 4 + 2]; rc++; }
+          const o = (y + 1) * W1 + x + 1, u = y * W1 + x + 1;
+          for (let c = 0; c < 3; c++) sum[c][o] = sum[c][u] + r[c];
+          cnt[o] = cnt[u] + rc;
+        }
+      }
+      const got = new Uint8Array(N);
+      for (let y = 0; y < h; y++) {
+        const ya = Math.max(0, y - LB), yb = Math.min(h, y + LB + 1);
+        for (let x = 0; x < w; x++) {
+          const i = y * w + x;
+          if (!known[i]) continue;
+          const xa = Math.max(0, x - LB), xb = Math.min(w, x + LB + 1);
+          const n = cnt[yb * W1 + xb] - cnt[ya * W1 + xb] - cnt[yb * W1 + xa] + cnt[ya * W1 + xa];
+          if (!n) continue;
+          got[i] = 1;
+          for (let c = 0; c < 3; c++) low[i * 3 + c] = (sum[c][yb * W1 + xb] - sum[c][ya * W1 + xb] - sum[c][yb * W1 + xa] + sum[c][ya * W1 + xa]) / n;
+        }
+      }
+      return got;
+    };
+    blur(known);
+    const inl = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+      if (!known[i]) continue;
+      const a0 = d[i * 4] - low[i * 3], a1 = d[i * 4 + 1] - low[i * 3 + 1], a2 = d[i * 4 + 2] - low[i * 3 + 2];
+      inl[i] = a0 * a0 + a1 * a1 + a2 * a2 <= 30 * 30 * 3 ? 1 : 0;
     }
-    const n = list.length;
-    return q / n - (s0 * s0 + s1 * s1 + s2 * s2) / (n * n);
+    const got = blur(inl);
+    annotDiffuse(low, got, w, h, ANNOT_FILL_R);
+  }
+  const res = new Float32Array(N * 3); // 細節（洞裡先當 0）
+  const lum = new Float32Array(N);
+  for (let i = 0; i < N; i++) {
+    if (!known[i]) continue;
+    for (let c = 0; c < 3; c++) res[i * 3 + c] = d[i * 4 + c] - low[i * 3 + c];
+    lum[i] = 0.299 * res[i * 3] + 0.587 * res[i * 3 + 1] + 0.114 * res[i * 3 + 2];
+  }
+
+  // 原本 mask 的累計表：快速判斷某個位置的小塊是不是完整背景（可當來源）
+  const integ = new Int32Array(W1 * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) { row += mask[y * w + x]; integ[(y + 1) * W1 + x + 1] = integ[y * W1 + x + 1] + row; }
+  }
+  const isSource = (x, y) => x >= R && y >= R && x < w - R && y < h - R &&
+    integ[(y + R + 1) * W1 + x + R + 1] - integ[(y - R) * W1 + x + R + 1] - integ[(y + R + 1) * W1 + x - R] + integ[(y - R) * W1 + x - R] === 0;
+  const M = Math.max(24, Math.round(Math.max(bw, bh) * 0.75));
+  const sx0 = Math.max(R, b.x0 - M), sy0 = Math.max(R, b.y0 - M);
+  const sx1 = Math.min(w - 1 - R, b.x1 + M), sy1 = Math.min(h - 1 - R, b.y1 + M);
+  let cands = [];
+  for (let y = sy0; y <= sy1; y++) for (let x = sx0; x <= sx1; x++) if (isSource(x, y)) cands.push(y * w + x);
+  if (!cands.length) return false;
+  const sub = Math.ceil(Math.sqrt(cands.length / maxCands)); // 跳著比的間距（1＝每個都比）
+  if (sub > 1) cands = cands.filter((i) => (i % w) % sub === 0 && Math.floor(i / w) % sub === 0);
+
+  const prio = new Float32Array(N).fill(-1);
+  const isFront = (i, x, y) => (x > 0 && known[i - 1]) || (x < w - 1 && known[i + 1]) || (y > 0 && known[i - w]) || (y < h - 1 && known[i + w]);
+  const priority = (px, py) => {
+    let c = 0;
+    let gBest = 0, ix = 0, iy = 0;
+    for (let y = py - R; y <= py + R; y++) {
+      if (y < 0 || y >= h) continue;
+      for (let x = px - R; x <= px + R; x++) {
+        if (x < 0 || x >= w) continue;
+        const i = y * w + x;
+        c += conf[i];
+        if (!known[i] || x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+        if (!known[i - 1] || !known[i + 1] || !known[i - w] || !known[i + w]) continue;
+        const gx = (lum[i + 1] - lum[i - 1]) / 2;
+        const gy = (lum[i + w] - lum[i - w]) / 2;
+        const g2 = gx * gx + gy * gy;
+        if (g2 > gBest) { gBest = g2; ix = -gy; iy = gx; } // 等照度線方向＝梯度轉 90°
+      }
+    }
+    // 補圖邊界的法線（已知區的 Sobel 梯度）
+    const k = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? 0 : known[y * w + x]);
+    let nx = (k(px + 1, py - 1) + 2 * k(px + 1, py) + k(px + 1, py + 1)) - (k(px - 1, py - 1) + 2 * k(px - 1, py) + k(px - 1, py + 1));
+    let ny = (k(px - 1, py + 1) + 2 * k(px, py + 1) + k(px + 1, py + 1)) - (k(px - 1, py - 1) + 2 * k(px, py - 1) + k(px + 1, py - 1));
+    const nl = Math.hypot(nx, ny) || 1;
+    nx /= nl; ny /= nl;
+    const D = Math.abs(ix * nx + iy * ny) / 255;
+    return (c / S2) * (D + 0.02);
   };
-  const score = (dx, dy) => {
-    if (cx0 + dx < 0 || cy0 + dy < 0 || cx1 + dx >= w || cy1 + dy >= h) return Infinity;
-    if (Math.abs(dx) < bw && Math.abs(dy) < bh) return Infinity; // 跟要補的地方重疊
-    const hv = variance(hs, dx, dy, true);
-    if (hv > holeLimit) return Infinity; // 搬過來的那塊有字或圖案差太多
-    return variance(rs, dx, dy, false) + 0.5 * hv;
-  };
-  const s = Math.max(1, Math.round(Math.min(bw, bh) / 8));
-  let best = Infinity, bx = 0, by = 0;
-  for (let dy = -cy0; dy <= h - 1 - cy1; dy += s) {
-    for (let dx = -cx0; dx <= w - 1 - cx1; dx += s) {
-      const v = score(dx, dy);
-      if (v < best) { best = v; bx = dx; by = dy; }
+
+  const offs = new Int32Array(S2);
+  const tv = new Float32Array(S2 * 3);
+  const uoffs = new Int32Array(S2);
+  while (remaining > 0) {
+    let best = -1, bp = -1;
+    for (let y = b.y0; y <= b.y1; y++) {
+      for (let x = b.x0; x <= b.x1; x++) {
+        const i = y * w + x;
+        if (known[i] || !isFront(i, x, y)) continue;
+        if (prio[i] < 0) prio[i] = priority(x, y);
+        if (prio[i] > best) { best = prio[i]; bp = i; }
+      }
+    }
+    if (bp < 0) break;
+    const px = bp % w, py = (bp - px) / w;
+    // 目標小塊：已知的像素拿來比對；要補的像素，來源那邊的細節要小（不平白貼進別處的線條或圖案）
+    let no = 0, nu = 0;
+    for (let dy = -R; dy <= R; dy++) {
+      const y = py + dy;
+      if (y < 0 || y >= h) continue;
+      for (let dx = -R; dx <= R; dx++) {
+        const x = px + dx;
+        if (x < 0 || x >= w) continue;
+        const i = y * w + x;
+        if (!known[i]) { uoffs[nu++] = dy * w + dx; continue; }
+        offs[no] = dy * w + dx;
+        tv[no * 3] = res[i * 3]; tv[no * 3 + 1] = res[i * 3 + 1]; tv[no * 3 + 2] = res[i * 3 + 2];
+        no++;
+      }
+    }
+    let bestS = Infinity, src = -1;
+    const tryAt = (q) => {
+      const qx = q % w, qy = (q - qx) / w;
+      let s = ((qx - px) * (qx - px) + (qy - py) * (qy - py)) * 0.5; // 一樣像時選近的（同一列 / 同一行的線比較對得上）
+      for (let k = 0; k < no && s < bestS; k++) {
+        const j = (q + offs[k]) * 3;
+        const a = res[j] - tv[k * 3], bb = res[j + 1] - tv[k * 3 + 1], c = res[j + 2] - tv[k * 3 + 2];
+        s += a * a + bb * bb + c * c;
+      }
+      for (let k = 0; k < nu && s < bestS; k++) {
+        const j = (q + uoffs[k]) * 3;
+        s += ANNOT_GUIDE_W * (res[j] * res[j] + res[j + 1] * res[j + 1] + res[j + 2] * res[j + 2]);
+      }
+      if (s < bestS) { bestS = s; src = q; }
+    };
+    for (const q of cands) tryAt(q);
+    if (src < 0) break;
+    if (sub > 1) { // 跳著比時，在最佳位置附近再細找
+      const cx = src % w, cy = (src - cx) / w;
+      for (let y = cy - sub + 1; y < cy + sub; y++) for (let x = cx - sub + 1; x < cx + sub; x++) if (isSource(x, y)) tryAt(y * w + x);
+    }
+    let cSum = 0;
+    for (let dy = -R; dy <= R; dy++) {
+      const y = py + dy;
+      if (y < 0 || y >= h) continue;
+      for (let dx = -R; dx <= R; dx++) {
+        const x = px + dx;
+        if (x >= 0 && x < w) cSum += conf[y * w + x];
+      }
+    }
+    const cNew = cSum / S2;
+    for (let dy = -R; dy <= R; dy++) {
+      const y = py + dy;
+      if (y < 0 || y >= h) continue;
+      for (let dx = -R; dx <= R; dx++) {
+        const x = px + dx;
+        if (x < 0 || x >= w) continue;
+        const i = y * w + x;
+        if (known[i]) continue;
+        const j = src + dy * w + dx;
+        res[i * 3] = res[j * 3]; res[i * 3 + 1] = res[j * 3 + 1]; res[i * 3 + 2] = res[j * 3 + 2];
+        lum[i] = lum[j];
+        d[i * 4 + 3] = d[j * 4 + 3];
+        known[i] = 1;
+        mask[i] = 0; // 告訴呼叫端這格補好了
+        filled[i] = 1;
+        conf[i] = cNew;
+        remaining--;
+      }
+    }
+    for (let y = Math.max(0, py - 2 * R - 1); y <= Math.min(h - 1, py + 2 * R + 1); y++) {
+      for (let x = Math.max(0, px - 2 * R - 1); x <= Math.min(w - 1, px + 2 * R + 1); x++) prio[y * w + x] = -1;
     }
   }
-  if (!isFinite(best)) return null;
-  const cbx = bx, cby = by;
-  for (let dy = cby - s + 1; dy < cby + s; dy++) {
-    for (let dx = cbx - s + 1; dx < cbx + s; dx++) {
-      const v = score(dx, dy);
-      if (v < best) { best = v; bx = dx; by = dy; }
-    }
+  // 補好的像素＝底色＋細節（沒補到的留給推進補色）
+  for (let i = 0; i < N; i++) {
+    if (filled[i]) for (let c = 0; c < 3; c++) d[i * 4 + c] = low[i * 3 + c] + res[i * 3 + c];
   }
-  if (best > 3 * Math.pow(Math.max(2.5 * sigma, 28), 2)) return null; // 周圍差太多，搬了反而怪
-  return { dx: bx, dy: by };
+  return remaining === 0;
 }
 
 /**
  * 把 d（RGBA，寬 w 高 h）裡框 r={x,y,w,h} 的文字 / 浮水印消掉、補成背景（直接改 d）。
  * mode：'smart' 只挖文字像素（找不到明顯的字會自動改整塊）、'block' 整個框重建。
- * 回傳 { mode: 實際用的方式, method: 'clone' 搬附近背景 | 'diffuse' 周圍推進補色 } 或 null（框外沒有可參考的背景）。
+ * 回傳 { mode: 實際用的方式, method: 'exemplar' 範例式補圖 | 'diffuse' 周圍推進補色 } 或 null（框外沒有可參考的背景）。
  */
 function annotInpaint(d, w, h, r, mode) {
   const N = w * h;
@@ -285,68 +497,30 @@ function annotInpaint(d, w, h, r, mode) {
     mask = new Uint8Array(N);
     for (let y = r.y; y < r.y + r.h; y++) for (let x = r.x; x < r.x + r.w; x++) mask[y * w + x] = 1;
   }
-  const known = new Uint8Array(N);
   const b = { x0: w, y0: h, x1: -1, y1: -1 };
   let nKnown = 0;
   for (let i = 0; i < N; i++) {
-    if (!mask[i]) { known[i] = 1; nKnown++; continue; }
+    if (!mask[i]) { nKnown++; continue; }
     const x = i % w;
     const y = (i - x) / w;
     if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x;
     if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y;
   }
   if (!nKnown || b.x1 < 0) return null;
+  const work = mask.slice();
+  if (annotExemplarFill(d, w, h, work, b)) return { mode: used, method: 'exemplar' };
 
-  // 平滑補色（找不到可搬的背景時直接用，也拿來檢查搬過來的那塊有沒有字）
-  const smooth = new Float32Array(N * 3);
-  for (let i = 0; i < N; i++) { smooth[i * 3] = d[i * 4]; smooth[i * 3 + 1] = d[i * 4 + 1]; smooth[i * 3 + 2] = d[i * 4 + 2]; }
-  annotDiffuse(smooth, known.slice(), w, h, ANNOT_FILL_R);
-
-  // 周圍背景的顆粒感（亮度跟 3×3 平均的差）
-  let q = 0, qn = 0;
-  const P = ANNOT_FILL_R + 1;
-  for (let y = Math.max(1, b.y0 - P); y <= Math.min(h - 2, b.y1 + P); y++) {
-    for (let x = Math.max(1, b.x0 - P); x <= Math.min(w - 2, b.x1 + P); x++) {
-      const i = y * w + x;
-      if (!known[i]) continue;
-      const lum = (j) => 0.299 * d[j * 4] + 0.587 * d[j * 4 + 1] + 0.114 * d[j * 4 + 2];
-      let s = 0, c = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const j = i + dy * w + dx; if (known[j]) { s += lum(j); c++; } }
-      const e = lum(i) - s / c;
-      q += e * e; qn++;
-    }
-  }
-  const sigma = qn ? Math.sqrt(q / qn) : 0;
-
-  const clone = annotFindClone(d, w, h, known, b, smooth, sigma);
-  if (clone) {
-    // 搬附近背景，再把「原本周圍」跟「搬來那塊周圍」的顏色差往內補平，接縫就看不出來
-    const off = clone.dy * w + clone.dx;
-    const diff = new Float32Array(N * 3);
-    for (let y = Math.max(0, b.y0 - P); y <= Math.min(h - 1, b.y1 + P); y++) {
-      for (let x = Math.max(0, b.x0 - P); x <= Math.min(w - 1, b.x1 + P); x++) {
-        const i = y * w + x;
-        if (!known[i]) continue;
-        for (let c = 0; c < 3; c++) diff[i * 3 + c] = d[i * 4 + c] - d[(i + off) * 4 + c];
-      }
-    }
-    annotDiffuse(diff, known.slice(), w, h, ANNOT_FILL_R);
-    for (let i = 0; i < N; i++) {
-      if (known[i]) continue;
-      for (let c = 0; c < 3; c++) d[i * 4 + c] = d[(i + off) * 4 + c] + diff[i * 3 + c];
-      d[i * 4 + 3] = d[(i + off) * 4 + 3];
-    }
-    return { mode: used, method: 'clone' };
-  }
-
-  let seed = 12345;
-  const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-  const gauss = () => Math.sqrt(-2 * Math.log(rnd() || 1e-9)) * Math.cos(2 * Math.PI * rnd());
+  // 附近沒有完整背景可搬（圖太小）：剩下的用周圍像素推進補色
+  const known = new Uint8Array(N);
+  const v = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) {
-    if (known[i]) continue;
-    const nz = sigma * 0.9 * gauss();
-    for (let c = 0; c < 3; c++) d[i * 4 + c] = smooth[i * 3 + c] + nz;
-    d[i * 4 + 3] = 255;
+    v[i * 3] = d[i * 4]; v[i * 3 + 1] = d[i * 4 + 1]; v[i * 3 + 2] = d[i * 4 + 2];
+    known[i] = work[i] ? 0 : 1;
+  }
+  annotDiffuse(v, known, w, h, ANNOT_FILL_R);
+  for (let i = 0; i < N; i++) {
+    if (!work[i]) continue;
+    d[i * 4] = v[i * 3]; d[i * 4 + 1] = v[i * 3 + 1]; d[i * 4 + 2] = v[i * 3 + 2]; d[i * 4 + 3] = 255;
   }
   return { mode: used, method: 'diffuse' };
 }
