@@ -1005,6 +1005,8 @@ html[data-theme="dark"] .ps-peer, html[data-theme="dark"] .ps-peer-box { backgro
 .ps-page select.ps-stage[data-stage="有興趣"] { background: #e6f6ec; color: #1e7a3e; }
 .ps-page select.ps-stage[data-stage="無意願"], .ps-page select.ps-stage[data-stage="無效"] { background: #f3f4f6; color: #6b7280; }
 .ps-page select.ps-stage[data-stage="已轉客戶"] { background: #ede7fb; color: #5b34a8; }
+.ps-page select.ps-stage[data-stage="其他業務已開發"] { background: #e0f2f1; color: #0f6b63; }
+.ps-page select.ps-stage[data-stage="同業不開發"] { background: #fdecea; color: #a03a2c; }
 .ps-page .nc-act .btn-mini { border-radius: 8px; padding: 6px 10px; background: var(--ps-accent); }
 .ps-page .ps-chip { border-radius: 14px; }
 .ps-page .ps-bulk { border-radius: 10px; }

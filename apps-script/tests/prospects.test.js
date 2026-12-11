@@ -181,6 +181,7 @@ q = call('handleProspectQuery', { stages: ['無效'], size: 100 });
 ok(q.rows.every((x) => x.CatCodes.split('|').indexOf('22') > -1 && x.City === '桃園市'), '只改到符合條件的');
 ok(call('handleProspectBulk', { keys: ['R:F000001'], set: {} }).success === false, '沒有要改的欄位 → 拒絕');
 ok(call('handleProspectBulk', { keys: ['R:F000001'], set: { Stage: '亂寫' } }).success === false, '批次修改也檢查狀態');
+ok(call('handleProspectStatus', {}).stages.indexOf('其他業務已開發') > -1 && call('handleProspectStatus', {}).stages.indexOf('同業不開發') > -1, '開發狀態有「其他業務已開發」「同業不開發」');
 r = call('handleProspectBulk', { filter: { stages: ['無效'] }, set: { Stage: '未處理' } });
 ok(r.success && call('handleProspectQuery', { stages: ['無效'] }).total === 0, '改回未處理');
 
@@ -198,7 +199,7 @@ ok(r.exported === 5000 && r.truncated && r.total === 6006, '匯出上限 5000 �
 
 // ---- 狀態 ----
 r = call('handleProspectStatus', {});
-ok(r.ready && r.total === 6006 && r.last.source === SRC && r.last.by === 'amy' && r.stages.length === 7 && r.industry['26'] === '電子零組件製造業', '狀態：筆數、最後匯入、產業代碼表');
+ok(r.ready && r.total === 6006 && r.last.source === SRC && r.last.by === 'amy' && r.stages.length === 9 && r.industry['26'] === '電子零組件製造業', '狀態：筆數、最後匯入、產業代碼表');
 
 // ---- 清空 ----
 ok(call('handleProspectClear', { confirm: 'yes' }).success === false, '清空要輸入確認文字');

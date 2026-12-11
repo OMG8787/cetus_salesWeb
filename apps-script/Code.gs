@@ -12192,7 +12192,7 @@ var PS_SAMPLE_MAX = 300; // 最多留幾封學習範例，超過刪最舊的
 var PS_SAMPLE_USE = 4; // 寫信時參考幾封
 var PS_LOG_COLS = ['ID', 'Key', 'Time', 'User', 'Method', 'Content', 'Stage', 'NextFollowUp'];
 var PS_LOG_METHODS = ['電話', 'Email', '拜訪', 'LINE', '展覽', '其他'];
-var PS_STAGES = ['未處理', '開發中', '已聯絡', '有興趣', '無意願', '已轉客戶', '無效'];
+var PS_STAGES = ['未處理', '開發中', '已聯絡', '有興趣', '無意願', '已轉客戶', '其他業務已開發', '同業不開發', '無效']; // 其他業務已開發 / 同業不開發：使用者 12-10 要求跟「無效」分開
 var PS_MERGE_FIELDS = ['Address', 'Owner', 'Category', 'Products', 'Status', 'Org', 'Website', 'Phone', 'Email', 'Contact', 'Type'];
 var PS_IMPORT_MAX = 3000;
 var PS_EXPORT_MAX = 5000;
@@ -13484,7 +13484,7 @@ function psEnrichCompany_(rec) {
       return psBaseDomain_(d) === base || PS_FREEMAIL.some(function (f) { return d === f || d.slice(-f.length - 1) === '.' + f; });
     });
     if (own.length) emails = own;
-    out.emails = emails.slice(0, 5);
+    out.emails = emails.slice(0, PS_CONTACTS_MAX);
     out.phones = phones.slice(0, 3);
     out.pageText = pages.map(function (pg) { return psHtmlText_(pg); }).join('\n').replace(/\s+/g, ' ').slice(0, PS_MAIL_TEXT_MAX);
     out.status = out.emails.length || out.phones.length ? 'ok' : 'nocontact';
@@ -13504,6 +13504,8 @@ function psApplyEnrich_(o, res) {
   var extraP = res.phones.slice();
   if (!o.Email && extraE.length) o.Email = extraE.shift();
   else extraE = extraE.filter(function (e) { return e !== o.Email; });
+  // 同一家抓到多個信箱：全部加進「其他聯絡人」，寄開發信時一起寄（人資、投資人、noreply 這類不是業務窗口的不加，只留在其他聯絡方式）
+  psContactsMerge_(o, extraE.filter(function (e) { return !PS_EMAIL_AVOID_RE.test(e); }).map(function (e) { return { email: e }; }));
   if (!o.Phone && extraP.length) o.Phone = extraP.shift();
   else extraP = extraP.filter(function (p) { return p !== o.Phone; });
   var parts = [];

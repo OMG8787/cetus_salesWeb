@@ -12,7 +12,7 @@ let selectAllMatching = false; // 是否已選「符合條件的全部」
 let reqSeq = 0;
 let searchTimer = null;
 let industry = {};
-let stages = ['未處理', '開發中', '已聯絡', '有興趣', '無意願', '已轉客戶', '無效'];
+let stages = ['未處理', '開發中', '已聯絡', '有興趣', '無意願', '已轉客戶', '其他業務已開發', '同業不開發', '無效'];
 let editRow = null;
 const e = (v) => htmlEsc(v);
 

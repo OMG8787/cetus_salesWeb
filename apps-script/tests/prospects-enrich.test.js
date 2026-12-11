@@ -11,7 +11,7 @@ let placesBody = { places: [] };
 const calls = { gemini: 0, places: 0 };
 const cfHex = (email, key) => key.toString(16).padStart(2, '0') + [...email].map((c) => (c.charCodeAt(0) ^ key).toString(16).padStart(2, '0')).join('');
 SITES['https://www.fac1.com.tw/'] = '<html><head><title>琮允五金行 官方網站</title></head><body><h1>琮允五金行</h1><a href="/contact.html">聯絡我們</a><a href="/products">產品</a><a href="https://facebook.com/x">FB</a><a href="https://other.com/contact">外站聯絡</a><img src="logo@2x.png"></body></html>';
-SITES['https://www.fac1.com.tw/contact.html'] = '<body>聯絡電話：(06) 233-1234　傳真：06-233-5678　手機 <a href="tel:0912-345-678">0912-345-678</a><br>業務 Email：sales [at] fac1.com.tw　客服：<a class="__cf_email__" data-cfemail="' + cfHex('service@fac1.com.tw', 0x5a) + '">[email&#160;protected]</a><br>Gmail：boss@gmail.com　範例：your@domain.com　圖：banner@2x.png 免付費 0800-123-456</body>';
+SITES['https://www.fac1.com.tw/contact.html'] = '<body>聯絡電話：(06) 233-1234　傳真：06-233-5678　手機 <a href="tel:0912-345-678">0912-345-678</a><br>業務 Email：sales [at] fac1.com.tw　客服：<a class="__cf_email__" data-cfemail="' + cfHex('service@fac1.com.tw', 0x5a) + '">[email&#160;protected]</a><br>Gmail：boss@gmail.com　人資：hr@fac1.com.tw　範例：your@domain.com　圖：banner@2x.png 免付費 0800-123-456</body>';
 SITES['https://www.nofit.com.tw/'] = '<body>這是別家公司的網站，賣鞋子。 contact: hi@nofit.com.tw</body>';
 SITES['https://www.blocked.com.tw/'] = '<body>琮剛工業社 info@blocked.com.tw</body>';
 SITES['https://www.blocked.com.tw/robots.txt'] = 'User-agent: *\nDisallow: /\n';
@@ -116,6 +116,12 @@ let x = r.results[0];
 ok(x.status === 'ok' && x.website === 'https://www.fac1.com.tw', 'Gemini 給的網址（/about 頁）→ 正規化成首頁，確認頁面有公司名稱 → 採用');
 ok(x.email === 'service@fac1.com.tw' || x.email === 'sales@fac1.com.tw', '主要 Email = 同網域的信箱（' + x.email + '）');
 ok(/boss@gmail\.com/.test(x.extra) && /信箱：/.test(x.extra) && /電話：/.test(x.extra), '其他信箱 / 電話放進「其他聯絡方式」');
+{
+  const r0 = call('handleProspectQuery', { q: '琮允五金行' }).rows[0];
+  const to = ctx.psMailTo_(r0);
+  ok(to.length === 3 && to.indexOf('boss@gmail.com') > -1 && to.indexOf('sales@fac1.com.tw') > -1 && to.indexOf('service@fac1.com.tw') > -1, '同一家抓到多個信箱 → 全部當收件人（' + to.join('、') + '）');
+  ok(to.indexOf('hr@fac1.com.tw') < 0 && /hr@fac1\.com\.tw/.test(r0.ExtraContacts), '人資信箱不當收件人，只留在其他聯絡方式');
+}
 ok(x.phone === '06-2331234', '主要電話是第一個抓到的市話（tel: 手機放其他）：' + x.phone);
 ok(calls.gemini === 1, '只搜尋一次');
 let row = call('handleProspectQuery', { q: '琮允五金行' }).rows[0];
@@ -162,6 +168,7 @@ row = call('handleProspectQuery', { q: '手填工業社' }).rows[0];
 ok(row.Email === 'mine@manual.com.tw' && row.Phone === '0911-000-111', '人工填的 Email / 電話不被覆蓋');
 ok(/sales@manual\.com\.tw/.test(row.ExtraContacts) && /02-22223333/.test(row.ExtraContacts), '新抓到的放「其他聯絡方式」');
 ok(row.Website === 'www.manual.com.tw', '人工填的官網保留');
+ok(ctx.psMailTo_(row).join(',') === 'mine@manual.com.tw,sales@manual.com.tw', '人工填的 Email 仍是第一個收件人，新抓到的信箱加在後面');
 
 // ---- 代理商信箱 ----
 x = call('handleProspectEnrich', { items: call('handleProspectEnrichPlan', { filter: { q: '代理測試' } }).items }).results[0];

@@ -76,7 +76,8 @@ const SCHEMA = {
           taxId: { type: 'string', description: '統一編號，查不到留空' },
           website: { type: 'string', description: '官方網站網址（要實際開過確認是這家公司）' },
           phone: { type: 'string' },
-          email: { type: 'string', description: '官網或公開資料上的業務 / 聯絡信箱' },
+          email: { type: 'string', description: '官網或公開資料上的業務 / 聯絡信箱（最主要的一個）' },
+          emails: { type: 'array', items: { type: 'string' }, description: '這家公司查到的所有信箱（官網首頁、聯絡我們、各部門 / 各據點窗口都算），最多 10 個；人資、投資人關係、noreply 不要放' },
           address: { type: 'string' },
           category: { type: 'string', description: '產業別，例如：半導體設備、PCB 製造、自動化整合' },
           products: { type: 'string', description: '主要產品，一句話' },
@@ -172,6 +173,7 @@ function buildPrompt(q, exclude) {
     '1. 每一家都要實際開過官網確認：公司存在、網址正確、產品跟條件相符。沒開過的不要列。',
     '2. 公司名稱只能用官網或可靠來源上的寫法。英文名稱的公司查不到中文名就用英文名，絕對不可以自己翻成中文。',
     '3. 電話、Email、地址、統編只填查到的，查不到就留空，不可以猜或編。',
+    '3a. 信箱要抓齊：首頁、「聯絡我們」頁、各部門或各據點的窗口都要看，查到幾個就全部放進 emails（業務寄信會一次寄給全部）。首頁沒有信箱就再開聯絡頁、關於我們頁找一次；真的都沒有才留空。人資、投資人關係、noreply 這類不是業務窗口的不要放。',
     `4. 排除本身做 AOI 的同業：${PEERS.join('、')}。其他看起來也賣 AOI / 機器視覺 / 檢測量測設備的，可以列但 peerRisk 設 true。`,
     '5. 好的資料源：證交所 / 櫃買中心公開資料、展覽參展商名錄（自動化展、SEMICON Taiwan、TPCA 等）、產業公會會員名錄、公司官網。網站擋自動讀取的就跳過，不要硬抓。',
     '6. reason 要寫具體依據（例如：生產 PCB、自製點膠機台需要對位檢測），不要寫空話。',
@@ -308,11 +310,14 @@ function startJob(q) {
 let mailCache = null; // 最近一次讀到的寄信設定（匯入時接署名用）
 
 function toRow(c, type, signature) {
+  // 主要信箱 + 其他所有信箱（去重、最多 10 個）：第一個存 Email，其餘存其他聯絡人，寄信時一起寄
+  const mails = [...new Set([c.email].concat(c.emails || []).map((m) => String(m || '').trim().toLowerCase()).filter((m) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m)))].slice(0, 10);
   const notes = [c.reason && '適合原因：' + c.reason, c.peerRisk && '⚠ 可能是同業（也賣 AOI / 機器視覺 / 檢測設備），聯繫前先確認', c.sourceUrl && '來源：' + c.sourceUrl, c.nameEn && c.nameEn !== c.name && '英文名：' + c.nameEn]
     .filter(Boolean)
     .join('\n');
   return {
-    Name: c.name, TaxId: c.taxId || '', Website: c.website || '', Phone: c.phone || '', Email: c.email || '', Address: c.address || '',
+    Name: c.name, TaxId: c.taxId || '', Website: c.website || '', Phone: c.phone || '', Email: mails[0] || '', Address: c.address || '',
+    Contacts: mails.slice(1).map((m) => ({ email: m })),
     Category: c.category || '', Products: c.products || '', Contact: c.contact || '', Notes: notes, Type: type === '一般使用者' || type === '設備商' ? type : '',
     MailSubject: c.mailBody ? String(c.mailSubject || '').slice(0, 120) : '',
     MailBody: c.mailBody ? String(c.mailBody).trim() + (signature ? '\n\n' + signature : '') : '',
