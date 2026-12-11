@@ -115,6 +115,12 @@ shp.getRange(fr.row, 1, 1, ctx.PS_COLS.length).setValues([ctx.psArr_(fr.obj)]);
 r = api('redraft', { items: [{ key: m1.Key, row: m1.RowIndex, MailBody: '不該改' }] });
 ok(r.results[0].status === 'sent' && !/不該改/.test(call('handleProspectMailPreview', { key: m1.Key, row: m1.RowIndex }).body), 'redraft：已寄出的不動');
 
+// ---- 讀未寄出的草稿（只讀）----
+r = api('drafts', { limit: 200 });
+ok(r.success && r.rows.length > 0 && r.rows.every((x) => x.body && x.key), 'drafts：回傳草稿全文');
+ok(r.rows.every((x) => x.name !== '帶信公司股份有限公司'), 'drafts：已寄出的不列出');
+ok(r.rows.some((x) => /甲精密您好/.test(x.body)) && api('drafts', { q: '甲精密您好' }).total === 1, 'drafts：可以用內文文字篩選');
+
 // ---- 換金鑰 / 停用 ----
 const key2 = ctx.claudeKeyGenerate();
 ok(!api('ping').success && post({ action: 'claudeApi', secret: key2, op: 'ping' }).success, '重新產生：舊金鑰立刻失效、新的可用');

@@ -15094,7 +15094,7 @@ function psMigrateType_(sh) {
 // 重新執行 = 換新金鑰、舊的立刻失效；執行 claudeKeyRevoke = 停用。
 // ============================================================
 var CLAUDE_KEY_PROP = 'CLAUDE_KEY_HASH';
-var CLAUDE_OPS = ['ping', 'list', 'index', 'mailCfg', 'importCheck', 'import', 'fill', 'redraft', 'productIndex', 'priceImport'];
+var CLAUDE_OPS = ['ping', 'list', 'index', 'mailCfg', 'importCheck', 'import', 'fill', 'redraft', 'drafts', 'productIndex', 'priceImport'];
 var CLAUDE_FILL_FIELDS = ['Website', 'Phone', 'Email', 'Contact', 'Products'];
 var CLAUDE_ENRICH_STATUS = ['ok', 'nocontact', 'nosite', 'blocked', 'error'];
 var CLAUDE_LIST_MAX = 200;
@@ -15138,6 +15138,7 @@ function handleClaudeApi(body) {
     if (op === 'importCheck') return handleProspectImportCheck({ rows: body.rows });
     if (op === 'import') return claudeImport_(body);
     if (op === 'redraft') return claudeRedraft_(body);
+    if (op === 'drafts') return claudeDrafts_(body);
     if (op === 'productIndex') return claudeProductIndex_();
     if (op === 'priceImport') return claudePriceImport_(body);
     return claudeFill_(body);
@@ -15418,6 +15419,41 @@ function claudeFill_(body) {
     });
     return { success: true, results: results };
   });
+}
+
+/**
+ * 讀還沒寄出的草稿全文（只讀）：未處理、沒隱藏、有草稿、還沒寄出的名單，依列號分頁。
+ * 給 Claude 挑出舊格式的信重寫（寫回仍用 redraft，已寄出的不動）。q = 內文要包含的文字（可空白）。
+ */
+function claudeDrafts_(body) {
+  var sh = psSheet_(false);
+  if (!sh || sh.getLastRow() < 2) return { success: true, total: 0, offset: 0, rows: [] };
+  var n = sh.getLastRow() - 1;
+  var head = sh.getRange(2, 1, n, psCol_('Has')).getValues();
+  var stageI = psCol_('Stage') - 1;
+  var hasI = psCol_('Has') - 1;
+  var mailCol = psColVals_(sh, psCol_('MailBody'), n);
+  var sentCol = psColVals_(sh, psCol_('MailSentAt'), n);
+  var q = String(body.q || '');
+  var hits = [];
+  head.forEach(function (r, i) {
+    var st = String(r[stageI] || '');
+    if ((st && st !== PS_STAGES[0]) || String(r[hasI] || '').indexOf('H') > -1) return;
+    if (!mailCol[i] || sentCol[i]) return;
+    if (q && mailCol[i].indexOf(q) < 0) return;
+    hits.push(i + 2);
+  });
+  var offset = Math.max(0, Math.floor(Number(body.offset)) || 0);
+  var limit = Math.min(CLAUDE_LIST_MAX, Math.max(1, Math.floor(Number(body.limit)) || 50));
+  var slice = hits.slice(offset, offset + limit);
+  var read = psReadRows_(sh, slice);
+  return {
+    success: true, total: hits.length, offset: offset,
+    rows: slice.map(function (row) {
+      var o = psObj_(read[row]);
+      return { key: o.Key, row: row, name: o.Name, type: o.Type, peer: o.Peer, website: o.Website, products: o.Products, category: o.Category, email: o.Email, subject: o.MailSubject, body: o.MailBody, mailAt: o.MailAt };
+    }),
+  };
 }
 
 /** 修正還沒寄出的草稿（使用者指定要改的，例如公司名稱寫錯）：只改主旨 / 內容；已寄出的一律不動。 */
