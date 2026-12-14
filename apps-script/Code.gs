@@ -429,6 +429,10 @@ function permFor_(action) {
       var t4 = caseNotesPerms_();
       if (t4 && t4[action]) return t4[action];
     }
+    if (typeof cloudPerms_ === 'function') {
+      var t5 = cloudPerms_();
+      if (t5 && t5[action]) return t5[action];
+    }
   } catch (e) {
     // 模組出錯不影響其他動作的權限判斷
   }
@@ -531,6 +535,10 @@ function getRoute_(action) {
   if (typeof caseNotesRoutes_ === 'function') {
     var t4 = caseNotesRoutes_();
     if (t4 && t4[action]) return t4[action];
+  }
+  if (typeof cloudRoutes_ === 'function') {
+    var t5 = cloudRoutes_();
+    if (t5 && t5[action]) return t5[action];
   }
   return null;
 }
@@ -658,6 +666,7 @@ function allSchemas_() {
   if (typeof botSchema_ === 'function') mods.push(botSchema_());
   if (typeof copySchema_ === 'function') mods.push(copySchema_());
   if (typeof caseNotesSchema_ === 'function') mods.push(caseNotesSchema_());
+  if (typeof cloudSchema_ === 'function') mods.push(cloudSchema_());
   mods.forEach(function (m) {
     Object.assign(schema, m.schema || {});
     Object.keys(m.text || {}).forEach(function (k) {
@@ -15094,7 +15103,7 @@ function psMigrateType_(sh) {
 // 重新執行 = 換新金鑰、舊的立刻失效；執行 claudeKeyRevoke = 停用。
 // ============================================================
 var CLAUDE_KEY_PROP = 'CLAUDE_KEY_HASH';
-var CLAUDE_OPS = ['ping', 'list', 'index', 'mailCfg', 'importCheck', 'import', 'fill', 'redraft', 'drafts', 'productIndex', 'priceImport'];
+var CLAUDE_OPS = ['ping', 'list', 'index', 'mailCfg', 'importCheck', 'import', 'fill', 'redraft', 'drafts', 'productIndex', 'priceImport', 'jobUpdate', 'mailState', 'pricePending'];
 var CLAUDE_FILL_FIELDS = ['Website', 'Phone', 'Email', 'Contact', 'Products'];
 var CLAUDE_ENRICH_STATUS = ['ok', 'nocontact', 'nosite', 'blocked', 'error'];
 var CLAUDE_LIST_MAX = 200;
@@ -15141,6 +15150,9 @@ function handleClaudeApi(body) {
     if (op === 'drafts') return claudeDrafts_(body);
     if (op === 'productIndex') return claudeProductIndex_();
     if (op === 'priceImport') return claudePriceImport_(body);
+    if (op === 'jobUpdate') return claudeJobUpdate_(body); // 以下三個：雲端工作用（見檔尾「雲端工作」）
+    if (op === 'mailState') return claudeMailState_();
+    if (op === 'pricePending') return claudePricePending_(body);
     return claudeFill_(body);
   } catch (e) {
     return fail(e.message);
@@ -15800,4 +15812,322 @@ function handleCaseDraft(body) {
   if (tags.length) request = cnClip_(request + '（' + tags.join('、') + '）', CN_REQUEST_MAX + CN_EXTRA_MAX + 60);
   appendObjectRow(SHEET_CASE_DRAFTS, { ID: id, CaseID: caseId, CreatedAt: now, User: cnUserName_(body), Target: CN_TARGETS[target], Format: CN_FORMATS[format], Request: request, Draft: r.text, Model: r.model });
   return { success: true, draft: { id: id, createdAt: now, user: cnUserName_(body), target: CN_TARGETS[target], format: CN_FORMATS[format], request: request, draft: r.text, model: r.model } };
+}
+
+// ============================================================
+// 雲端工作：網頁（手機也行）按「雲端撈客戶」「更新價格信」→ 觸發 Claude Code 雲端排程任務（routine 的 API 觸發）
+// → 雲端的 Claude Code 照 repo 的 .claude/skills/cloud-jobs/SKILL.md 做事，用 Claude 專用金鑰把結果寫回：
+//   撈客戶：直接匯入開發名單（跟本機撈客戶一樣只新增、不覆蓋）；
+//   價格信：先放「待確認」（CloudPrices），在網頁勾選確認後才寫入底價（跟本機讀價格信一樣要人確認）。
+// 觸發網址與 token 只存在 Script Properties（cloudCfgSave，只有系統管理員能設；token 存了就讀不出來）。
+// 官方說明：https://code.claude.com/docs/en/routines（API 觸發還在 research preview，標頭版本可能會變）。
+// ============================================================
+var SHEET_CLOUD_JOBS = 'CloudJobs';
+var SHEET_CLOUD_PRICES = 'CloudPrices';
+var SHEET_CLOUD_MAILS = 'CloudMails';
+var CLOUD_KINDS = { prospect: '雲端撈客戶', price: '更新價格信' };
+var CLOUD_URL_PROP = 'CLOUD_FIRE_URL';
+var CLOUD_TOKEN_PROP = 'CLOUD_FIRE_TOKEN';
+var CLOUD_LAST_READ_PROP = 'CLOUD_MAIL_LAST_READ';
+var CLOUD_BETA = 'experimental-cc-routine-2026-04-01';
+var CLOUD_URL_RE = /^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_-]+\/fire$/;
+var CLOUD_STALE_MIN = 90; // 「執行中」超過這麼久沒回報就當作逾時，可以再送一次
+var CLOUD_STATUSES = ['queued', 'running', 'done', 'error'];
+var CLOUD_PENDING_MAX = 300; // 一次最多送幾筆待確認價格
+
+function cloudSchema_() {
+  var schema = {};
+  schema[SHEET_CLOUD_JOBS] = ['ID', 'Kind', 'Params', 'Status', 'Message', 'SessionUrl', 'By', 'CreatedAt', 'UpdatedAt', 'Result'];
+  schema[SHEET_CLOUD_PRICES] = ['ID', 'JobID', 'MailKey', 'MailDate', 'Subject', 'Model', 'ListPrice', 'Currency', 'Data', 'Status', 'DoneBy', 'DoneAt', 'Result'];
+  schema[SHEET_CLOUD_MAILS] = ['MailKey', 'Date', 'Subject', 'Items', 'JobID', 'At'];
+  var text = {};
+  text[SHEET_CLOUD_JOBS] = ['ID', 'CreatedAt', 'UpdatedAt'];
+  text[SHEET_CLOUD_PRICES] = ['ID', 'JobID', 'MailKey', 'MailDate', 'Model', 'DoneAt'];
+  text[SHEET_CLOUD_MAILS] = ['MailKey', 'Date', 'JobID', 'At'];
+  return { schema: schema, text: text };
+}
+
+function cloudPerms_() {
+  return {
+    cloudJobs: ['customers', 'r'], cloudJobStart: ['customers', 'w'], cloudCfgSave: ['admin', 'w'],
+    cloudPrices: ['products', 'r'], cloudPriceConfirm: ['products', 'w'], cloudPriceSkip: ['products', 'w'],
+  };
+}
+
+function cloudRoutes_() {
+  return {
+    cloudJobs: { auth: true, fn: handleCloudJobs },
+    cloudJobStart: { auth: true, fn: handleCloudJobStart },
+    cloudCfgSave: { auth: true, fn: handleCloudCfgSave },
+    cloudPrices: { auth: true, fn: handleCloudPrices },
+    cloudPriceConfirm: { auth: true, fn: handleCloudPriceConfirm },
+    cloudPriceSkip: { auth: true, fn: handleCloudPriceSkip },
+  };
+}
+
+/** 編號：時間 + 亂數（同一毫秒送兩筆也不會重複） */
+function cloudId_(prefix) {
+  return prefix + Date.now().toString(36) + Utilities.getUuid().replace(/-/g, '').slice(0, 6);
+}
+
+function cloudProps_() {
+  return PropertiesService.getScriptProperties();
+}
+
+function cloudConfigured_() {
+  var p = cloudProps_();
+  return !!(p.getProperty(CLOUD_URL_PROP) && p.getProperty(CLOUD_TOKEN_PROP));
+}
+
+function cloudParse_(s, d) {
+  try {
+    var o = JSON.parse(String(s || ''));
+    return o && typeof o === 'object' ? o : d;
+  } catch (e) {
+    return d;
+  }
+}
+
+/** 「執行中／排隊中」而且還沒逾時 */
+function cloudActive_(j) {
+  if (j['Status'] !== 'running' && j['Status'] !== 'queued') return false;
+  var t = Date.parse(String(j['UpdatedAt'] || j['CreatedAt'] || '').replace(' ', 'T') + ':00+08:00');
+  return !(t && Date.now() - t > CLOUD_STALE_MIN * 60 * 1000);
+}
+
+function cloudJobOut_(j) {
+  var active = cloudActive_(j);
+  var status = j['Status'];
+  if (!active && (status === 'running' || status === 'queued')) status = 'stale';
+  return { id: j['ID'], kind: j['Kind'], label: CLOUD_KINDS[j['Kind']] || j['Kind'], params: cloudParse_(j['Params'], {}), status: status, message: j['Message'], sessionUrl: j['SessionUrl'], by: j['By'], createdAt: j['CreatedAt'], updatedAt: j['UpdatedAt'], result: cloudParse_(j['Result'], null) };
+}
+
+/** 最近的雲端工作（新到舊 20 筆）、有沒有設定好、待確認價格幾筆 */
+function handleCloudJobs(body) {
+  var jobs = sheetToObjects(SHEET_CLOUD_JOBS).rows.slice(-20).reverse().map(cloudJobOut_);
+  var pending = sheetToObjects(SHEET_CLOUD_PRICES).rows.filter(function (r) { return r['Status'] === 'pending'; }).length;
+  var out = { success: true, configured: cloudConfigured_(), kinds: CLOUD_KINDS, jobs: jobs, pendingPrices: pending };
+  if (body && body._user && (findUserRow_(body._user.username) || {})['Role'] === 'admin') out.fireUrl = cloudProps_().getProperty(CLOUD_URL_PROP) || '';
+  return out;
+}
+
+/** 系統管理員設定觸發網址與 token（token 留空 = 沿用；clear = true 清掉兩個） */
+function handleCloudCfgSave(body) {
+  var p = cloudProps_();
+  if (body.clear === true) {
+    p.deleteProperty(CLOUD_URL_PROP);
+    p.deleteProperty(CLOUD_TOKEN_PROP);
+    return { success: true, configured: false };
+  }
+  var url = String(body.fireUrl || '').trim();
+  if (!CLOUD_URL_RE.test(url)) return { success: false, message: '觸發網址格式不對：要像 https://api.anthropic.com/v1/claude_code/routines/trig_.../fire' };
+  var token = String(body.token || '').trim();
+  if (!token && !p.getProperty(CLOUD_TOKEN_PROP)) return { success: false, message: '請貼上 token（第一次設定一定要填）' };
+  if (token && !/^\S{20,400}$/.test(token)) return { success: false, message: 'token 格式不對' };
+  p.setProperty(CLOUD_URL_PROP, url);
+  if (token) p.setProperty(CLOUD_TOKEN_PROP, token);
+  return { success: true, configured: true };
+}
+
+/** 檢查並整理工作參數；不合法回 { error } */
+function cloudParams_(kind, p) {
+  p = p || {};
+  if (kind === 'prospect') {
+    return {
+      type: ['設備商', '一般使用者'].indexOf(p.type) > -1 ? p.type : '',
+      keyword: String(p.keyword || '').trim().slice(0, 200),
+      region: String(p.region || '').trim().slice(0, 60),
+      extra: String(p.extra || '').trim().slice(0, 500),
+      count: Math.min(30, Math.max(1, parseInt(p.count, 10) || 10)),
+      mail: p.mail !== false,
+    };
+  }
+  if (kind === 'price') {
+    var since = String(p.since || '').trim();
+    if (since && !isDateStr(since)) return { error: '起始日期格式要是 yyyy-MM-dd' };
+    return { since: since, lookup: p.lookup !== false };
+  }
+  return { error: '不認得的工作種類：' + kind };
+}
+
+/** 給雲端 Claude 的工作說明（routine 本身的指示也寫「照 SKILL.md 做」，這裡帶工作編號與參數） */
+function cloudJobText_(id, kind, params) {
+  return '雲端工作 ' + id + '（' + CLOUD_KINDS[kind] + '）。照 repo 裡的 .claude/skills/cloud-jobs/SKILL.md 執行這個工作，做完用 jobUpdate 回報。\n' +
+    '工作 JSON：' + JSON.stringify({ jobId: id, kind: kind, params: params });
+}
+
+/** 送出雲端工作：同一種工作還在跑就不能再送；觸發失敗會把工作標成 error 並回報原因 */
+function handleCloudJobStart(body) {
+  var kind = String(body.kind || '');
+  if (!CLOUD_KINDS[kind]) return { success: false, message: '不認得的工作種類' };
+  var params = cloudParams_(kind, body.params);
+  if (params.error) return { success: false, message: params.error };
+  if (!cloudConfigured_()) return { success: false, message: '還沒設定雲端觸發：請系統管理員在這頁的「雲端設定」貼上觸發網址與 token' };
+  var id = cloudId_('cj');
+  var now = nowStr();
+  var by = (body._user && (body._user.displayName || body._user.username)) || '';
+  var conflict = withLock_(function () {
+    var busy = sheetToObjects(SHEET_CLOUD_JOBS).rows.filter(function (j) { return j['Kind'] === kind && cloudActive_(j); })[0];
+    if (busy) return busy;
+    appendObjectRow(SHEET_CLOUD_JOBS, { ID: id, Kind: kind, Params: JSON.stringify(params), Status: 'queued', By: by, CreatedAt: now, UpdatedAt: now });
+    return null;
+  });
+  if (conflict) return { success: false, message: '上一個「' + CLOUD_KINDS[kind] + '」還在跑（' + conflict['CreatedAt'] + ' 由 ' + conflict['By'] + ' 送出），等它做完再送', job: cloudJobOut_(conflict) };
+  var p = cloudProps_();
+  var fields;
+  try {
+    var res = UrlFetchApp.fetch(p.getProperty(CLOUD_URL_PROP), {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + p.getProperty(CLOUD_TOKEN_PROP), 'anthropic-beta': CLOUD_BETA, 'anthropic-version': '2023-06-01' },
+      payload: JSON.stringify({ text: cloudJobText_(id, kind, params) }),
+      muteHttpExceptions: true,
+    });
+    var code = res.getResponseCode();
+    var r = cloudParse_(res.getContentText(), {});
+    if (code >= 200 && code < 300 && r.claude_code_session_url) fields = { Status: 'running', SessionUrl: String(r.claude_code_session_url), Message: '雲端已開始' };
+    else fields = { Status: 'error', Message: '觸發失敗（HTTP ' + code + '）：' + String((r.error && r.error.message) || res.getContentText() || '').slice(0, 300) + (code === 401 ? '（token 錯誤或已失效：到 claude.ai/code/routines 重新產生後貼到雲端設定）' : '') };
+  } catch (e) {
+    fields = { Status: 'error', Message: '觸發失敗：' + e.message };
+  }
+  fields.UpdatedAt = nowStr();
+  cloudUpdateJob_(id, fields);
+  var job = cloudJobOut_(Object.assign({ ID: id, Kind: kind, Params: JSON.stringify(params), By: by, CreatedAt: now }, fields));
+  return fields.Status === 'error' ? { success: false, message: fields.Message, job: job } : { success: true, job: job };
+}
+
+function cloudUpdateJob_(id, fields) {
+  return withLock_(function () {
+    var rows = sheetToObjects(SHEET_CLOUD_JOBS).rows;
+    for (var i = rows.length - 1; i >= 0; i--) {
+      if (rows[i]['ID'] === id) {
+        updateRowFields(SHEET_CLOUD_JOBS, i + 2, fields);
+        return true;
+      }
+    }
+    return false;
+  });
+}
+
+// ---------- Claude 專用金鑰（雲端 Claude 用）----------
+/** 回報工作進度：status = running / done / error；result = 摘要（JSON，最多 20,000 字） */
+function claudeJobUpdate_(body) {
+  var id = String(body.jobId || '');
+  var status = String(body.status || '');
+  if (!id) return { success: false, message: '缺 jobId' };
+  if (CLOUD_STATUSES.indexOf(status) < 0 || status === 'queued') return { success: false, message: 'status 要是 running / done / error' };
+  var fields = { Status: status, Message: String(body.message || '').slice(0, 1000), UpdatedAt: nowStr() };
+  if (body.result !== undefined) {
+    var s = JSON.stringify(body.result);
+    if (s.length > 20000) return { success: false, message: 'result 太長（最多 20,000 字）' };
+    fields.Result = s;
+  }
+  return cloudUpdateJob_(id, fields) ? { success: true } : { success: false, message: '找不到工作 ' + id };
+}
+
+/** 雲端讀價格信的進度：上次讀到哪天、哪些信處理過（雲端主機不保留檔案，所以記在系統） */
+function claudeMailState_() {
+  var done = sheetToObjects(SHEET_CLOUD_MAILS).rows.map(function (r) { return String(r['MailKey']); }).filter(Boolean);
+  return { success: true, lastRead: cloudProps_().getProperty(CLOUD_LAST_READ_PROP) || '', done: done };
+}
+
+/**
+ * 雲端讀完的價格 → 待確認（不直接改底價）。mails = 這次處理的信 [{ key, date, subject, items }]（沒價格的信也要列，記成處理過）；
+ * items = tools/price-mail/core.js toImportItem 的格式，另外可帶 view（畫面顯示用：已有型號、底價、較舊、查到的規格）。
+ * 同一封信同一型號已經在待確認或確認過就略過。
+ */
+function claudePricePending_(body) {
+  var items = Array.isArray(body.items) ? body.items : [];
+  var mails = Array.isArray(body.mails) ? body.mails : [];
+  if (items.length > CLOUD_PENDING_MAX) return { success: false, message: '一次最多 ' + CLOUD_PENDING_MAX + ' 筆' };
+  if (body.lastRead && !isDateStr(String(body.lastRead))) return { success: false, message: 'lastRead 格式要是 yyyy-MM-dd' };
+  var jobId = String(body.jobId || '').slice(0, 40);
+  return withLock_(function () {
+    var seen = {};
+    sheetToObjects(SHEET_CLOUD_PRICES).rows.forEach(function (r) {
+      if (r['Status'] !== 'skipped') seen[r['MailKey'] + '|' + claudeModelKey_(r['Model'])] = true;
+    });
+    var doneMail = {};
+    sheetToObjects(SHEET_CLOUD_MAILS).rows.forEach(function (r) { doneMail[r['MailKey']] = true; });
+    var added = 0, dup = 0, invalid = 0;
+    items.forEach(function (it, i) {
+      it = it || {};
+      var model = String(it.model || '').trim();
+      var key = String(it.mailKey || '').trim();
+      if (!model || !key || !(Number(it.listPrice) > 0)) return invalid++;
+      if (seen[key + '|' + claudeModelKey_(model)]) return dup++;
+      seen[key + '|' + claudeModelKey_(model)] = true;
+      appendObjectRow(SHEET_CLOUD_PRICES, { ID: cloudId_('cp'), JobID: jobId, MailKey: key, MailDate: String(it.date || ''), Subject: String(it.subject || '').slice(0, 200), Model: model, ListPrice: Number(it.listPrice), Currency: String(it.currency || 'TWD'), Data: JSON.stringify(it).slice(0, 30000), Status: 'pending' });
+      added++;
+    });
+    var mailsDone = 0;
+    mails.forEach(function (m) {
+      var key = String((m && m.key) || '').trim();
+      if (!key || doneMail[key]) return;
+      doneMail[key] = true;
+      appendObjectRow(SHEET_CLOUD_MAILS, { MailKey: key, Date: String(m.date || ''), Subject: String(m.subject || '').slice(0, 200), Items: Number(m.items) || 0, JobID: jobId, At: nowStr() });
+      mailsDone++;
+    });
+    if (body.lastRead) cloudProps_().setProperty(CLOUD_LAST_READ_PROP, String(body.lastRead));
+    return { success: true, added: added, dup: dup, invalid: invalid, mailsDone: mailsDone };
+  });
+}
+
+// ---------- 網頁：待確認價格 ----------
+function cloudPriceOut_(r) {
+  var d = cloudParse_(r['Data'], {});
+  return { id: r['ID'], jobId: r['JobID'], mailKey: r['MailKey'], date: r['MailDate'], subject: r['Subject'], model: r['Model'], listPrice: Number(r['ListPrice']), currency: r['Currency'], refPrice: Math.round((Number(r['ListPrice']) / 2) * 100) / 100, category: d.category || '', view: d.view || {}, notes: d.notes || '' };
+}
+
+function handleCloudPrices() {
+  var rows = sheetToObjects(SHEET_CLOUD_PRICES).rows.filter(function (r) { return r['Status'] === 'pending'; });
+  return { success: true, items: rows.map(cloudPriceOut_), categories: ['相機', '鏡頭', '調光器', '光源', '線材', '工業主機', '軟體包', '其他'] };
+}
+
+/** 勾選的待確認價格寫入系統（跟本機讀價格信同一個 claudePriceImport_：底價 = 牌價 ÷ 2）。categories = { id: 類別 } 手動選的類別。 */
+function handleCloudPriceConfirm(body) {
+  var ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+  if (!ids.length) return { success: false, message: '沒有勾選要寫入的價格' };
+  if (ids.length > CLAUDE_PRICE_MAX) return { success: false, message: '一次最多寫入 ' + CLAUDE_PRICE_MAX + ' 筆' };
+  var cats = body.categories && typeof body.categories === 'object' ? body.categories : {};
+  var all = sheetToObjects(SHEET_CLOUD_PRICES).rows;
+  var picked = [];
+  all.forEach(function (r, i) {
+    if (ids.indexOf(String(r['ID'])) > -1 && r['Status'] === 'pending') picked.push({ row: i + 2, r: r });
+  });
+  if (!picked.length) return { success: false, message: '勾選的價格已經處理過了，請重新整理' };
+  var items = picked.map(function (p) {
+    var d = cloudParse_(p.r['Data'], {});
+    delete d.view;
+    if (cats[p.r['ID']]) d.category = String(cats[p.r['ID']]);
+    return d;
+  });
+  var res = claudePriceImport_({ items: items });
+  if (!res.success) return res;
+  var who = (body._user && (body._user.displayName || body._user.username)) || '';
+  var now = nowStr();
+  (res.results || []).forEach(function (x) {
+    var p = picked[x.i];
+    if (!p) return;
+    var ok = ['added', 'updated', 'older', 'dup'].indexOf(x.status) > -1;
+    updateRowFields(SHEET_CLOUD_PRICES, p.row, { Status: ok ? 'done' : 'pending', DoneBy: ok ? who : '', DoneAt: ok ? now : '', Result: x.status + (x.message ? '：' + x.message : '') });
+  });
+  return res;
+}
+
+function handleCloudPriceSkip(body) {
+  var ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+  if (!ids.length) return { success: false, message: '沒有勾選' };
+  var who = (body._user && (body._user.displayName || body._user.username)) || '';
+  var now = nowStr();
+  var n = 0;
+  withLock_(function () {
+    sheetToObjects(SHEET_CLOUD_PRICES).rows.forEach(function (r, i) {
+      if (ids.indexOf(String(r['ID'])) > -1 && r['Status'] === 'pending') {
+        updateRowFields(SHEET_CLOUD_PRICES, i + 2, { Status: 'skipped', DoneBy: who, DoneAt: now });
+        n++;
+      }
+    });
+  });
+  return { success: true, skipped: n };
 }
