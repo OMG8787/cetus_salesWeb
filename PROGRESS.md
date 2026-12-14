@@ -444,3 +444,22 @@
   - `evalreport.html` 版本參數 20261211a；README 第 62 行補一句。
 - 驗證（暫存區 `C:/Users/jason/AppData/Local/Temp/claude/s/681403433367/scratchpad/wm/`，用使用者的截圖跑 annotInpaint）：智慧去字不論框緊或框寬，0.94／0.74／0.64 都乾淨、虛線實線保留；提示框也能擦掉。合成圖（`inp/t.js`）smart 框內誤差：漸層 1.0、條紋 1.5、漸層+網格 2.5～3.0、雜訊 9.5（舊版 0／2.2／0.1／10.2）；500×150 大框 1.3 秒（舊版 0.08 秒）。**沒用無頭 Chrome 點過標註視窗**（對外介面 annotErasePatch 沒改）。
 - 已知限制：「整塊補背景」框到一大段虛線時，框內虛線會斷；圖表上的字請用「智慧去字」。
+
+## 2026-12-14 撈客戶／讀價格信改成雲端也能跑（進行中）
+- 使用者原話：「我想要讓他可以線上執行我找客戶，開發客戶的功能」「還有接收報價」「這些bat的功能都希望讓線上也能執行」「要，關機也要能跑，先測 IMAP」。目的：用 Claude Duet 叫雲端 Claude Code 做事，電腦關機也行。
+- 現況：`撈客戶.bat`、`讀價格信.bat` 都是本機 127.0.0.1 小網頁＋本機 `claude -p`＋`tools/claude-api.js`（金鑰在 POST 內容，雲端只能用環境變數 `CLAUDE_KEY`，網路密鑰不適用）。讀價格信用 IMAP titan.url.com.tw:993。
+- 第一步：已派雲端 agent 測 993 埠能不能連（只讀歡迎訊息、不登入）＋網頁連線等級。結果出來再決定讀價格信能否上雲端。
+- 之後計畫（大改）：把兩個 server.js 的流程拆成命令列工具（本機與雲端共用）、規則寫進 repo 的 skill（記憶只在本機）、使用者在 claude.ai/code 建 Full 網路的雲端環境並放 `CLAUDE_KEY`。
+- 2026-12-14 測試結果：雲端 agent 實際落在本機跑（Agent 的 remote 隔離沒生效），本機 993 能連（Dovecot 歡迎訊息）、網頁全通——**不代表雲端**。下一步：使用者在 claude.ai/code 建 Full 網路環境，開雲端對話跑測試指令。
+- 2026-12-14 使用者追加原話：「我希望兩方式都保留 然後網頁版也可以直接連，這樣我用手機開APP的時候就可以直接呼叫更新價格信、撈客戶、批次寄信」。
+  - 批次寄信：網頁已有（Code.gs `handleProspectMailBulk`），不用新做。
+  - 觸發方式〔已查證 https://code.claude.com/docs/en/routines〕：雲端排程任務（routine）加 API 觸發 → `POST https://api.anthropic.com/v1/claude_code/routines/<trig_id>/fire`，標頭 `Authorization: Bearer <token>`、`anthropic-beta: experimental-cc-routine-2026-04-01`、`anthropic-version: 2023-06-01`，內容 `{"text": "..."}`，回 `claude_code_session_url`。research preview、算使用者帳號用量。
+  - 設計（大改，尚未動工；讀完兩支 server.js 定案）：
+    1. 拆共用模組：`tools/prospect-finder/core.js`（PEERS、SCHEMA/schemaFor、buildPrompt、mail*Prompt、markDuplicates、mailKindFor、toRow）、`tools/price-mail/core.js`（readMails/IMAP、EXTRACT/LOOKUP schema 與 prompt、markOlder、toImportItem、比對）。server.js 改引用，行為不變（純重構要腳本比對前後輸出）。
+    2. 雲端入口 `tools/cloud/run.js`：`prospect prepare <條件JSON>` 輸出 prompt+schema 檔 → 雲端 Claude 自己上網做、寫結果 JSON → `prospect finish @結果` 比對重複、套模板、import。`price prepare` 讀 IMAP（帳密走環境變數）輸出抽價 prompt → Claude 抽 → `price lookup`／`price finish` 寫「待確認」（不直接 priceImport）。不依賴雲端裡再跑 `claude -p`。
+    3. 讀過的信狀態：雲端 VM 不保留檔案，state 要存系統（新 claudeApi op，或靠系統擋重複＋lastRead 存 Script Properties）。
+    4. Code.gs：新 action 送雲端工作（Fire URL、token 存 Script Properties，只有管理者可設；「雲端工作」表記錄 id／種類／參數／對話網址／狀態；同種工作跑著不能再送）；claudeApi 加 op：回報工作狀態、寫待確認價格、讀待確認；網頁確認後才 priceImport。setup 要可重跑。
+    5. 前端：撈客戶（條件）、更新價格信按鈕、工作狀態與對話連結、待確認價格勾選頁；demo.js 補假資料；README 登記。
+    6. `.claude/skills/` 寫雲端任務說明（開發信規則：要寫 AOI、公司名不自翻、排除同業、不重複不覆蓋）——記憶只在本機。
+  - 使用者要做：claude.ai/code 建 Full 網路環境（環境變數 CLAUDE_KEY、IMAP 帳密）、跑 IMAP 測試指令（見本節上方對話）、建 routine 加 API 觸發、把 Fire URL＋token 填進系統、重貼 Code.gs。
+  - 2026-12-14 用量守門 80%，停在設計完成、未改程式。下次從第 1 步開始。
