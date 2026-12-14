@@ -47,6 +47,7 @@ frontend/
 ├── users.html               帳號管理頁（登入帳號、四種角色與功能權限、群組、Google 日曆同步開關，僅系統管理員）
 ├── schedule.html            業務行事曆（內建行事曆 清單 / 月曆 + 客戶追蹤 + 案件 + 工作日報）
 ├── todos.html / todos.js    工作清單（每個帳號各自的，可分享給別人只能看）
+├── cloud.html / cloud.js    雲端工作（手機也能按：雲端撈客戶、更新價格信、雲端價格待確認、雲端設定；入口在開發名單庫與產品搜尋頁標題旁）
 ├── share.js                 分享對象選擇器（行事曆 / 工作清單 / 備忘錄共用）
 ├── cardpeople.js            名片依公司彙整（名片專區「依公司彙整」、客戶管理聯絡窗口、開發名單聯繫視窗共用）
 ├── style.css                共用樣式
@@ -335,6 +336,7 @@ https://docs.google.com/document/d/【這一段就是文件ID】/edit
 所有規則都有自動化檢查，改程式後建議跑一次：
 
 ```bash
+node tools/tests/run-all.js            # 本機撈客戶／讀價格信、雲端工作流程（真的 Code.gs＋假 claude＋假信件，不連網）
 node apps-script/tests/run-all.js     # 後端 Code.gs：權限、資料隔離、向量、選型型錄、助理工具、個人工作區、文案…（用 gasmock.js 在 Node 裡模擬 Apps Script，不連網、不動真資料）
 cd linebot && npm run typecheck && npm test   # 機器人伺服器：檢索 / 向量、選型計算、客服與員工助理流程
 ```
@@ -416,4 +418,19 @@ cd linebot && npm run typecheck && npm test   # 機器人伺服器：檢索 / �
   - **同型號分次報價以最新的為主**：底價只照信件日期最新的那封（同一天以後送的為準），不管讀取或勾選順序；之後補讀到較舊的信只加價格紀錄、不蓋掉最新底價。預覽會標「有較新報價 日期」。只看台幣的信件牌價（手動加的價格紀錄不算）。
   - **撈客戶用量紀錄**（`tools/prospect-finder/usage-log.jsonl`）一樣只留這個月與上個月：開視窗、每次找完自動清；視窗左下顯示筆數，「清除舊用量紀錄」按鈕可馬上清（會先確認）。
   - **夜間模式**：讀價格信、撈客戶兩個視窗右上角「🌙 夜間／☀️ 白天」可切換，選過會記住（存在這台電腦的瀏覽器）。
+
+## 雲端工作（電腦關機、用手機也能撈客戶、更新價格信）
+
+本機的 `撈客戶.bat`／`讀價格信.bat` 照舊可以用；另外多一條雲端的路：網頁「雲端工作」頁（`cloud.html`）按按鈕 → `Code.gs` 觸發 Claude Code **雲端排程任務**（routine 的 API 觸發，[官方說明](https://code.claude.com/docs/en/routines)，目前是 research preview）→ 雲端的 Claude Code 照 `.claude/skills/cloud-jobs/SKILL.md` 執行 `tools/cloud/run.js`，用 Claude 專用金鑰寫回系統。兩邊共用同一份規則（`tools/prospect-finder/core.js`、`tools/price-mail/core.js`）。每次執行用的是 Claude 帳號的用量。
+
+- **雲端撈客戶**：條件跟本機一樣（類型、關鍵字、地區、1～30 家、其他要求、要不要寫開發信）。找到的公司**直接匯入**開發名單庫（來源「Claude代查：雲端撈客戶 日期」，只新增、不覆蓋、系統已有的略過）；可能同業的列在工作結果裡，寄信前先確認。
+- **更新價格信**：讀公司信箱主旨含「牌價／報價」的信 → 抽型號與牌價 → 新型號上網查規格。價格**先放「雲端價格待確認」**，在同一頁勾選「確認寫入」才改底價（同樣走 `claudePriceImport_`：底價 = 牌價 ÷ 2）；新型號可在確認前選類別；不要的按「略過」。處理過的信記在系統（`CloudMails` 分頁），下次從上次讀到的日期前一天接著讀。雲端跟本機各記各的進度，同一封信兩邊都讀到時，系統用 `#mail:` 編號擋重複。
+- **狀態**：最近 20 筆工作，執行中每 15 秒自動更新，可以點「看雲端過程」打開 Claude 的雲端對話。同一種工作在跑時不能再送；90 分鐘沒回報顯示「逾時」，可以再送。
+- **批次寄信**：照舊在「開發名單庫」操作，雲端工作不會寄信。
+- **權限**：送工作要「客戶」編輯權限；確認／略過價格要「產品」編輯權限；雲端設定只有系統管理員。
+- **第一次設定（系統管理員）**：
+  1. claude.ai/code 建一個雲端環境：**網路 Full**（要連各公司官網、Apps Script、信箱）；環境變數 `CLAUDE_KEY`（Claude 專用金鑰），要讀價格信再加 `PM_HOST`、`PM_USER`、`PM_PASS`（可選 `PM_PORT`、`PM_FOLDERS`、`PM_KEYWORDS`，逗號分隔）。
+  2. claude.ai/code/routines 建雲端排程任務：選這個 repo 與上面的環境，指示寫「照 repo 的 .claude/skills/cloud-jobs/SKILL.md 執行收到的雲端工作」，加 **API 觸發**，複製 Fire URL、產生 token（只顯示一次）。
+  3. 網頁「雲端工作」頁最下面「雲端設定」貼上 Fire URL 與 token。token 存在 Apps Script 的 Script Properties，網頁讀不回來。
+- **後端**：分頁 `CloudJobs`（工作）、`CloudPrices`（待確認價格）、`CloudMails`（處理過的信）由 `setup` 建立；Claude 專用金鑰多了 `jobUpdate`、`mailState`、`pricePending`（只能放待確認，不能直接改底價）。
   - **產品頁**：類別空白顯示「尚未分類」（類別篩選多一個「尚未分類」），選型規格全空顯示「尚未填寫規格」，按「編輯」補上後就消失。

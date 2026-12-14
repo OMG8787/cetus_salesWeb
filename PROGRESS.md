@@ -463,3 +463,11 @@
     6. `.claude/skills/` 寫雲端任務說明（開發信規則：要寫 AOI、公司名不自翻、排除同業、不重複不覆蓋）——記憶只在本機。
   - 使用者要做：claude.ai/code 建 Full 網路環境（環境變數 CLAUDE_KEY、IMAP 帳密）、跑 IMAP 測試指令（見本節上方對話）、建 routine 加 API 觸發、把 Fire URL＋token 填進系統、重貼 Code.gs。
   - 2026-12-14 用量守門 80%，停在設計完成、未改程式。下次從第 1 步開始。
+- 2026-12-14 22:00 後完成實作（使用者說「繼續」）：
+  - `3e44f11` 純邏輯拆到 `tools/prospect-finder/core.js`、`tools/price-mail/core.js`（純函式改前後輸出逐位元組相同 30,901 bytes；假 claude＋假系統完整流程新舊版逐位元組相同 8,038 bytes）。
+  - `8585338` Code.gs 雲端工作模組（CloudJobs／CloudPrices／CloudMails、cloudJobStart 觸發 routine、cloudCfgSave 只有管理員、價格待確認；金鑰加 jobUpdate／mailState／pricePending）；測試 cloud-jobs 50 項。過程中抓到編號同毫秒重複的 bug，已改「時間＋亂數」。
+  - `27b8941` `tools/cloud/run.js`＋`.claude/skills/cloud-jobs/SKILL.md`（開發信規則寫進 repo）＋`tools/tests`（cloud-run 28 項、local-tools 11 項）。
+  - 前端 `cloud.html`／`cloud.js`（入口：開發名單庫標題旁、產品搜尋標題旁）、demo.js 假資料、README、CLAUDE.md 測試指令。無頭 Chrome 示範模式操作：送出／重送被擋／完成／確認價格／略過／價格信、手機 390px 無橫向捲動、無 console 錯誤。
+  - 全套：後端 46 檔、tools 2 檔通過。linebot 沒動。
+- **還沒做（要使用者）**：① 重貼 Code.gs＋執行 setup＋發新部署版本 ② claude.ai/code 建 Full 網路環境（CLAUDE_KEY、PM_HOST／PM_USER／PM_PASS）③ 在雲端跑 IMAP 測試（`titan.url.com.tw:993`，還沒驗證雲端連不連得到）④ 建 routine＋API 觸發，Fire URL 與 token 貼到「雲端工作 → 雲端設定」⑤ 第一次實際跑一次撈客戶（建議 3 家）看結果。
+- 未驗證：routine 的 `/fire` 真實回應格式（照官方文件寫，research preview 可能變）；雲端 Claude 會不會照 SKILL.md 做完（要第一次實跑才知道）。

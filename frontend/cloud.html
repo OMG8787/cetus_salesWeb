@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script src="theme.js?v=20261109b"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>雲端工作 - AOI 業務系統</title>
+<link rel="stylesheet" href="style.css?v=20261204c" />
+<link rel="stylesheet" href="dark.css?v=20261109b" />
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
+<link rel="apple-touch-icon" href="img/icon-192.png" />
+</head>
+<body data-block="customers products">
+
+<div id="loading-overlay" class="loading-overlay" style="display:none;">
+  <div class="loading-box"><div class="spinner"></div><div>處理中，請稍候...</div></div>
+</div>
+
+<header>
+  <h1>AOI 業務系統</h1>
+  <div><span id="current-user"></span><button onclick="logout()">登出</button></div>
+</header>
+<nav class="tabs tabs-grouped">
+  <button class="tab-btn nav-single" onclick="location.href='home.html'">首頁</button>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='products.html'">業務工具 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="products" onclick="location.href='products.html'">產品搜尋 / 詢價</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='calc.html'">選型計算</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='quote.html'">報價系統</button>
+    </div>
+  </div>
+  <div class="nav-group active-group">
+    <button class="nav-group-btn" onclick="location.href='cases.html'">案件與客戶 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="cases" onclick="location.href='cases.html'">案件管理</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='customers.html'">客戶管理</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='namecards.html'">名片客戶專區</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='prospects.html'">開發名單庫</button>
+      <button class="tab-btn active" data-block="customers products" onclick="location.href='cloud.html'">雲端工作</button>
+      <button class="tab-btn" data-block="cases customers" onclick="location.href='schedule.html'">業務行事曆</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='evalreport.html'">檔案製作 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html'">評估報告（自由製作）</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='marketing.html'">行銷宣傳製作</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html?altplan=last'">客戶替代方案建議</button>
+      <button class="tab-btn" data-block="copy" onclick="location.href='copy.html'">文案製作</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" data-block="bot" onclick="location.href='bot.html'">BOT 設定 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="bot" data-bot-tab="overview" onclick="location.href='bot.html#overview'">總覽</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="cs" onclick="location.href='bot.html#cs'">客服設定</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="kb" onclick="location.href='bot.html#kb'">知識庫</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="web" onclick="location.href='bot.html#web'">網站客服視窗</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="talk" onclick="location.href='bot.html#talk'">對話與小編接手</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="leads" onclick="location.href='bot.html#leads'">聯繫名單</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="traffic" onclick="location.href='bot.html#traffic'">網站流量</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="test" onclick="location.href='bot.html#test'">測試聊天</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="staff" onclick="location.href='bot.html#staff'">員工助理</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="ai" onclick="location.href='bot.html#ai'">AI 模型</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="conn" onclick="location.href='bot.html#conn'">連線與設定</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='devices.html'">系統 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
+      <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
+      <button class="tab-btn admin-only" onclick="location.href='users.html'">帳號管理</button>
+    </div>
+  </div>
+</nav>
+
+<section class="tab-content wide">
+  <h2>雲端工作</h2>
+  <div class="calc-hint">按下去之後由 Claude 在雲端做，<b>電腦關機、用手機也可以</b>。做完結果自動寫回系統：撈到的客戶直接進「開發名單庫」（只新增、不覆蓋）；價格信抽出的價格先放在下面「雲端價格待確認」，<b>勾選確認後才會改底價</b>。每次執行會用到 Claude 帳號的用量。批次寄信請到「開發名單庫」操作。</div>
+  <div id="cl-off" class="calc-hint" style="display:none;color:#c0392b;"></div>
+
+  <div class="cl-grid">
+    <div class="cl-card">
+      <h3>雲端撈客戶</h3>
+      <label>客戶類型：</label>
+      <select id="cl-type"><option value="">設備商或一般使用者皆可</option><option value="設備商">設備商（自己蓋機台）</option><option value="一般使用者">一般使用者（自己工廠用 AOI）</option></select>
+      <label>產業 / 關鍵字：</label><input id="cl-keyword" maxlength="200" placeholder="例如：PCB 點膠、半導體封測" />
+      <label>地區：</label><input id="cl-region" maxlength="60" placeholder="不填 = 台灣" />
+      <label>要找幾家（1～30）：</label><input id="cl-count" type="number" min="1" max="30" value="10" />
+      <label>其他要求：</label><textarea id="cl-extra" rows="2" maxlength="500" placeholder="例如：只要上市櫃、要有業務信箱"></textarea>
+      <label class="cl-check"><input id="cl-mail" type="checkbox" checked /> 一起寫開發信草稿（照寄信設定的模板與學習範例）</label>
+      <button type="button" class="cl-go" data-write="customers" onclick="startProspect()">☁ 送出撈客戶</button>
+    </div>
+    <div class="cl-card">
+      <h3>更新價格信</h3>
+      <div class="calc-hint">讀公司信箱裡主旨含「牌價／報價」的信，抽出型號與牌價；系統沒有的新型號會上網查規格。</div>
+      <label>從哪天開始讀（不填 = 接著上次讀到的地方）：</label><input id="cl-since" type="date" />
+      <label class="cl-check"><input id="cl-lookup" type="checkbox" checked /> 新型號上網查規格與類別</label>
+      <button type="button" class="cl-go" data-write="customers" onclick="startPrice()">☁ 送出更新價格信</button>
+    </div>
+  </div>
+
+  <h3 style="margin-top:18px;">雲端價格待確認 <span id="cp-count" class="calc-hint"></span></h3>
+  <div class="calc-hint">底價 = 牌價 ÷ 2；已有型號會更新底價並加一筆價格紀錄，新型號會新增產品。非台幣、或比系統裡更舊的報價只記紀錄、不改底價。</div>
+  <div class="nc-bar">
+    <label class="inline-check"><input id="cp-all" type="checkbox" onchange="toggleAllPrices(this.checked)" /> 全選</label>
+    <button type="button" data-write="products" onclick="confirmPrices()">✔ 確認寫入勾選的</button>
+    <button type="button" data-write="products" onclick="skipPrices()">略過勾選的</button>
+  </div>
+  <div class="nc-scroll">
+    <table class="nc-table">
+      <thead><tr><th></th><th>信件</th><th>型號</th><th>牌價</th><th>新底價</th><th>系統比對</th><th>類別</th><th>規格 / 備註</th></tr></thead>
+      <tbody id="cp-body"></tbody>
+    </table>
+  </div>
+  <div id="cp-empty" class="calc-hint" style="display:none;padding:8px 0;">目前沒有待確認的價格</div>
+
+  <h3 style="margin-top:18px;">最近的工作 <button type="button" class="btn-mini" onclick="loadJobs()">重新整理</button></h3>
+  <div id="cl-jobs"></div>
+
+  <details id="cl-cfg" class="admin-only" style="margin-top:18px;">
+    <summary>雲端設定（系統管理員）</summary>
+    <div class="calc-hint">在 claude.ai/code/routines 建一個雲端排程任務（選這個 repo、網路 Full 的雲端環境），指示寫「照 repo 的 .claude/skills/cloud-jobs/SKILL.md 執行收到的雲端工作」，加上 API 觸發，把 Fire URL 和產生的 token 貼在這裡。token 存進系統後就讀不出來，換 token 時重新貼一次。</div>
+    <label>觸發網址（Fire URL）：</label><input id="cfg-url" placeholder="https://api.anthropic.com/v1/claude_code/routines/trig_.../fire" />
+    <label>token（留空 = 沿用原本的）：</label><input id="cfg-token" type="password" autocomplete="off" />
+    <div style="margin-top:8px;"><button type="button" onclick="saveCfg()">儲存</button> <button type="button" onclick="clearCfg()">清除設定</button></div>
+  </details>
+</section>
+
+<style>
+.cl-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:14px; }
+.cl-card { border:1px solid var(--border, #ddd); border-radius:8px; padding:12px 14px; }
+.cl-card h3 { margin:0 0 6px; }
+.cl-card label { display:block; margin-top:6px; }
+.cl-card input:not([type=checkbox]), .cl-card select, .cl-card textarea { width:100%; box-sizing:border-box; }
+.cl-check { display:flex !important; align-items:center; gap:6px; }
+.nc-bar input[type=checkbox] { flex:none; min-width:0; }
+.cl-go { margin-top:10px; width:100%; }
+.cl-job { border-bottom:1px solid var(--border, #eee); padding:8px 0; }
+.cl-st { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; color:#fff; }
+.cl-st.running, .cl-st.queued { background:#2980b9; } .cl-st.done { background:#27ae60; } .cl-st.error { background:#c0392b; } .cl-st.stale { background:#7f8c8d; }
+</style>
+
+<script src="config.js?v=20261109b"></script>
+<script src="demo.js?v=20261214a"></script>
+<script src="common.js?v=20261203a"></script>
+<script src="assistant.js?v=20261109b"></script>
+<script src="alerts.js?v=20261112d"></script>
+<script src="cloud.js?v=20261214a"></script>
+</body>
+</html>

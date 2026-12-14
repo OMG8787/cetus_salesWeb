@@ -9,6 +9,7 @@
 
 ## 測試與閘門
 - 後端：`node apps-script/tests/run-all.js`（用 `gasmock.js` 模擬，不連網）。
+- 本機工具與雲端工作：`node tools/tests/run-all.js`（`撈客戶.bat`／`讀價格信.bat` 的 server 與 `tools/cloud/run.js` 全流程，真 Code.gs＋假 claude）。規則只放 `tools/*/core.js`，本機與雲端共用。
 - linebot：`cd linebot && npm run typecheck && npm test`；`test/depgraph-gate.test.ts` 是相依閘門（循環檔數門檻 0、`src` 不引用 `test`／`api`），門檻只准降不准升。
 - 畫面：用無頭 Chrome 在示範模式（DEMO_MODE）檢查。
 

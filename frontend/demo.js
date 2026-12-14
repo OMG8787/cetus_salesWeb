@@ -1573,6 +1573,58 @@ function handleDemoApi(action, params) {
       return { success: true };
     }
 
+    // ---- 雲端工作（cloud.html）：示範模式不會真的觸發雲端，送出後假裝 3 秒後完成 ----
+    case 'cloudJobs':
+    case 'cloudJobStart':
+    case 'cloudCfgSave':
+    case 'cloudPrices':
+    case 'cloudPriceConfirm':
+    case 'cloudPriceSkip': {
+      const kinds = { prospect: '雲端撈客戶', price: '更新價格信' };
+      const stamp = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+      const c = (db.cloud = db.cloud || {
+        configured: true,
+        fireUrl: 'https://api.anthropic.com/v1/claude_code/routines/trig_demo/fire',
+        jobs: [{ id: 'cjdemo1', kind: 'prospect', label: '雲端撈客戶', params: { type: '設備商', keyword: 'PCB 點膠', region: '台灣', count: 10, mail: true }, status: 'done', message: '找到 10 家：新增 8、系統已有 2、略過 0；1 家可能是同業，寄信前先確認', sessionUrl: 'https://claude.ai/code', by: '0000（示範帳號）', createdAt: '2026-12-14 09:00', updatedAt: '2026-12-14 09:12', result: { found: 10, added: 8, dup: ['均豪（名稱）', '志聖（官網）'], skipped: [], peers: ['某某視覺'], withMail: 8, note: '' } }],
+        prices: [
+          { id: 'cpdemo1', jobId: 'cjdemo2', mailKey: 'k1', date: '2026-12-10', subject: '牌價 -- MV-CA050 新牌價', model: 'CAM-500', listPrice: 9000, currency: 'TWD', refPrice: 4500, category: '', view: { match: 'CAM-500', supplier: '乙供應商', oldRefPrice: 5000, olderThan: '' }, notes: '' },
+          { id: 'cpdemo2', jobId: 'cjdemo2', mailKey: 'k1', date: '2026-12-10', subject: '牌價 -- MV-CA050 新牌價', model: 'LENS-NEW-25', listPrice: 3200, currency: 'TWD', refPrice: 1600, category: '鏡頭', view: { match: '', lookupFound: true, specs: { Brand: '示範品牌', FocalLength: '25' }, sourceUrl: 'https://example.com/lens25', note: '' }, notes: '' },
+          { id: 'cpdemo3', jobId: 'cjdemo2', mailKey: 'k2', date: '2026-12-11', subject: '報價 USD', model: 'CAM-500', listPrice: 300, currency: 'USD', refPrice: 150, category: '', view: { match: 'CAM-500', supplier: '乙供應商', oldRefPrice: 5000, olderThan: '' }, notes: '非台幣只記紀錄' },
+        ],
+      });
+      c.jobs.forEach((j) => {
+        if (j.status === 'running' && Date.now() - (j._at || 0) > 3000) {
+          j.status = 'done';
+          j.updatedAt = stamp();
+          j.message = j.kind === 'price' ? '讀了 2 封、抽出 3 筆價格（已有型號 2、新型號 1），3 筆待確認（示範）' : `找到 ${j.params.count} 家：新增 ${j.params.count}、系統已有 0（示範）`;
+        }
+      });
+      const pending = c.prices.filter((p) => !p.done);
+      let out;
+      if (action === 'cloudJobs') out = { success: true, configured: c.configured, fireUrl: c.fireUrl, kinds, jobs: c.jobs.slice(0, 20), pendingPrices: pending.length };
+      else if (action === 'cloudCfgSave') {
+        if (params.clear) Object.assign(c, { configured: false, fireUrl: '' });
+        else if (!/^https:\/\/api\.anthropic\.com\/v1\/claude_code\/routines\/[A-Za-z0-9_-]+\/fire$/.test(params.fireUrl || '')) return { success: false, message: '觸發網址格式不對' };
+        else Object.assign(c, { configured: true, fireUrl: params.fireUrl });
+        out = { success: true, configured: c.configured };
+      } else if (action === 'cloudJobStart') {
+        if (!c.configured) return { success: false, message: '還沒設定雲端觸發：請系統管理員在這頁的「雲端設定」貼上觸發網址與 token' };
+        if (c.jobs.some((j) => j.kind === params.kind && j.status === 'running')) return { success: false, message: `上一個「${kinds[params.kind]}」還在跑，等它做完再送` };
+        const job = { id: 'cj' + Date.now().toString(36), kind: params.kind, label: kinds[params.kind], params: params.params || {}, status: 'running', message: '雲端已開始（示範：3 秒後完成）', sessionUrl: 'https://claude.ai/code', by: '0000（示範帳號）', createdAt: stamp(), updatedAt: stamp(), result: null, _at: Date.now() };
+        c.jobs.unshift(job);
+        out = { success: true, job };
+      } else if (action === 'cloudPrices') out = { success: true, items: pending, categories: ['相機', '鏡頭', '調光器', '光源', '線材', '工業主機', '軟體包', '其他'] };
+      else {
+        const ids = params.ids || [];
+        if (!ids.length) return { success: false, message: '沒有勾選' };
+        const picked = pending.filter((p) => ids.includes(p.id));
+        picked.forEach((p) => (p.done = action === 'cloudPriceConfirm' ? 'done' : 'skipped'));
+        out = action === 'cloudPriceSkip' ? { success: true, skipped: picked.length } : { success: true, added: picked.filter((p) => !p.view.match).length, updated: picked.filter((p) => p.view.match && p.currency === 'TWD').length, older: 0, dup: 0, invalid: 0, results: picked.map((p, i) => ({ i, model: p.model, status: p.view.match ? 'updated' : 'added' })) };
+      }
+      saveDemoDB(db);
+      return out;
+    }
+
     default:
       return { success: false, message: '示範模式尚未支援此操作: ' + action };
   }
