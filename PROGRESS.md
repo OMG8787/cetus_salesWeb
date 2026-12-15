@@ -471,3 +471,21 @@
   - 全套：後端 46 檔、tools 2 檔通過。linebot 沒動。
 - **還沒做（要使用者）**：① 重貼 Code.gs＋執行 setup＋發新部署版本 ② claude.ai/code 建 Full 網路環境（CLAUDE_KEY、PM_HOST／PM_USER／PM_PASS）③ 在雲端跑 IMAP 測試（`titan.url.com.tw:993`，還沒驗證雲端連不連得到）④ 建 routine＋API 觸發，Fire URL 與 token 貼到「雲端工作 → 雲端設定」⑤ 第一次實際跑一次撈客戶（建議 3 家）看結果。
 - 未驗證：routine 的 `/fire` 真實回應格式（照官方文件寫，research preview 可能變）；雲端 Claude 會不會照 SKILL.md 做完（要第一次實跑才知道）。
+
+## 2026-12-15 雲端環境實測：IMAP 被擋；價格信維持本機；要串 Muse、Duet（規劃中）
+- 使用者在 claude.ai/code 設好雲端環境：Default 環境、網路「完整」、4 個環境變數（CLAUDE_KEY、PM_HOST、PM_USER、PM_PASS）。介面跟文件不同：新對話畫面的「☁ 雲端 ▾」選單沒有「新增環境」，是先開對話再用標題旁 ⋯ →「編輯環境」改的。GitHub 是 OMG8787 帳號（repo OMG8787/cetus_salesWeb）；提醒：OMG8787 要在 2027-01-19 前開雙重認證。
+- IMAP 實測（雲端）：`ECONNREFUSED connect 210.59.228.232:993`，npm install 正常 → 雲端只放行 HTTPS，IMAP 993 連不到。
+- 使用者決定原話：「雲端只撈客戶，價格信維持本機讀」。已改 `frontend/cloud.html`：更新價格信卡片停用並說明原因（後端、`startPrice()`、待確認價格區都保留，日後改轉寄 Gmail 可再開）。尚未 commit。
+- 使用者追加原話：「另外我希望可以選擇串接muse、Duet」；問答選「兩種都要」（App 裡講話就能做＋網頁上選誰做）、「兩個一起做」。
+- 查證結果：
+  - Duet（[說明](https://support.claude.com/en/articles/17631495-get-started-with-claude-duet)）：共用 Claude 帳號的連接器、skill；能開 Claude Code 對話；能設定時例行工作。查無可從外部叫醒它的 API／webhook（[第三方整理](http://zerosettle.io/blog/claude-duet-imessage)）。
+  - Muse（Meta 的 AI 助理）：靠「連接器」（MCP）串外部服務，但連接器要送 Meta 審核，需公司資料驗證、隱私條款、資料處理問卷（[規範](https://platform.muse.ai/docs)）。Meta 另有 Muse Code（終端機程式代理，可無人值守在 CI 跑，[文件](https://dev.meta.ai/docs/muse-code/extending)），走 Meta Model API（付費）。
+- 規劃草案（待使用者確認後才動工，大改）：
+  1. 一個 MCP 伺服器放 linebot（Vercel），工具：查開發名單、新增潛在客戶（只新增不覆蓋）、查產品價格、建立／查詢雲端工作；用金鑰保護。Duet：claude.ai 設定→連接器→新增自訂連接器。Muse：同一個伺服器送 Meta 審核。
+  2. 網頁「雲端工作」加執行者選單：Claude Code（現有 routine）／Muse（GitHub Actions 跑 Muse Code，Apps Script 觸發，要 Meta 金鑰）／Duet（無 API，只能放佇列由 Duet 定時用連接器取件，會延遲）。
+  3. 未查證：GitHub Actions 主機能否連 IMAP 993（若可，雲端讀價格信可改走這條）。
+- 4 筆 commit（3e44f11～9307e9f）仍未 push，等使用者答覆。
+- 待辦（hook）：9 個檔超過 800 行要拆（需同意）；盤點索引過期（改過 52 個檔），下次改程式時重跑 `project-scan.py . --check`＋`cds-project-audit`。
+- 2026-12-15 使用者原話：「因為我現在有500美金的使用在Duet，我希望可以串到他身上一起使用，這樣找客戶我就可以直接從我開發的網站作執行，不會耗費我的pro方案(可選)」「muse可以先不做」→ Muse 取消。
+- Duet 額度查證（[官方](https://support.claude.com/en/articles/18709048-claude-duet-promotional-credit-december-offer)）：每週 500 美元、到 2027-01-08 23:59 PT 止、週重設時作廢不累積、部分帳號每 24 小時上限 75 美元（Settings > Usage 看）；先扣額度再扣方案。**不涵蓋「Duet 開的 Claude Code 對話」**、Cowork、Fast mode → 要省 Pro 用量，撈客戶必須由 Duet 自己做（自己上網＋用連接器寫回），不能叫 Claude Code。
+- 新規劃（待使用者確認）：網頁撈客戶加「執行者：Claude Code（Pro）／Duet（額度）」；選 Duet → 工作排佇列；Vercel 上的 MCP 連接器提供「取待辦工作／查重複／取開發信模板與規則／寫入客戶與草稿／回報狀態」；Duet 設例行工作定時取件（或在 App 說「處理雲端工作」立刻做）。

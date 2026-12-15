@@ -79,7 +79,7 @@
 
 <section class="tab-content wide">
   <h2>雲端工作</h2>
-  <div class="calc-hint">按下去之後由 Claude 在雲端做，<b>電腦關機、用手機也可以</b>。做完結果自動寫回系統：撈到的客戶直接進「開發名單庫」（只新增、不覆蓋）；價格信抽出的價格先放在下面「雲端價格待確認」，<b>勾選確認後才會改底價</b>。每次執行會用到 Claude 帳號的用量。批次寄信請到「開發名單庫」操作。</div>
+  <div class="calc-hint">按下去之後由 Claude 在雲端做，<b>電腦關機、用手機也可以</b>。做完結果自動寫回系統：撈到的客戶直接進「開發名單庫」（只新增、不覆蓋）。價格信目前只能在公司電腦讀（見右邊說明）。每次執行會用到 Claude 帳號的用量。批次寄信請到「開發名單庫」操作。</div>
   <div id="cl-off" class="calc-hint" style="display:none;color:#c0392b;"></div>
 
   <div class="cl-grid">
@@ -97,9 +97,11 @@
     <div class="cl-card">
       <h3>更新價格信</h3>
       <div class="calc-hint">讀公司信箱裡主旨含「牌價／報價」的信，抽出型號與牌價；系統沒有的新型號會上網查規格。</div>
-      <label>從哪天開始讀（不填 = 接著上次讀到的地方）：</label><input id="cl-since" type="date" />
-      <label class="cl-check"><input id="cl-lookup" type="checkbox" checked /> 新型號上網查規格與類別</label>
-      <button type="button" class="cl-go" data-write="customers" onclick="startPrice()">☁ 送出更新價格信</button>
+      <div class="calc-hint" style="color:#c0392b;"><b>目前只能在公司電腦執行「讀價格信.bat」。</b>2026-12-15 實測：雲端主機連不到公司信箱（IMAP 993 連接埠被擋），所以雲端暫停這項。</div>
+      <!-- 雲端讀信被擋，先停用；後端與 startPrice() 保留，日後改成轉寄 Gmail 讀時可再開 -->
+      <label>從哪天開始讀（不填 = 接著上次讀到的地方）：</label><input id="cl-since" type="date" disabled />
+      <label class="cl-check"><input id="cl-lookup" type="checkbox" checked disabled /> 新型號上網查規格與類別</label>
+      <button type="button" class="cl-go" disabled title="雲端連不到公司信箱，請在電腦執行 讀價格信.bat">☁ 送出更新價格信（雲端暫停）</button>
     </div>
   </div>
 
