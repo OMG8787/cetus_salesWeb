@@ -6,7 +6,8 @@ import { cleanReply, processEvents } from "./common.js";
 import { DEFAULT_SEARCH, formatHits, KnowledgeIndex, loadVectorMap, searchKnowledge } from "./rag.js";
 import { GasError, gas, type StaffInfo, type StaffWrite } from "./gas.js";
 import { choicesTool } from "./human.js";
-import { channels, downloadImage, getProfile, pushText, replyText, showLoading, type Choice, type LineEvent, type Profile } from "./line.js";
+import { BIND_RE, kbCommand, kbSubmitFile } from "./kbtrain.js";
+import { channels, downloadFile, downloadImage, getProfile, pushText, replyText, showLoading, type Choice, type LineEvent, type Profile } from "./line.js";
 import { addDays, daysFrom, nowLocal, showDate } from "./time.js";
 
 // 員工私人助理（員工專用的 LINE 官方帳號 + 網站右下角的「智能助理」，同一套邏輯）
@@ -830,7 +831,26 @@ export async function handleStaffEvent(e: LineEvent): Promise<void> {
     if (!m) return;
     input = { confirm: m[1] === "ok", token: m[2] };
   } else if (e.type === "message" && e.message?.type === "text" && e.message.text?.trim()) {
-    input = { text: e.message.text.trim() };
+    const text = e.message.text.trim();
+    // 知識投稿指令（綁定 / 解除綁定 / 投稿說明 / 投稿 + 內容）：跟員工助理是否開通無關，看綁定的網站帳號有沒有投稿權限
+    const kb = await kbCommand(uid, text, "staff", BIND_RE.test(text) ? (await profile()).displayName : "");
+    if (kb !== null) {
+      await replyText(ch(), e.replyToken, uid, kb);
+      return;
+    }
+    input = { text };
+  } else if (e.type === "message" && e.message?.type === "file" && e.message.id) {
+    // 傳檔案（PDF / Word / 文字檔）＝ 知識投稿
+    await showLoading(ch(), uid);
+    let reply: string;
+    try {
+      const f = await downloadFile(ch(), e.message.id);
+      reply = (await kbSubmitFile(uid, { data: f.data, name: e.message.fileName || "檔案", mime: f.mime }, "staff")) ?? "";
+    } catch (error) {
+      reply = `⚠️ ${(error as Error).message}`;
+    }
+    if (reply) await replyText(ch(), e.replyToken, uid, reply);
+    return;
   } else if (e.type === "message" && e.message?.type === "image" && e.message.id) {
     // 名片照片（單張或一次多張，每張各一個事件）
     await showLoading(ch(), uid);

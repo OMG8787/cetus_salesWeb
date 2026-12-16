@@ -117,6 +117,7 @@ function renderUsersTable() {
     tr.innerHTML = `<td>${htmlEsc(u.Username)}${selfNote}</td><td>${htmlEsc(u.DisplayName || '')}</td>
       <td><select onchange="changeUserRole(${u.RowIndex}, this.value, ${nameArg})">${roleOptions}</select></td>
       <td class="u-perm-sum">${permSummary(u)}${u.Role === 'limited' ? ` <button class="btn-mini" onclick="openPermModal(${u.RowIndex})">編輯權限</button>` : ''}</td>
+      <td><label class="inline-check" title="可以把檔案投稿進機器人的知識庫（訓練機器人）"><input type="checkbox" ${u.Role === 'admin' || u.KbUpload === '是' ? 'checked' : ''} ${u.Role === 'admin' ? 'disabled' : ''} onchange="setKbUpload(${u.RowIndex}, this.checked, ${nameArg})" />${u.Role === 'admin' ? '（管理員）' : ''}</label></td>
       <td>
         <button onclick="resetPassword(${u.RowIndex}, ${nameArg})">重設密碼</button>
         <button onclick="deleteUserRow(${u.RowIndex}, ${nameArg})">刪除</button>
@@ -149,6 +150,14 @@ async function addUser() {
     ? `已新增帳號「${username}」，自動產生的密碼是：${result.password}（請截圖或抄下來，系統之後不會再顯示一次）`
     : `已新增帳號「${username}」`;
   ['user-username', 'user-displayname', 'user-email', 'user-password'].forEach((id) => (document.getElementById(id).value = ''));
+  loadUsers();
+}
+
+/** 「可投稿」：可以把檔案投稿進機器人的知識庫（知識投稿頁）。 */
+async function setKbUpload(rowIndex, on, username) {
+  const result = await callApi('updateUser', { rowIndex, fields: { KbUpload: on ? '是' : '' } });
+  if (!result.success) alert(result.message);
+  else if (on) alert(`已開放「${username}」投稿。請他到「系統 → 知識投稿」投稿，或產生綁定碼在 LINE / 網站視窗使用。`);
   loadUsers();
 }
 

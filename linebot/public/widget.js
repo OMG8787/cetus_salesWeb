@@ -39,6 +39,10 @@
   var visitor = store.get(vkey);
   if (!visitor || !/^[A-Za-z0-9_-]{16,64}$/.test(visitor)) { visitor = uuid(); store.set(vkey, visitor); }
 
+  // 知識投稿：同事在視窗傳「綁定 綁定碼」後，記住綁定時的訪客編號（重新整理會換訪客編號，綁定要跟著這個走）
+  var kbKey = "aoi_kb_" + BOT;
+  function kbVisitor() { var v = store.get(kbKey); return v && /^[A-Za-z0-9_-]{16,64}$/.test(v) ? v : ""; }
+
   function api(path, opts) {
     return fetch(API + path, opts).then(function (r) {
       return r.json().catch(function () { return {}; }).then(function (d) {
@@ -84,6 +88,7 @@
     ".in{display:flex;align-items:flex-end;gap:8px;background:var(--soft);border:1px solid var(--line);border-radius:14px;padding:5px 5px 5px 12px}",
     ".in:focus-within{border-color:var(--c)}",
     ".in textarea{flex:1;border:0;background:transparent;color:var(--tx);resize:none;outline:none;font:inherit;max-height:110px;padding:5px 0}",
+    ".kbf{width:32px;height:36px;border:0;border-radius:10px;background:transparent;color:var(--mu);font-size:17px;cursor:pointer;flex:none;display:none}.kbf.on{display:block}.kbf:hover:not(:disabled){color:var(--cl)}.kbf:disabled{opacity:.4;cursor:default}",
     ".send{width:36px;height:36px;border:0;border-radius:10px;background:var(--c);color:var(--ci);font-size:17px;cursor:pointer;flex:none}.send:disabled{opacity:.4;cursor:default}",
     ".hint{font-size:11px;color:var(--mu);text-align:center;margin-top:5px}",
     ".bub img{display:block;max-width:100%;border-radius:10px;margin-top:6px;cursor:zoom-in;background:var(--soft)}.bub img:first-child{margin-top:0}",
@@ -114,12 +119,12 @@
     '<div class="hd"><div class="av"></div><div class="ti"><b></b><span></span></div>' +
     '<button class="reset" title="開始新對話" aria-label="開始新對話">↻</button><button class="x" title="關閉" aria-label="關閉">✕</button></div>' +
     '<div class="body" aria-live="polite"></div>' +
-    '<div class="ft"><div class="in"><textarea rows="1" maxlength="1000"></textarea><button class="send" aria-label="送出" disabled>➤</button></div>' +
+    '<div class="ft"><div class="in"><button class="kbf" title="投稿檔案給機器人學習（PDF、Word、文字檔）" aria-label="投稿檔案">📎</button><input class="kbin" type="file" accept=".pdf,.doc,.docx,.txt,.md,.csv,.rtf,.odt,.html,.htm,.json" hidden><textarea rows="1" maxlength="1000"></textarea><button class="send" aria-label="送出" disabled>➤</button></div>' +
     '<div class="hint">Enter 送出・Shift + Enter 換行</div></div>' +
     "</section></div>";
 
   var $ = function (s) { return root.querySelector(s); };
-  var wrap = $(".w"), launch = $(".launch"), panel = $(".panel"), body = $(".body"), input = $("textarea"), sendBtn = $(".send"), badge = $(".badge");
+  var wrap = $(".w"), launch = $(".launch"), panel = $(".panel"), body = $(".body"), input = $("textarea"), sendBtn = $(".send"), badge = $(".badge"), kbBtn = $(".kbf"), kbIn = $(".kbin");
 
   var readyDone, ready = new Promise(function (r) { readyDone = r; });
   var cfg = null, busy = false, lastId = 0, unread = 0, pollTimer = null, pollSince = 0, humanWait = false, welcomed = false, loaded = false, welcomeRow = null, hasChat = false, endedNote = false, handedOff = false, leaveAsked = false;
@@ -315,9 +320,11 @@
   function ask(text, silent, isHuman) {
     setBusy(true);
     var t = silent ? null : typing();
-    return api("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visitorId: visitor, text: text, human: isHuman === true }) })
+    return api("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visitorId: visitor, text: text, human: isHuman === true, kbVisitorId: kbVisitor() || undefined }) })
       .then(function (d) {
         if (t) t.remove();
+        if (d.kb === "bound") { store.set(kbKey, visitor); kbShow(); }
+        else if (d.kb === "unbound") { store.set(kbKey, ""); kbShow(); }
         if (d.reply) add("ai", d.reply.text, { choices: d.reply.choices, images: d.reply.images, noHand: d.reply.handoffButton === false, quick: d.reply.quickActions === true, more: d.reply.seeMore === true });
         else if (d.paused) note("客服人員處理中，請稍候，回覆會顯示在這裡");
         humanWait = !!d.paused;
@@ -538,6 +545,25 @@
   $(".x").onclick = close;
   $(".reset").onclick = newChat;
   sendBtn.onclick = function () { send(); };
+
+  /* ───────── 知識投稿（綁定過的同事才看得到 📎）───────── */
+  function kbShow() { kbBtn.classList.toggle("on", !!kbVisitor()); }
+  kbShow();
+  kbBtn.onclick = function () { if (!busy) kbIn.click(); };
+  kbIn.onchange = function () {
+    var f = kbIn.files && kbIn.files[0];
+    kbIn.value = "";
+    if (!f) return;
+    if (f.size > 3 * 1024 * 1024) { add("err", "檔案太大了（這裡上限 3MB，大檔請到網站「知識投稿」頁上傳）"); return; }
+    add("me", "📎 " + f.name);
+    setBusy(true);
+    var t = typing();
+    new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result).replace(/^data:[^,]*,/, "")); }; r.onerror = function () { rej(new Error("讀不到這個檔案")); }; r.readAsDataURL(f); })
+      .then(function (b64) { return api("/kb", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visitorId: kbVisitor() || visitor, fileBase64: b64, fileName: f.name }) }); })
+      .then(function (d) { t.remove(); add("ai", d.reply || "已收到", { noHand: true }); })
+      .catch(function (e) { t.remove(); add("err", e.message || "投稿失敗，請稍後再試"); })
+      .then(function () { setBusy(false); });
+  };
   input.addEventListener("input", function () { resize(); sendBtn.disabled = busy || !input.value.trim(); });
   input.addEventListener("keydown", function (e) {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }

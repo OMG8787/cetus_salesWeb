@@ -12,6 +12,24 @@ export class GasError extends Error {
 
 export type Row = Record<string, unknown>;
 
+/** 知識投稿：從哪個官方帳號來的（決定用哪把金鑰；管理系統兩把都接受） */
+export type KbAs = "cs" | "staff";
+export interface KbStatus {
+  bound: boolean;
+  name: string;
+  review: boolean;
+  defaultAudience: string[];
+}
+export interface KbSubmitResult {
+  id: number;
+  title: string;
+  status: "active" | "pending";
+  statusText: string;
+  chunks: number;
+  chars: number;
+  audience: string[];
+}
+
 export interface AiConfig {
   source: "bot" | "system";
   provider: "gemini" | "claude" | "openai";
@@ -262,7 +280,15 @@ const TIMEOUT_MS = 25_000;
 const STAFF_OPS = new Set(["start", "call", "stage", "commit", "cancel", "remember", "forget", "unfollow", "memory", "audit", "cards", "pushTargets"]);
 
 async function post<T>(body: Record<string, unknown>, retry = true): Promise<T> {
-  const staff = STAFF_OPS.has(String(body.op));
+  // 知識投稿（kb*）兩把金鑰都能用：從員工助理官方帳號來的用員工金鑰（_as: "staff"），其餘用客服金鑰
+  if ("_as" in body) {
+    const { _as, ...rest } = body;
+    return postAs<T>(rest, _as === "staff", retry);
+  }
+  return postAs<T>(body, STAFF_OPS.has(String(body.op)), retry);
+}
+
+async function postAs<T>(body: Record<string, unknown>, staff: boolean, retry: boolean): Promise<T> {
   const secret = staff ? config.gas.staffSecret : config.gas.csSecret;
   if (!config.gas.url || !secret) throw new GasError(`機器人還沒設定 GAS_URL / ${staff ? "BOT_STAFF_SECRET" : "BOT_CS_SECRET"}`, "CONFIG");
   let text = "";
@@ -279,7 +305,7 @@ async function post<T>(body: Record<string, unknown>, retry = true): Promise<T> 
     status = response.status;
     text = await response.text();
   } catch (error) {
-    if (retry) return post<T>(body, false);
+    if (retry) return postAs<T>(body, staff, false);
     throw new GasError(`連不上管理系統：${(error as Error).message}`, "NETWORK");
   }
 
@@ -288,7 +314,7 @@ async function post<T>(body: Record<string, unknown>, retry = true): Promise<T> 
     json = JSON.parse(text);
   } catch {
     // Google 偶爾回傳錯誤頁（404 / 500），都是查詢，重試一次沒有副作用
-    if (retry) return post<T>(body, false);
+    if (retry) return postAs<T>(body, staff, false);
     throw new GasError(`管理系統回應格式錯誤（${status}）`, "FORMAT");
   }
   if (!json.success) throw new GasError(json.message || "管理系統錯誤", json.code || "");
@@ -300,12 +326,25 @@ export const gas = {
   csStart(lineUserId: string, ip = ""): Promise<CsInfo> {
     return post<CsInfo>({ op: "csStart", lineUserId, botUrl: config.botUrl, ...(ip ? { ip } : {}) });
   },
-  csRemember(lineUserId: string, turns: { u: boolean; t: string }[], displayName = "", topic = "", extra: { askedContact?: boolean; gate?: boolean; images?: { url: string; caption: string }[] } = {}): Promise<number> {
+  csRemember(lineUserId: string, turns: { u: boolean; t: string }[], displayName = "", topic = "", extra: { askedContact?: boolean; gate?: boolean; images?: { url: string; caption: string }[]; refs?: string[] } = {}): Promise<number> {
     return post<number>({ op: "csRemember", lineUserId, turns, displayName, topic, ...extra });
   },
   /** 客人留下聯繫資料（網站表單或 AI 聽到客人主動留） */
   csLead(lineUserId: string, lead: { name?: string; company?: string; phone?: string; email?: string; note?: string; source?: "form" | "ai" | "chat"; gate?: boolean; ip?: string }): Promise<boolean> {
     return post<boolean>({ op: "csLead", lineUserId, ...lead });
+  },
+  /** 知識投稿：查綁定 / 用綁定碼綁定 / 解除 / 投稿（as = 從哪個官方帳號來的，決定用哪把金鑰） */
+  kbStatus(lineUserId: string, as: KbAs): Promise<KbStatus> {
+    return post<KbStatus>({ op: "kbStatus", lineUserId, _as: as });
+  },
+  kbBind(lineUserId: string, code: string, label: string, as: KbAs): Promise<{ bound: boolean; name: string }> {
+    return post({ op: "kbBind", lineUserId, code, label, _as: as });
+  },
+  kbUnbind(lineUserId: string, as: KbAs): Promise<{ unbound: number }> {
+    return post({ op: "kbUnbind", lineUserId, _as: as });
+  },
+  kbSubmit(lineUserId: string, input: { text?: string; fileBase64?: string; fileName?: string; mimeType?: string; title?: string }, as: KbAs): Promise<KbSubmitResult> {
+    return post<KbSubmitResult>({ op: "kbSubmit", lineUserId, ...input, _as: as }, false); // 投稿不重試，避免重複投稿
   },
   csForget(lineUserId: string): Promise<boolean> {
     return post<boolean>({ op: "csForget", lineUserId });

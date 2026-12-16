@@ -5,7 +5,8 @@ import { gas, type CsInfo, type CsStyle, type CsTopic, type EmbedConfig } from "
 import { imageUrl, type ReplyImage } from "./img.js";
 import { DEFAULT_GUARD, guardCheck, limitText, resetGuard } from "./guard.js";
 import { choicesTool, humanPause } from "./human.js";
-import { channels, getProfile, MAX_CHOICES, replyText, showLoading, type LineEvent } from "./line.js";
+import { BIND_RE, kbCommand, kbSubmitFile } from "./kbtrain.js";
+import { channels, downloadFile, getProfile, MAX_CHOICES, replyText, showLoading, type LineEvent } from "./line.js";
 import { DEFAULT_SEARCH, formatHits, KnowledgeIndex, loadVectorMap, searchKnowledge, type Hit, type SearchConfig, type SearchResult } from "./rag.js";
 import { extractModels, hasExact, modelHitsFromCatalog, modelHitsFromIndex } from "./model.js";
 import { nowLocal } from "./time.js";
@@ -339,7 +340,12 @@ export async function groundCheck(info: CsInfo, questions: string[], refs: strin
 }
 
 /** 用知識庫回答一個問題：reply = 回覆、choices = 選項按鈕、handed = AI 判斷要交給真人（問題類型） */
-export async function csAnswer(info: CsInfo, text: string, history: { u: boolean; t: string }[], uid = ""): Promise<{ reply: string; choices: string[]; handed: string | null; blocked?: string; images: ReplyImage[]; leadSaved: boolean; quickActions: boolean; seeMore?: boolean }> {
+/** 這次回覆參考到的知識庫段落（k + 編號，去重，最多 12 個）：記在對話紀錄，知識投稿頁用來回頭檢查答得對不對 */
+export function knowledgeRefs(hits: Hit[]): string[] {
+  return [...new Set(hits.map((h) => h.chunk.id).filter((id) => /^k\d+$/.test(id)))].slice(0, 12);
+}
+
+export async function csAnswer(info: CsInfo, text: string, history: { u: boolean; t: string }[], uid = ""): Promise<{ reply: string; choices: string[]; handed: string | null; blocked?: string; images: ReplyImage[]; leadSaved: boolean; quickActions: boolean; seeMore?: boolean; refs?: string[] }> {
   if (CALC_HINT.test(text)) void catalogOnce(info.kbVer).catch(() => undefined); // 選型問題：型錄先在背景載入，跟知識庫檢索同時進行
   const index = await knowledge(false, info.kbVer);
   const choices: string[] = [];
@@ -403,7 +409,7 @@ export async function csAnswer(info: CsInfo, text: string, history: { u: boolean
       return { reply: `不好意思，這個問題我不太確定，需要專人協助請輸入「${callWord(info)}」🙏`, choices: [], handed: null, blocked: check.reason, images: [], leadSaved: false, quickActions: true };
     }
   }
-  return { reply, choices, handed: handed.topic, images, leadSaved: lead.saved, quickActions: quick.on, seeMore: calcDone.on && handed.topic === null };
+  return { reply, choices, handed: handed.topic, images, leadSaved: lead.saved, quickActions: quick.on, seeMore: calcDone.on && handed.topic === null, refs: knowledgeRefs(seen) };
 }
 
 export type CsChannel = "line" | "web" | "test";
@@ -529,7 +535,7 @@ export async function csConverse(uid: string, text: string, opts: { channel: CsC
   const name = async () => (info.known === false || opts.channel === "web" ? (await opts.displayName?.()) ?? "" : "");
   const said = opts.human ? handoffLabel(info) : text; // 客人按「轉真人」按鈕時，對話紀錄記成按鈕上的字
   // 記錄對話要寫進管理系統（Apps Script 一次要好幾秒）：網站視窗用 defer 放到回應之後再寫，客人不用多等
-  const remember = async (reply: string, topic = "", extra: { askedContact?: boolean; images?: ReplyImage[]; leadDone?: boolean; gate?: boolean } = {}) => {
+  const remember = async (reply: string, topic = "", extra: { askedContact?: boolean; images?: ReplyImage[]; leadDone?: boolean; gate?: boolean; refs?: string[] } = {}) => {
     if (!testing) rememberSession(uid, info, said, reply, extra);
     const { leadDone: _leadDone, ...sent } = extra;
     const job = (async () => {
@@ -616,7 +622,7 @@ export async function csConverse(uid: string, text: string, opts: { channel: CsC
   const askContact = !blocked && !answer.leadSaved && (info.contactAfter ?? 0) > 0 && (info.turnCount ?? 0) + 1 >= (info.contactAfter ?? 0) && !info.leadState;
   const reply = askContact ? withContactAsk(answer.reply, info, opts.channel) : answer.reply;
 
-  await remember(reply, blocked ? "回覆檢查未通過" : "", { askedContact: askContact, images, leadDone: answer.leadSaved }); // 後台對話紀錄看得出哪些問題缺資料、需要補進知識庫
+  await remember(reply, blocked ? "回覆檢查未通過" : "", { askedContact: askContact, images, leadDone: answer.leadSaved, refs: answer.refs }); // 後台對話紀錄看得出哪些問題缺資料、需要補進知識庫
   return { silent: false, paused: false, reply, choices, handoff: null, info, images, askContact, handoffButton: info.handoffButton !== false, quickActions: answer.quickActions || isGreeting(text), seeMore: answer.seeMore === true && !blocked };
 }
 
@@ -636,8 +642,27 @@ export async function handleCsEvent(e: LineEvent): Promise<void> {
     return;
   }
 
+  // 已綁定知識投稿的同事傳檔案 → 投稿；一般客人傳檔案照舊不回
+  if (e.type === "message" && e.message?.type === "file" && e.message.id) {
+    // 先確認有綁定再下載檔案：一般客人傳檔案不下載、不回話（查不到綁定狀態也當沒綁定）
+    if (!(await gas.kbStatus(lineId, "cs").then((s) => s.bound, () => false))) return;
+    let reply: string | null;
+    try {
+      const f = await downloadFile(ch(), e.message.id);
+      reply = await kbSubmitFile(lineId, { data: f.data, name: e.message.fileName || "檔案", mime: f.mime }, "cs");
+    } catch (error) {
+      reply = `⚠️ ${(error as Error).message}`;
+    }
+    if (reply) await replyText(ch(), e.replyToken, lineId, reply);
+    return;
+  }
   if (e.type !== "message" || e.message?.type !== "text" || !e.message.text?.trim()) return;
   const text = e.message.text.trim();
+  const kb = await kbCommand(lineId, text, "cs", BIND_RE.test(text) ? (await getProfile(ch(), lineId)).displayName : "");
+  if (kb !== null) {
+    await replyText(ch(), e.replyToken, lineId, kb);
+    return;
+  }
   const receivedAt = Date.now();
 
   // 先顯示「輸入中…」（沒啟用 / 小編接手時 csConverse 會直接不回，這個動畫過幾秒自己消失）

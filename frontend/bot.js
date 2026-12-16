@@ -987,27 +987,13 @@ async function deleteKb() {
   loadKb();
 }
 
-/** 上傳文件：文字檔直接讀；PDF 用 pdf.js 取出文字（掃描的圖片 PDF 讀不到字） */
+/** 上傳文件：文字檔直接讀；PDF 用 pdf.js 取出文字（掃描的圖片 PDF 讀不到字）。讀檔共用 filetext.js */
 async function onKbFile() {
   const f = $('kb-file').files[0];
   if (!f) return;
   $('kb-file-info').textContent = '讀取中…';
   try {
-    let text;
-    if (/\.pdf$/i.test(f.name)) text = await readPdfText(f);
-    else {
-      text = await f.text();
-      if (/\.html?$/i.test(f.name)) {
-        const d = new DOMParser().parseFromString(text, 'text/html');
-        d.querySelectorAll('script,style,noscript').forEach((e) => e.remove());
-        text = (d.body ? d.body.innerText || d.body.textContent : text).replace(/\n{3,}/g, '\n\n');
-      } else if (/\.json$/i.test(f.name)) {
-        try {
-          text = JSON.stringify(JSON.parse(text), null, 2);
-        } catch (e) {}
-      }
-    }
-    text = String(text).replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    const text = await readFileText(f);
     if (!text) {
       $('kb-file-info').textContent = '⚠️ 這個檔案讀不到文字（可能是掃描的圖片，需要先轉成文字）';
       return;
@@ -1019,29 +1005,6 @@ async function onKbFile() {
   } catch (e) {
     $('kb-file-info').textContent = '⚠️ 讀取失敗：' + (e.message || e);
   }
-}
-
-function loadScriptOnce(src) {
-  return new Promise((resolve, reject) => {
-    if (document.querySelector(`script[src="${src}"]`)) return resolve();
-    const s = document.createElement('script');
-    s.src = src;
-    s.onload = resolve;
-    s.onerror = () => reject(new Error('載入失敗：' + src));
-    document.head.appendChild(s);
-  });
-}
-
-async function readPdfText(file) {
-  await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');
-  window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
-  const pdf = await window.pdfjsLib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-  const pages = [];
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const content = await (await pdf.getPage(i)).getTextContent();
-    pages.push(content.items.map((it) => it.str).join(' ').replace(/[ \t]+/g, ' ').trim());
-  }
-  return pages.filter(Boolean).join('\n\n');
 }
 
 // ------------------------------------------------------------

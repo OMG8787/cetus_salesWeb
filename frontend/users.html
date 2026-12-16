@@ -70,6 +70,7 @@
     <button class="nav-group-btn" onclick="location.href='devices.html'">系統 ▾</button>
     <div class="nav-dropdown">
       <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
+      <button class="tab-btn" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
       <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
       <button class="tab-btn admin-only active" onclick="location.href='users.html'">帳號管理</button>
     </div>
@@ -121,7 +122,7 @@
   <button onclick="loadUsers()">重新整理</button>
   <div id="users-message" class="calc-hint"></div>
   <table id="users-table" style="display:none;">
-    <thead><tr><th>帳號</th><th>顯示名稱</th><th>角色</th><th>功能權限</th><th>操作</th></tr></thead>
+    <thead><tr><th>帳號</th><th>顯示名稱</th><th>角色</th><th>功能權限</th><th title="可以把檔案投稿進機器人的知識庫（系統管理員本來就可以）">可投稿</th><th>操作</th></tr></thead>
     <tbody></tbody>
   </table>
 
@@ -186,7 +187,7 @@
 <script src="common.js?v=20261203a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
-<script src="users.js?v=20261109b"></script>
+<script src="users.js?v=20261216a"></script>
 <script src="dbadmin.js?v=20261109b"></script>
 </body>
 </html>

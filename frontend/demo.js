@@ -1625,6 +1625,75 @@ function handleDemoApi(action, params) {
       return out;
     }
 
+    // ---- 知識投稿（train.html）：示範資料存在 localStorage，不會真的寫進機器人知識庫 ----
+    case 'kbTrainInfo':
+    case 'kbBindCode':
+    case 'kbUnbind':
+    case 'kbSubmit':
+    case 'kbSubChunks':
+    case 'kbSubAdmin':
+    case 'kbSubReview':
+    case 'kbTrainCfgSave':
+    case 'kbSubDelete': {
+      const ST = { active: '生效中', pending: '待審核', off: '已停用', rejected: '已退回', deleted: '已刪除' };
+      const stamp = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+      const k = (db.ktrain = db.ktrain || {
+        cfg: { review: false, codeMinutes: 10, chunkSize: 500, defaultAudience: ['staff'] },
+        binds: [{ id: 1, channel: 'LINE', label: 'Austin LINE', username: '0000', name: '示範帳號', boundAt: '2026-12-15 10:00', lastUsedAt: '2026-12-15 10:05' }],
+        subs: [
+          { id: 1, time: '2026-12-15 10:05', username: '0000', displayName: '示範帳號', channel: 'LINE', fileName: '遠心鏡頭選型.pdf', title: '遠心鏡頭選型', audience: ['cs', 'staff'], status: 'active', chunks: 2, chars: 820, note: '', reviewedBy: '', reviewedAt: '',
+            parts: ['遠心鏡頭的放大倍率固定，物距改變時影像大小不變，適合做尺寸量測。', '景深較淺，工件高低差大時要注意；常見倍率 0.3x～2x。'] },
+          { id: 2, time: '2026-12-16 09:30', username: 'amy', displayName: '王小明', channel: '網站', fileName: '', title: '光源打光技巧', audience: ['staff'], status: 'pending', chunks: 1, chars: 120, note: '', reviewedBy: '', reviewedAt: '',
+            parts: ['同軸光適合鏡面物體，環形光適合看表面刮傷。'] },
+        ],
+      });
+      const out = (s) => Object.assign({}, s, { statusText: ST[s.status] || s.status, parts: undefined });
+      const find = (id) => k.subs.find((s) => s.id === Number(id));
+      let res;
+      if (action === 'kbTrainInfo') res = { success: true, canUpload: true, isAdmin: true, review: k.cfg.review, codeMinutes: k.cfg.codeMinutes, defaultAudience: k.cfg.defaultAudience, binds: k.binds, submissions: k.subs.filter((s) => s.username === '0000').slice().reverse().map(out) };
+      else if (action === 'kbBindCode') res = { success: true, code: 'DEMO' + String(Math.floor(1000 + Math.random() * 8999)).replace(/[01]/g, '7'), minutes: k.cfg.codeMinutes, expiresAt: Date.now() + k.cfg.codeMinutes * 60000, username: params.username || '0000', name: params.username === 'amy' ? '王小明' : '示範帳號' };
+      else if (action === 'kbUnbind') {
+        k.binds = k.binds.filter((b) => b.id !== Number(params.id));
+        res = { success: true };
+      } else if (action === 'kbSubmit') {
+        const text = String(params.text || (params.fileBase64 ? '（示範：Word 檔由伺服器轉文字）這是轉出來的內容，示範模式不會真的轉換。' : ''));
+        if (text.length < 20) return { success: false, message: '內容太少了（至少 20 個字）' };
+        const parts = text.match(/[\s\S]{1,500}/g);
+        const s = { id: k.subs.length + 1, time: stamp(), username: '0000', displayName: '示範帳號', channel: '網站', fileName: params.fileName || '', title: params.title || (params.fileName || '').replace(/\.[^.]+$/, '') || text.slice(0, 20), audience: params.audience || k.cfg.defaultAudience, status: k.cfg.review ? 'pending' : 'active', chunks: parts.length, chars: text.length, note: '', reviewedBy: '', reviewedAt: '', parts };
+        k.subs.push(s);
+        res = { success: true, id: s.id, title: s.title, status: s.status, statusText: ST[s.status], chunks: s.chunks, chars: s.chars, embedded: s.chunks, audience: s.audience };
+      } else if (action === 'kbSubChunks') {
+        const s = find(params.id);
+        if (!s) return { success: false, message: '找不到這份投稿' };
+        const chunks = (s.parts || []).map((c, i) => ({ id: s.id * 100 + i, title: s.title, content: c, active: s.status === 'active', hits: s.id === 1 && i === 0 ? 1 : 0 }));
+        const uses = s.id === 1 ? [{ time: '2026-12-15 14:20', channel: 'web', question: '量測尺寸要用什麼鏡頭？', answer: '建議用遠心鏡頭，放大倍率固定、物距改變時影像大小不變。', chunks: [100] }] : [];
+        res = { success: true, submission: out(s), chunks, uses };
+      } else if (action === 'kbSubAdmin') {
+        const count = {};
+        k.subs.forEach((s) => (count[s.status] = (count[s.status] || 0) + 1));
+        res = { success: true, config: k.cfg, submissions: k.subs.slice().reverse().map(out), binds: k.binds, uploaders: [{ username: '0000', name: '示範帳號', isAdmin: true }, { username: 'amy', name: '王小明', isAdmin: false }], count, isAdmin: true };
+      } else if (action === 'kbSubReview') {
+        const s = find(params.id);
+        if (!s) return { success: false, message: '找不到這份投稿' };
+        if (params.act === 'reject') Object.assign(s, { status: 'rejected', note: params.note || '', parts: [] });
+        else if (params.act === 'audience') s.audience = params.audience;
+        else s.status = params.act === 'off' ? 'off' : 'active';
+        Object.assign(s, { reviewedBy: '示範帳號', reviewedAt: stamp() });
+        res = { success: true, submission: out(s) };
+      } else if (action === 'kbTrainCfgSave') {
+        Object.assign(k.cfg, { review: params.review === true, codeMinutes: params.codeMinutes || 10, chunkSize: params.chunkSize || 500, defaultAudience: params.defaultAudience || ['staff'] });
+        res = { success: true, config: k.cfg };
+      } else {
+        const s = find(params.id);
+        if (!s) return { success: false, message: '找不到這份投稿' };
+        const n = s.chunks;
+        Object.assign(s, { status: 'deleted', parts: [], reviewedBy: '示範帳號', reviewedAt: stamp() });
+        res = { success: true, removed: n };
+      }
+      saveDemoDB(db);
+      return res;
+    }
+
     default:
       return { success: false, message: '示範模式尚未支援此操作: ' + action };
   }

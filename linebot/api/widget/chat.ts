@@ -1,6 +1,7 @@
 import { waitUntil } from "@vercel/functions";
 import { csConverse } from "../../src/cs.js";
 import { humanPause } from "../../src/human.js";
+import { BIND_RE, kbCommand, UNBIND_RE } from "../../src/kbtrain.js";
 import { checkOrigin, corsHeaders, enforceRequestLimit, errorResponse, loadWidget, MAX_TEXT, VISITOR_ID, visitorUserId, WidgetError } from "../../src/web.js";
 
 /** 網站客服視窗送出一則訊息：POST /api/widget/chat { visitorId, text } */
@@ -20,7 +21,7 @@ export async function POST(request: Request): Promise<Response> {
     cors = corsHeaders(checkOrigin(request, widget));
     const ip = enforceRequestLimit(request, widget);
 
-    const body = (await request.json().catch(() => null)) as { visitorId?: unknown; text?: unknown; human?: unknown } | null;
+    const body = (await request.json().catch(() => null)) as { visitorId?: unknown; text?: unknown; human?: unknown; kbVisitorId?: unknown } | null;
     const human = body?.human === true; // 客人按了回覆下方的「轉真人」按鈕
     const visitorId = typeof body?.visitorId === "string" ? body.visitorId : "";
     const text = typeof body?.text === "string" ? body.text.trim() : "";
@@ -28,6 +29,16 @@ export async function POST(request: Request): Promise<Response> {
     if (!text && !human) throw new WidgetError("請輸入訊息", 400);
     if (text.length > MAX_TEXT) throw new WidgetError(`訊息太長了（上限 ${MAX_TEXT} 字）`, 400);
 
+    // 同事在網站視窗綁定知識投稿 / 投稿文字（不是這些指令就照一般客服對話）
+    if (text && !human) {
+      // 綁定過的同事：視窗重新整理會換訪客編號，知識投稿沿用綁定時的編號（瀏覽器記著）
+      const kbVisitor = typeof body?.kbVisitorId === "string" && VISITOR_ID.test(body.kbVisitorId) && !BIND_RE.test(text) ? body.kbVisitorId : visitorId;
+      const kb = await kbCommand(visitorUserId(kbVisitor), text, "cs", "網站視窗");
+      if (kb !== null) {
+        const bound = BIND_RE.test(text) && kb.startsWith("✅") ? "bound" : UNBIND_RE.test(text) ? "unbound" : null;
+        return Response.json({ reply: { id: 0, text: kb, choices: [], images: [], handoffButton: false, quickActions: false, seeMore: false }, paused: false, askContact: false, gate: null, kb: bound }, { headers: cors });
+      }
+    }
     const result = await csConverse(visitorUserId(visitorId), text, { channel: "web", displayName: async () => "網站訪客", human, defer: waitUntil, ip });
     // 像真人一樣不要秒回
     if (!result.silent) await humanPause(receivedAt, result.info.replyDelay);

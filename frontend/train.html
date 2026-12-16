@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script src="theme.js?v=20261109b"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>知識投稿 - AOI 業務系統</title>
+<link rel="stylesheet" href="style.css?v=20261204c" />
+<link rel="stylesheet" href="dark.css?v=20261109b" />
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
+<link rel="apple-touch-icon" href="img/icon-192.png" />
+</head>
+<body>
+
+<div id="loading-overlay" class="loading-overlay" style="display:none;">
+  <div class="loading-box"><div class="spinner"></div><div>處理中，請稍候...</div></div>
+</div>
+
+<header>
+  <h1>AOI 業務系統</h1>
+  <div><span id="current-user"></span><button onclick="logout()">登出</button></div>
+</header>
+<nav class="tabs tabs-grouped">
+  <button class="tab-btn nav-single" onclick="location.href='home.html'">首頁</button>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='products.html'">業務工具 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="products" onclick="location.href='products.html'">產品搜尋 / 詢價</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='calc.html'">選型計算</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='quote.html'">報價系統</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='cases.html'">案件與客戶 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="cases" onclick="location.href='cases.html'">案件管理</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='customers.html'">客戶管理</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='namecards.html'">名片客戶專區</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='prospects.html'">開發名單庫</button>
+      <button class="tab-btn" data-block="customers products" onclick="location.href='cloud.html'">雲端工作</button>
+      <button class="tab-btn" data-block="cases customers" onclick="location.href='schedule.html'">業務行事曆</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='evalreport.html'">檔案製作 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html'">評估報告（自由製作）</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='marketing.html'">行銷宣傳製作</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html?altplan=last'">客戶替代方案建議</button>
+      <button class="tab-btn" data-block="copy" onclick="location.href='copy.html'">文案製作</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" data-block="bot" onclick="location.href='bot.html'">BOT 設定 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="bot" data-bot-tab="overview" onclick="location.href='bot.html#overview'">總覽</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="cs" onclick="location.href='bot.html#cs'">客服設定</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="kb" onclick="location.href='bot.html#kb'">知識庫</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="web" onclick="location.href='bot.html#web'">網站客服視窗</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="talk" onclick="location.href='bot.html#talk'">對話與小編接手</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="leads" onclick="location.href='bot.html#leads'">聯繫名單</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="traffic" onclick="location.href='bot.html#traffic'">網站流量</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="test" onclick="location.href='bot.html#test'">測試聊天</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="staff" onclick="location.href='bot.html#staff'">員工助理</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="ai" onclick="location.href='bot.html#ai'">AI 模型</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="conn" onclick="location.href='bot.html#conn'">連線與設定</button>
+    </div>
+  </div>
+  <div class="nav-group active-group">
+    <button class="nav-group-btn" onclick="location.href='devices.html'">系統 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
+      <button class="tab-btn active" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
+      <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
+      <button class="tab-btn admin-only" onclick="location.href='users.html'">帳號管理</button>
+    </div>
+  </div>
+</nav>
+
+<section class="tab-content wide">
+  <h2>知識投稿（訓練機器人）</h2>
+  <div class="calc-hint">把公司的資料（產品說明、FAQ、規格書、SOP…）丟進來，會自動切成小段放進機器人的知識庫，客服機器人或員工助理回答時就會參考。每份都會記下投稿人。</div>
+  <div id="kt-off" class="calc-hint" style="display:none;color:#c0392b;"></div>
+
+  <div id="kt-main" style="display:none;">
+    <div class="kt-grid">
+      <div class="kt-card">
+        <h3>📤 投稿</h3>
+        <label>上傳檔案（txt、md、csv、json、html、pdf、Word；上限 10MB）：</label>
+        <input id="kt-file" type="file" accept=".txt,.md,.markdown,.csv,.json,.html,.htm,.xml,.log,.pdf,.doc,.docx,.rtf,.odt,text/*" onchange="onKtFile()" />
+        <div id="kt-file-info" class="calc-hint"></div>
+        <label>或直接貼上文字：</label>
+        <textarea id="kt-text" rows="7" maxlength="120000" placeholder="例如：產品常見問題、規格說明…"></textarea>
+        <label>標題：</label><input id="kt-title" maxlength="80" placeholder="不填 = 用檔名" />
+        <label>給誰用：</label>
+        <div class="kt-checks">
+          <label class="kt-check"><input type="checkbox" id="kt-aud-staff" checked /> 員工助理（公司內部）</label>
+          <label class="kt-check"><input type="checkbox" id="kt-aud-cs" /> 對外客服（客人看得到的答案）</label>
+        </div>
+        <label>關鍵字（選填）：</label><input id="kt-tags" maxlength="200" placeholder="例如：遠心鏡頭 量測" />
+        <div id="kt-review-hint" class="calc-hint"></div>
+        <button type="button" class="kt-go" onclick="submitKt()">送出投稿</button>
+      </div>
+
+      <div class="kt-card">
+        <h3>🔑 綁定碼（LINE／網站視窗／自己的 agent）</h3>
+        <div class="calc-hint">想在 LINE 或網站右下角的視窗直接傳檔案，或用自己的 agent（Muse 等）投稿，先在這裡產生綁定碼，再到那邊輸入。綁定碼只能用一次，過期就要重新產生。</div>
+        <button type="button" onclick="makeCode()">產生綁定碼</button>
+        <div id="kt-code" style="display:none;" class="kt-code-box"></div>
+        <details class="kt-how"><summary>怎麼用？</summary>
+          <ol>
+            <li><b>LINE</b>：傳「<code>綁定 綁定碼</code>」給員工助理（或官方帳號），綁好之後直接傳 PDF、Word、文字檔給它就會投稿。</li>
+            <li><b>網站右下角視窗</b>：在對話框輸入「<code>綁定 綁定碼</code>」，之後按 📎 選檔案。</li>
+            <li><b>自己的 agent</b>：POST 到系統網址，先用綁定碼換個人投稿金鑰（只會顯示一次），之後用金鑰投稿：
+              <pre id="kt-api-sample" class="kt-pre"></pre></li>
+          </ol>
+        </details>
+        <h4 style="margin:12px 0 4px;">已綁定</h4>
+        <div id="kt-binds" class="calc-hint">（還沒有）</div>
+      </div>
+    </div>
+
+    <h3 style="margin-top:18px;">我的投稿 <button type="button" class="btn-mini" onclick="loadKt()">重新整理</button></h3>
+    <div class="nc-scroll"><table class="nc-table">
+      <thead><tr><th>時間</th><th>標題</th><th>管道</th><th>給誰用</th><th>段數</th><th>狀態</th><th></th></tr></thead>
+      <tbody id="kt-mine"></tbody>
+    </table></div>
+  </div>
+
+  <div id="kt-admin" style="display:none;margin-top:22px;">
+    <h3>🛡 投稿管理（BOT 設定權限）</h3>
+    <div class="kt-card">
+      <label class="kt-check"><input type="checkbox" id="kc-review" /> 需要審核（關閉 = 投稿直接生效）</label>
+      <div class="kt-row">
+        <label>綁定碼有效分鐘：<input id="kc-minutes" type="number" min="3" max="60" style="width:70px;" /></label>
+        <label>每段大約字數：<input id="kc-chunk" type="number" min="200" max="2000" step="50" style="width:80px;" /></label>
+        <label class="kt-check"><input type="checkbox" id="kc-aud-staff" /> 預設給員工助理</label>
+        <label class="kt-check"><input type="checkbox" id="kc-aud-cs" /> 預設給對外客服</label>
+      </div>
+      <button type="button" data-write="bot" onclick="saveKtCfg()">儲存設定</button>
+      <span class="calc-hint">誰可以投稿：到「帳號管理」勾選「可投稿」（系統管理員本來就可以）。</span>
+    </div>
+
+    <div class="nc-bar" style="margin-top:10px;">
+      <label>狀態：<select id="ka-status" onchange="renderAdmin()"><option value="">全部</option><option value="pending">待審核</option><option value="active">生效中</option><option value="off">已停用</option><option value="rejected">已退回</option><option value="deleted">已刪除</option></select></label>
+      <input id="ka-q" placeholder="搜尋標題／投稿人" oninput="renderAdmin()" />
+      <span id="ka-count" class="calc-hint"></span>
+    </div>
+    <div class="nc-scroll"><table class="nc-table">
+      <thead><tr><th>時間</th><th>投稿人</th><th>標題</th><th>管道</th><th>給誰用</th><th>段數</th><th>狀態</th><th>操作</th></tr></thead>
+      <tbody id="ka-body"></tbody>
+    </table></div>
+
+    <h4 style="margin:16px 0 4px;">目前的綁定</h4>
+    <div class="nc-bar admin-only">
+      <label>幫同事產生綁定碼：<select id="ka-user"></select></label>
+      <button type="button" onclick="makeCodeFor()">產生</button>
+      <span id="ka-code" class="calc-hint"></span>
+    </div>
+    <div id="ka-binds" class="calc-hint"></div>
+  </div>
+</section>
+
+<div id="kt-modal" class="modal-overlay" style="display:none;" onclick="if(event.target===this)closeKtModal()">
+  <div class="modal-box kt-modal-box">
+    <h3 id="ktm-title"></h3>
+    <div id="ktm-body"></div>
+    <div style="text-align:right;margin-top:10px;"><button type="button" onclick="closeKtModal()">關閉</button></div>
+  </div>
+</div>
+
+<style>
+.kt-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:14px; }
+.kt-card { border:1px solid var(--border, #ddd); border-radius:8px; padding:12px 14px; }
+.kt-card h3 { margin:0 0 6px; }
+.kt-card > label { display:block; margin-top:6px; }
+.kt-card input:not([type=checkbox]):not([type=file]), .kt-card textarea { width:100%; box-sizing:border-box; }
+.kt-checks, .kt-row { display:flex; flex-wrap:wrap; gap:6px 16px; margin:4px 0; }
+.kt-check { display:flex !important; align-items:center; gap:6px; }
+.kt-check input { flex:none; min-width:0; }
+.kt-go { margin-top:10px; width:100%; }
+.kt-code-box { margin:10px 0; padding:10px; border:2px dashed #2c5aa0; border-radius:8px; text-align:center; }
+.kt-code-box b { font-size:28px; letter-spacing:4px; font-family:monospace; }
+.kt-pre { white-space:pre-wrap; word-break:break-all; font-size:12px; background:rgba(127,127,127,.12); padding:6px; border-radius:4px; }
+.kt-st { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; color:#fff; }
+.kt-st.active { background:#27ae60; } .kt-st.pending { background:#e67e22; } .kt-st.off, .kt-st.deleted { background:#7f8c8d; } .kt-st.rejected, .kt-st.error { background:#c0392b; }
+.kt-modal-box { max-width:860px; width:94vw; max-height:86vh; overflow:auto; }
+.kt-chunk { border:1px solid var(--border, #ddd); border-radius:6px; padding:8px; margin:6px 0; white-space:pre-wrap; }
+.kt-chunk.off { opacity:.55; }
+.kt-use { border-left:3px solid #2c5aa0; padding:4px 8px; margin:6px 0; }
+.ka-actions button { margin:2px; }
+</style>
+
+<script src="config.js?v=20261109b"></script>
+<script src="demo.js?v=20261216a"></script>
+<script src="common.js?v=20261203a"></script>
+<script src="assistant.js?v=20261109b"></script>
+<script src="alerts.js?v=20261112d"></script>
+<script src="filetext.js?v=20261216a"></script>
+<script src="train.js?v=20261216a"></script>
+</body>
+</html>

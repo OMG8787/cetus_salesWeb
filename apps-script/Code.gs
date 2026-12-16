@@ -288,7 +288,7 @@ SCHEMA[SHEET_CUSTOMERS] = ['CompanyName', 'Contact', 'Phone', 'Email', 'NextFoll
 SCHEMA[SHEET_CONTACT_LOGS] = ['Date', 'CompanyName', 'Contact', 'Method', 'Summary', 'Salesperson', 'CaseID', 'CreatedAt', 'Changes'];
 SCHEMA[SHEET_CUSTOMER_CONTACTS] = ['CompanyName', 'ContactName', 'Phone', 'Email', 'Title', 'Notes'];
 SCHEMA[SHEET_CASE_COMPANIES] = ['CaseID', 'CompanyName', 'Role'];
-SCHEMA[SHEET_USERS] = ['Username', 'PasswordHash', 'Role', 'DisplayName', 'Phone', 'Email', 'Birthday', 'Perms', 'ResetHash', 'ResetExpires', 'ResetRequestedAt', 'MustChange'];
+SCHEMA[SHEET_USERS] = ['Username', 'PasswordHash', 'Role', 'DisplayName', 'Phone', 'Email', 'Birthday', 'Perms', 'ResetHash', 'ResetExpires', 'ResetRequestedAt', 'MustChange', 'KbUpload'];
 SCHEMA[SHEET_LOGIN_LOGS] = ['LoginTime', 'Username', 'DisplayName', 'Result', 'DeviceId', 'DeviceLabel', 'LastActive', 'EndTime', 'EndReason'];
 /** 公司分類固定選項（客戶管理頁下拉選單用，"AOI同業資料" 目前沒有既有資料，先開放選項給之後手動建立）。 */
 var CUSTOMER_CATEGORIES = ['AOI同業資料', '器材原廠', '機構合作設備商', '一般客戶'];
@@ -433,6 +433,10 @@ function permFor_(action) {
       var t5 = cloudPerms_();
       if (t5 && t5[action]) return t5[action];
     }
+    if (typeof trainPerms_ === 'function') {
+      var t6 = trainPerms_();
+      if (t6 && t6[action]) return t6[action];
+    }
   } catch (e) {
     // 模組出錯不影響其他動作的權限判斷
   }
@@ -539,6 +543,10 @@ function getRoute_(action) {
   if (typeof cloudRoutes_ === 'function') {
     var t5 = cloudRoutes_();
     if (t5 && t5[action]) return t5[action];
+  }
+  if (typeof trainRoutes_ === 'function') {
+    var t6 = trainRoutes_();
+    if (t6 && t6[action]) return t6[action];
   }
   return null;
 }
@@ -667,6 +675,7 @@ function allSchemas_() {
   if (typeof copySchema_ === 'function') mods.push(copySchema_());
   if (typeof caseNotesSchema_ === 'function') mods.push(caseNotesSchema_());
   if (typeof cloudSchema_ === 'function') mods.push(cloudSchema_());
+  if (typeof trainSchema_ === 'function') mods.push(trainSchema_());
   mods.forEach(function (m) {
     Object.assign(schema, m.schema || {});
     Object.keys(m.text || {}).forEach(function (k) {
@@ -6969,11 +6978,11 @@ function botSchema_() {
   var base = {
     schema: {
       BotConfig: ['Key', 'Value'],
-      BotKnowledge: ['ID', 'Type', 'Title', 'Question', 'Content', 'Tags', 'Source', 'IsActive', 'UpdatedAt', 'BigCategory', 'Topic', 'Notes', 'Audience', 'Overlap', 'ChunkSize', 'SortOrder', 'FileName', 'Images'],
+      BotKnowledge: ['ID', 'Type', 'Title', 'Question', 'Content', 'Tags', 'Source', 'IsActive', 'UpdatedAt', 'BigCategory', 'Topic', 'Notes', 'Audience', 'Overlap', 'ChunkSize', 'SortOrder', 'FileName', 'Images', 'SubmitId', 'UploadedBy'],
       BotVectors: ['ID', 'Model', 'Vec'],
       BotLeads: ['ID', 'Time', 'Channel', 'UserId', 'Name', 'Company', 'Phone', 'Email', 'Note', 'Source'],
       BotVisits: ['VisitId', 'VisitorId', 'Date', 'StartMs', 'LastMs', 'Page', 'Ref'],
-      BotMessages: ['ID', 'Time', 'Channel', 'UserId', 'Name', 'Role', 'Text', 'Topic'],
+      BotMessages: ['ID', 'Time', 'Channel', 'UserId', 'Name', 'Role', 'Text', 'Topic', 'Refs'],
     },
     text: { BotMessages: ['Time', 'UserId'], BotKnowledge: [], BotVectors: [], BotLeads: ['Time', 'UserId', 'Phone'], BotVisits: ['VisitId', 'VisitorId', 'Date', 'StartMs', 'LastMs'] },
   };
@@ -7889,6 +7898,16 @@ function handleBotApi(body) {
   var op = String(body.op || '');
   // 每個操作只屬於一個角色：客服金鑰只能做客服的事，員工助理金鑰只能做員工助理的事（就算金鑰外流也碰不到另一邊的資料）
   var need = BOT_STAFF_OPS.indexOf(op) > -1 || op === 'pushTargets' ? 'staff' : BOT_CS_OPS.indexOf(op) > -1 ? 'cs' : '';
+  // 知識投稿（綁定、投檔）：客服或員工助理的金鑰都能用，實際能不能投由「綁定到哪個網站帳號」決定
+  if (typeof KT_BOT_OPS !== 'undefined' && KT_BOT_OPS.indexOf(op) > -1) {
+    var kid = String(body.lineUserId || '');
+    if (!/^[UVW][0-9a-f]{32}$/.test(kid)) return fail('使用者編號格式錯誤');
+    try {
+      return { success: true, data: ktBotOp_(op, kid, body) };
+    } catch (e) {
+      return fail(e.message);
+    }
+  }
   if (!need) return fail('未知的 Bot 操作：' + op);
   if (!roles[need]) return fail('這把金鑰沒有「' + (need === 'cs' ? '客服機器人' : '員工助理') + '」的權限', 'BOT_AUTH');
   if (body.botUrl) botLearnUrl_(body.botUrl);
@@ -8344,7 +8363,7 @@ function csRemember_(id, req) {
   // 對話紀錄：機器人這則附了圖片，在文字後面加上圖片標記（網站視窗還原對話時會顯示成圖片）
   var imgs = (Array.isArray(req.images) ? req.images : []).slice(0, 5).map(function (im) { return '[[img:' + String((im && im.url) || '').slice(0, 300) + '|' + String((im && im.caption) || '').replace(/[\]|\[]/g, ' ').slice(0, 60) + ']]'; });
   if (channel !== 'test' && add.some(function (x) { return x.u; })) csChatNotify_(channel, id, name, add);
-  if (channel !== 'test') botLogTurns_(channel, id, name || String(botCacheGet_('csname:' + id) || ''), add.map(function (x) { return { role: x.u ? 'user' : 'bot', text: String(x.t) + (!x.u && imgs.length ? '\n' + imgs.join('\n') : '') }; }), String(req.topic || ''));
+  if (channel !== 'test') botLogTurns_(channel, id, name || String(botCacheGet_('csname:' + id) || ''), add.map(function (x) { return { role: x.u ? 'user' : 'bot', text: String(x.t) + (!x.u && imgs.length ? '\n' + imgs.join('\n') : ''), refs: x.u ? '' : botRefs_(req.refs) }; }), String(req.topic || ''));
   return list.length;
 }
 
@@ -8420,7 +8439,7 @@ function botLogTurns_(channel, userId, name, items, topic) {
     var id = botNextMsgId_();
     var t = botNow_();
     var rows = items.map(function (x, i) {
-      var o = { ID: id + i, Time: t, Channel: channel, UserId: userId, Name: name, Role: x.role, Text: String(x.text).slice(0, 3000), Topic: x.role === 'user' ? '' : topic };
+      var o = { ID: id + i, Time: t, Channel: channel, UserId: userId, Name: name, Role: x.role, Text: String(x.text).slice(0, 3000), Topic: x.role === 'user' ? '' : topic, Refs: x.refs || '' };
       return header.map(function (h) { return o.hasOwnProperty(h) ? o[h] : ''; });
     });
     var start = sheet.getLastRow() + 1;
@@ -9102,6 +9121,8 @@ function botKbRows_() {
       SortOrder: Number(r['SortOrder']) || 0,
       FileName: String(r['FileName'] || ''),
       Images: String(r['Images'] || ''),
+      SubmitId: String(r['SubmitId'] || ''),
+      UploadedBy: String(r['UploadedBy'] || ''),
     };
   });
 }
@@ -9333,7 +9354,7 @@ function handleBotKbDocSave(body) {
         Title: c.title ? title + '（' + (i + 1) + '/' + n + '）｜' + c.title : n > 1 ? title + '（' + (i + 1) + '/' + n + '）' : title,
         Question: '', Content: c.content, Tags: String(body.tags || '').trim().slice(0, 200), Source: title, IsActive: body.isActive === false ? false : true, UpdatedAt: t,
         BigCategory: botClip_(body.bigCategory, 40), Topic: botClip_(body.topic, 60), Notes: String(body.notes || '').trim().slice(0, 1000),
-        Audience: botKbAudStore_(body.audience), Overlap: c.overlap, ChunkSize: size, SortOrder: i + 1, FileName: key, Images: JSON.stringify(botKbImages_(body.images)),
+        Audience: botKbAudStore_(body.audience), Overlap: c.overlap, ChunkSize: size, SortOrder: i + 1, FileName: key, Images: JSON.stringify(botKbImages_(body.images)), SubmitId: String(body.submitId || ''), UploadedBy: String(body.uploadedBy || ''),
       };
       return o;
     });
@@ -16130,4 +16151,552 @@ function handleCloudPriceSkip(body) {
     });
   });
   return { success: true, skipped: n };
+}
+
+// ============================================================
+// 知識投稿（開放訓練）：同事自己丟檔案進機器人的知識庫（RAG）
+//   ・誰能投：網站帳號是系統管理員，或「帳號管理」勾了「可投稿」（Users.KbUpload = 是）
+//   ・入口：網站「知識投稿」頁（登入即可）、LINE／網站客服視窗（先輸入綁定碼）、員工自己的 agent（API：綁定碼換個人投稿金鑰）
+//   ・綁定碼：員工在「知識投稿」頁自己產生（系統管理員也能代產生），有期限、只能用一次；後台可隨時解除綁定
+//   ・投進來的檔案切段、算向量，寫進 BotKnowledge（FileName = kbsub-編號，記投稿人）；可見對象由投稿人選
+//   ・預設直接生效；BOT 設定可改成「需要審核」（先停用，審核通過才生效）；管理員可隨時停用、改對象、整份刪除
+//   ・對外客服的每則回覆記下引用了哪幾段（BotMessages.Refs），投稿頁可以回頭檢查答得對不對
+// ============================================================
+var SHEET_KB_SUBS = 'KbSubmissions';
+var SHEET_KB_BINDS = 'KbBinds';
+var KT_BOT_OPS = ['kbStatus', 'kbBind', 'kbUnbind', 'kbSubmit'];
+var KT_CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+var KT_TEXT_MIN = 20;
+var KT_TEXT_MAX = 120000;
+var KT_FILE_MAX = 10 * 1024 * 1024;
+var KT_HOUR_MAX = 30; // 每人每小時最多投幾份
+var KT_TEXT_EXT = ['txt', 'md', 'markdown', 'csv', 'json', 'html', 'htm', 'xml', 'log'];
+var KT_CONVERT = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  doc: 'application/msword',
+  rtf: 'application/rtf',
+  odt: 'application/vnd.oasis.opendocument.text',
+};
+var KT_STATUS = { active: '生效中', pending: '待審核', off: '已停用', rejected: '已退回', deleted: '已刪除', error: '失敗' };
+
+function trainSchema_() {
+  var schema = {};
+  schema[SHEET_KB_SUBS] = ['ID', 'Time', 'Username', 'DisplayName', 'Channel', 'FileName', 'Title', 'Audience', 'Status', 'Chunks', 'Chars', 'DocKey', 'Tags', 'Note', 'ReviewedBy', 'ReviewedAt'];
+  schema[SHEET_KB_BINDS] = ['ID', 'ExternalId', 'Channel', 'Username', 'Label', 'TokenHash', 'BoundAt', 'LastUsedAt', 'Active'];
+  var text = {};
+  text[SHEET_KB_SUBS] = ['ID', 'Time', 'Username', 'DocKey', 'ReviewedAt'];
+  text[SHEET_KB_BINDS] = ['ID', 'ExternalId', 'Username', 'TokenHash', 'BoundAt', 'LastUsedAt'];
+  return { schema: schema, text: text };
+}
+
+function trainPerms_() {
+  return {
+    kbTrainInfo: ['*', 'r'], kbBindCode: ['*', 'w'], kbUnbind: ['*', 'w'], kbSubmit: ['*', 'w'], kbSubChunks: ['*', 'r'],
+    kbSubAdmin: ['bot', 'r'], kbSubReview: ['bot', 'w'], kbTrainCfgSave: ['bot', 'w'], kbSubDelete: ['bot', 'd'],
+  };
+}
+
+function trainRoutes_() {
+  return {
+    kbApi: { auth: false, fn: handleKbApi },
+    kbTrainInfo: { auth: true, fn: handleKbTrainInfo },
+    kbBindCode: { auth: true, fn: handleKbBindCode },
+    kbUnbind: { auth: true, fn: handleKbUnbind },
+    kbSubmit: { auth: true, fn: handleKbSubmit },
+    kbSubChunks: { auth: true, fn: handleKbSubChunks },
+    kbSubAdmin: { auth: true, fn: handleKbSubAdmin },
+    kbSubReview: { auth: true, fn: handleKbSubReview },
+    kbTrainCfgSave: { auth: true, fn: handleKbTrainCfgSave },
+    kbSubDelete: { auth: true, fn: handleKbSubDelete },
+  };
+}
+
+/** 還沒跑 setup 時自動補分頁與新欄位（只做一次，可重跑）。 */
+function ktEnsure_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('KT_SCHEMA') === '1') return;
+  var ss = getDb_(false);
+  var all = allSchemas_();
+  [SHEET_KB_SUBS, SHEET_KB_BINDS, SHEET_BOT_KB, SHEET_BOT_MSG, SHEET_USERS].forEach(function (n) {
+    ensureSheet_(ss, n, all.schema[n], all.text[n] || [], []);
+  });
+  props.setProperty('KT_SCHEMA', '1');
+}
+
+function ktCfg_() {
+  var c = botCfg_('train', {}) || {};
+  var aud = botKbAudList_(botKbAudStore_(c.defaultAudience || ['staff']));
+  return { review: c.review === true, codeMinutes: botInt_(c.codeMinutes, 3, 60, 10), chunkSize: botInt_(c.chunkSize, 200, 2000, 500), defaultAudience: aud.length ? aud : ['staff'] };
+}
+
+/** 網站帳號能不能投稿：系統管理員，或帳號管理勾了「可投稿」。 */
+function ktUser_(username) {
+  var u = username ? findUserRow_(String(username)) : null;
+  if (!u) return null;
+  var admin = u['Role'] === 'admin';
+  return { username: String(u['Username']), displayName: String(u['DisplayName'] || u['Username']), isAdmin: admin, canUpload: admin || String(u['KbUpload'] || '') === '是' };
+}
+
+function ktChannelOf_(externalId) {
+  var s = String(externalId);
+  var c = s.charAt(0);
+  return /^api:/.test(s) ? 'API' : c === 'U' ? 'LINE' : c === 'V' ? '網站視窗' : c === 'W' ? '網站助理' : '網站';
+}
+
+function ktBindRows_() {
+  return sheetToObjects(SHEET_KB_BINDS).rows.map(function (r, i) {
+    return { RowIndex: i + 2, id: Number(r['ID']) || 0, externalId: String(r['ExternalId'] || ''), channel: String(r['Channel'] || ''), username: String(r['Username'] || ''), label: String(r['Label'] || ''), tokenHash: String(r['TokenHash'] || ''), boundAt: String(r['BoundAt'] || ''), lastUsedAt: String(r['LastUsedAt'] || ''), active: String(r['Active'] || '') === 'Y' };
+  });
+}
+
+function ktBindOut_(b, names) {
+  return { id: b.id, channel: b.channel, label: b.label, username: b.username, name: (names && names[b.username]) || b.username, boundAt: b.boundAt, lastUsedAt: b.lastUsedAt };
+}
+
+function ktNextId_(rows) {
+  var max = 0;
+  rows.forEach(function (r) { max = Math.max(max, Number(r.id) || 0); });
+  return max + 1;
+}
+
+/** 產生綁定碼（8 碼大寫英數，不含容易看錯的 0/O、1/I）。同一個人再產生一次，舊的那組作廢。 */
+function ktNewCode_(username) {
+  var cfg = ktCfg_();
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid());
+  var code = '';
+  for (var i = 0; i < 8; i++) code += KT_CODE_CHARS.charAt((bytes[i] + 256) % KT_CODE_CHARS.length);
+  var cache = botCache_();
+  var old = cache.get('ktcodeof:' + username);
+  if (old) cache.remove('ktcode:' + old);
+  cache.put('ktcode:' + code, username, cfg.codeMinutes * 60);
+  cache.put('ktcodeof:' + username, code, cfg.codeMinutes * 60);
+  return { code: code, minutes: cfg.codeMinutes, expiresAt: Date.now() + cfg.codeMinutes * 60000 };
+}
+
+/**
+ * 用綁定碼綁定：externalId = LINE / 網站視窗的使用者編號，或 'api'（員工自己的 agent，另外發個人投稿金鑰）。
+ * 錯誤次數有上限（每個編號每小時 10 次，API 全部合計每小時 60 次），避免被亂猜。回傳 { user, token }。
+ */
+function ktRedeem_(code, externalId, label) {
+  var cache = botCache_();
+  var attKey = 'ktatt:' + externalId + ':' + Math.floor(Date.now() / 3600000);
+  var tries = Number(cache.get(attKey) || 0);
+  if (tries >= (externalId === 'api' ? 60 : 10)) throw new Error('綁定碼輸入錯誤太多次，請一小時後再試');
+  cache.put(attKey, String(tries + 1), 3700);
+  code = String(code || '').toUpperCase().replace(/[\s-]/g, '');
+  var username = /^[A-Z0-9]{8}$/.test(code) ? cache.get('ktcode:' + code) : null;
+  if (!username) throw new Error('綁定碼錯誤或已過期：請到網站「知識投稿」頁重新產生一組');
+  var u = ktUser_(username);
+  if (!u || !u.canUpload) throw new Error('這個帳號目前沒有投稿權限，請洽系統管理員');
+  cache.remove('ktcode:' + code);
+  cache.remove('ktcodeof:' + username);
+  return withLock_(function () {
+    var rows = ktBindRows_();
+    var now = nowStr();
+    label = botClip_(label, 40);
+    if (externalId === 'api') {
+      var token = 'kt_' + botRandomKey_();
+      var id = ktNextId_(rows);
+      appendObjectRow(SHEET_KB_BINDS, { ID: id, ExternalId: 'api:' + id, Channel: 'API', Username: u.username, Label: label || 'API', TokenHash: sha256('kt:' + token), BoundAt: now, Active: 'Y' });
+      return { user: u, token: token };
+    }
+    var hit = rows.filter(function (b) { return b.externalId === externalId; })[0];
+    if (hit) updateRowFields(SHEET_KB_BINDS, hit.RowIndex, { Username: u.username, Label: label || hit.label, BoundAt: now, Active: 'Y', Channel: ktChannelOf_(externalId) });
+    else appendObjectRow(SHEET_KB_BINDS, { ID: ktNextId_(rows), ExternalId: externalId, Channel: ktChannelOf_(externalId), Username: u.username, Label: label, BoundAt: now, Active: 'Y' });
+    return { user: u, token: '' };
+  });
+}
+
+/** 這個 LINE／網站視窗編號綁到哪個帳號（解除綁定、帳號被刪、投稿權被拿掉都算沒綁）。 */
+function ktBoundUser_(externalId) {
+  var b = ktBindRows_().filter(function (x) { return x.active && x.externalId === externalId; })[0];
+  if (!b) return null;
+  var u = ktUser_(b.username);
+  if (!u || !u.canUpload) return null;
+  u.bind = b;
+  return u;
+}
+
+function ktTouchBind_(b) {
+  try {
+    updateRowFields(SHEET_KB_BINDS, b.RowIndex, { LastUsedAt: nowStr() });
+  } catch (e) {
+    // 記不到最後使用時間不影響投稿
+  }
+}
+
+function ktSubRows_() {
+  return sheetToObjects(SHEET_KB_SUBS).rows.map(function (r, i) {
+    return {
+      RowIndex: i + 2, id: Number(r['ID']) || 0, time: String(r['Time'] || ''), username: String(r['Username'] || ''), displayName: String(r['DisplayName'] || ''),
+      channel: String(r['Channel'] || ''), fileName: String(r['FileName'] || ''), title: String(r['Title'] || ''), audience: botKbAudList_(r['Audience']),
+      status: String(r['Status'] || ''), chunks: Number(r['Chunks']) || 0, chars: Number(r['Chars']) || 0, docKey: String(r['DocKey'] || ''), tags: String(r['Tags'] || ''),
+      note: String(r['Note'] || ''), reviewedBy: String(r['ReviewedBy'] || ''), reviewedAt: String(r['ReviewedAt'] || ''),
+    };
+  });
+}
+
+function ktSubOut_(s) {
+  var o = Object.assign({}, s);
+  delete o.RowIndex;
+  o.statusText = KT_STATUS[s.status] || s.status;
+  return o;
+}
+
+function ktFindSub_(id) {
+  return ktSubRows_().filter(function (s) { return s.id === Number(id); })[0] || null;
+}
+
+function ktExt_(name) {
+  var m = String(name || '').toLowerCase().match(/\.([a-z0-9]{1,8})$/);
+  return m ? m[1] : '';
+}
+
+/** 檔案（base64）→ 文字：文字檔直接讀；PDF、Word 等交給 Google 雲端硬碟轉成 Google 文件再匯出純文字（轉完就刪）。 */
+function ktFileText_(b64, fileName, mime) {
+  var bytes;
+  try {
+    bytes = Utilities.base64Decode(String(b64 || ''));
+  } catch (e) {
+    throw new Error('檔案內容格式不正確');
+  }
+  if (!bytes.length) throw new Error('檔案是空的');
+  if (bytes.length > KT_FILE_MAX) throw new Error('檔案太大了（上限 10MB）');
+  var ext = ktExt_(fileName);
+  if (KT_TEXT_EXT.indexOf(ext) > -1 || /^text\//.test(String(mime || ''))) {
+    var t = Utilities.newBlob(bytes).getDataAsString('UTF-8').replace(/^﻿/, '');
+    return ext === 'html' || ext === 'htm' ? psHtmlText_(t) : t;
+  }
+  if (KT_CONVERT[ext]) return ktDriveText_(bytes, fileName, KT_CONVERT[ext]);
+  throw new Error('不支援這種檔案（' + (ext || '沒有副檔名') + '）：可以用 txt、md、csv、json、html、pdf、docx、doc、rtf、odt');
+}
+
+/** Google 雲端硬碟轉文字（Drive API v3 匯入成 Google 文件 → 匯出 text/plain → 刪掉暫存檔）。 */
+function ktDriveText_(bytes, fileName, mime) {
+  var auth = { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() };
+  var boundary = 'kt' + Utilities.getUuid().replace(/-/g, '');
+  var meta = JSON.stringify({ name: 'kb-import-' + String(fileName || 'file').slice(0, 80), mimeType: 'application/vnd.google-apps.document' });
+  var head = '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + boundary + '\r\nContent-Type: ' + mime + '\r\n\r\n';
+  var tail = '\r\n--' + boundary + '--';
+  var payload = Utilities.newBlob(head).getBytes().concat(bytes).concat(Utilities.newBlob(tail).getBytes());
+  var res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&ocrLanguage=zh&fields=id', { method: 'post', contentType: 'multipart/related; boundary=' + boundary, payload: payload, headers: auth, muteHttpExceptions: true });
+  var body = {};
+  try {
+    body = JSON.parse(res.getContentText() || '{}');
+  } catch (e) {
+    body = {};
+  }
+  if (res.getResponseCode() >= 300 || !body.id) throw new Error('雲端硬碟轉換失敗（HTTP ' + res.getResponseCode() + '）：' + String((body.error && body.error.message) || '').slice(0, 200));
+  try {
+    var ex = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + body.id + '/export?mimeType=text%2Fplain', { headers: auth, muteHttpExceptions: true });
+    if (ex.getResponseCode() >= 300) throw new Error('匯出文字失敗（HTTP ' + ex.getResponseCode() + '）');
+    return String(ex.getContentText() || '').replace(/^﻿/, '');
+  } finally {
+    try {
+      UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + body.id, { method: 'delete', headers: auth, muteHttpExceptions: true });
+    } catch (e2) {
+      // 暫存檔刪不掉就留在雲端硬碟，不影響投稿
+    }
+  }
+}
+
+/**
+ * 投稿（各入口共用）：u = ktUser_ 的結果；input = { text 或 fileBase64 + fileName (+ mimeType), title, audience: ['cs','staff'], tags }。
+ * 切段 → 寫進知識庫（需要審核時先停用）→ 算向量。回傳投稿摘要。
+ */
+function ktSubmit_(u, channel, input) {
+  if (!u || !u.canUpload) throw new Error('你的帳號沒有投稿權限，請洽系統管理員到「帳號管理」開啟「可投稿」');
+  ktEnsure_();
+  input = input || {};
+  var cache = botCache_();
+  var rateKey = 'ktsub:' + u.username + ':' + Math.floor(Date.now() / 3600000);
+  var used = Number(cache.get(rateKey) || 0);
+  if (used >= KT_HOUR_MAX) throw new Error('投稿太頻繁了（每小時最多 ' + KT_HOUR_MAX + ' 份），請稍後再試');
+  var fileName = botClip_(input.fileName, 120);
+  var text = input.fileBase64 ? ktFileText_(input.fileBase64, fileName, input.mimeType) : String(input.text == null ? '' : input.text);
+  text = text.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (text.length < KT_TEXT_MIN) throw new Error('內容太少了（至少 ' + KT_TEXT_MIN + ' 個字）' + (input.fileBase64 ? '：可能是掃描檔讀不到文字' : ''));
+  if (text.length > KT_TEXT_MAX) throw new Error('內容太長了（上限 ' + KT_TEXT_MAX + ' 字），請拆成幾份再投');
+  var cfg = ktCfg_();
+  var audience = Array.isArray(input.audience) && input.audience.length ? botKbAudList_(botKbAudStore_(input.audience)) : cfg.defaultAudience;
+  if (!audience.length) throw new Error('請選擇要給「對外客服」還是「員工助理」用（至少一個）');
+  var title = botClip_(input.title, 80) || botClip_(fileName.replace(/\.[^.]+$/, ''), 80) || botClip_(text, 20);
+  var tags = botClip_(input.tags, 200);
+  var status = cfg.review ? 'pending' : 'active';
+  var sub = withLock_(function () {
+    var id = ktNextId_(ktSubRows_());
+    var row = { ID: id, Time: nowStr(), Username: u.username, DisplayName: u.displayName, Channel: channel, FileName: fileName, Title: title, Audience: audience.join(','), Status: status, Chunks: 0, Chars: text.length, DocKey: 'kbsub-' + id, Tags: tags, Note: '' };
+    row.RowIndex = appendObjectRow(SHEET_KB_SUBS, row);
+    return row;
+  });
+  cache.put(rateKey, String(used + 1), 3700);
+  var chunks = botChunkText_(text, cfg.chunkSize).map(function (c) { return { content: c, overlap: 0 }; });
+  var r;
+  try {
+    r = handleBotKbDocSave({ key: sub.DocKey, title: title, chunks: chunks, chunkSize: cfg.chunkSize, tags: tags, bigCategory: '員工投稿', notes: '投稿人：' + u.displayName + (fileName ? '；檔名：' + fileName : ''), audience: audience, isActive: status === 'active', submitId: sub.ID, uploadedBy: u.displayName });
+  } catch (e) {
+    r = { success: false, message: e.message };
+  }
+  if (!r.success) {
+    updateRowFields(SHEET_KB_SUBS, sub.RowIndex, { Status: 'error', Note: botClip_(r.message, 300) });
+    throw new Error('寫進知識庫失敗：' + r.message);
+  }
+  updateRowFields(SHEET_KB_SUBS, sub.RowIndex, { Chunks: r.count, Note: r.embedError ? '向量還沒算完（' + botClip_(r.embedError, 120) + '），可以到 BOT 設定→知識庫補算' : '' });
+  if (status === 'pending') {
+    var today = todayStr();
+    appendObjectRow(SHEET_MEMOS, {
+      Owner: 'SYSTEM', OwnerName: '知識投稿',
+      Title: '📥 新的知識投稿待審核：' + title + '（' + u.displayName + '）',
+      Content: '投稿人：' + u.displayName + '（' + channel + '）\n內容：' + r.count + ' 段、' + text.length + ' 字\n給誰用：' + audience.map(function (a) { return a === 'cs' ? '對外客服' : '員工助理'; }).join('、') + '\n\n請到「知識投稿」頁審核。',
+      Shared: '是', CreatedDate: today, LastUpdated: today, LinkType: 'kbSub', LinkId: String(sub.ID), NeedBlock: 'bot',
+    });
+  }
+  return { id: sub.ID, title: title, status: status, statusText: KT_STATUS[status], chunks: r.count, chars: text.length, embedded: r.embedded, audience: audience };
+}
+
+/** 一份投稿在知識庫裡的段落（BotKnowledge 的列）。 */
+function ktChunkRows_(docKey) {
+  return botKbRows_().filter(function (r) { return r.FileName === docKey; }).sort(function (a, b) { return a.SortOrder - b.SortOrder; });
+}
+
+/** 對外客服的回覆引用了哪幾段：轉成存檔用的字串（k123,k456）。 */
+function botRefs_(v) {
+  var list = Array.isArray(v) ? v : String(v || '').split(',');
+  var seen = {};
+  return list.map(function (x) { return String(x).trim(); }).filter(function (x) {
+    if (!/^k\d{1,9}$/.test(x) || seen[x]) return false;
+    seen[x] = true;
+    return true;
+  }).slice(0, 12).join(',');
+}
+
+// ---------- 網站（登入後）----------
+function handleKbTrainInfo(body) {
+  var u = ktUser_(body._user.username);
+  if (!u) return { success: false, message: '帳號不存在' };
+  var cfg = ktCfg_();
+  var mine = [];
+  var binds = [];
+  if (u.canUpload) {
+    ktEnsure_();
+    mine = ktSubRows_().filter(function (s) { return s.username === u.username; }).reverse().slice(0, 50).map(ktSubOut_);
+    binds = ktBindRows_().filter(function (b) { return b.active && b.username === u.username; }).map(function (b) { return ktBindOut_(b); });
+  }
+  return { success: true, canUpload: u.canUpload, isAdmin: u.isAdmin, review: cfg.review, codeMinutes: cfg.codeMinutes, defaultAudience: cfg.defaultAudience, binds: binds, submissions: mine, convertExt: Object.keys(KT_CONVERT), textExt: KT_TEXT_EXT };
+}
+
+/** 產生綁定碼：自己的；系統管理員可以帶 username 幫別人產生。 */
+function handleKbBindCode(body) {
+  var me = ktUser_(body._user.username);
+  var target = me;
+  if (body.username && String(body.username) !== me.username) {
+    if (!me.isAdmin) return { success: false, message: '只有系統管理員可以幫別人產生綁定碼' };
+    target = ktUser_(body.username);
+    if (!target) return { success: false, message: '找不到這個帳號' };
+  }
+  if (!target.canUpload) return { success: false, message: (target === me ? '你的帳號' : '「' + target.displayName + '」') + '還沒有投稿權限：請系統管理員到「帳號管理」勾選「可投稿」' };
+  var c = ktNewCode_(target.username);
+  return { success: true, code: c.code, minutes: c.minutes, expiresAt: c.expiresAt, username: target.username, name: target.displayName };
+}
+
+/** 解除綁定：自己的，或系統管理員解除任何人的。 */
+function handleKbUnbind(body) {
+  var me = ktUser_(body._user.username);
+  ktEnsure_();
+  return withLock_(function () {
+    var b = ktBindRows_().filter(function (x) { return x.id === Number(body.id); })[0];
+    if (!b || !b.active) return { success: false, message: '找不到這個綁定（可能已經解除）' };
+    if (b.username !== me.username && !me.isAdmin) return { success: false, message: '只能解除自己的綁定' };
+    updateRowFields(SHEET_KB_BINDS, b.RowIndex, { Active: '', TokenHash: '' });
+    return { success: true };
+  });
+}
+
+function handleKbSubmit(body) {
+  try {
+    var r = ktSubmit_(ktUser_(body._user.username), '網站', { text: body.text, fileBase64: body.fileBase64, fileName: body.fileName, mimeType: body.mimeType, title: body.title, audience: body.audience, tags: body.tags });
+    return Object.assign({ success: true }, r);
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+/** 看一份投稿切成哪些段、各段被對外客服引用過幾次與最近的問答。投稿人本人或有 BOT 設定查看權限的人可以看。 */
+function handleKbSubChunks(body) {
+  var me = ktUser_(body._user.username);
+  var s = ktFindSub_(body.id);
+  if (!s) return { success: false, message: '找不到這份投稿' };
+  var canBot = accessOf_(findUserRow_(me.username)).blocks.bot !== 'none';
+  if (s.username !== me.username && !canBot) return { success: false, message: '只能看自己的投稿' };
+  var chunks = ktChunkRows_(s.docKey).map(function (r) { return { id: r.ID, title: r.Title, content: r.Content, active: r.IsActive, hits: 0 }; });
+  var byRef = {};
+  chunks.forEach(function (c) { byRef['k' + c.id] = c; });
+  var uses = [];
+  var sheet = getSheet(SHEET_BOT_MSG);
+  var last = sheet.getLastRow();
+  if (chunks.length && last >= 2) {
+    var header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(String);
+    var col = function (n) { return header.indexOf(n); };
+    if (col('Refs') > -1) {
+      var from = Math.max(2, last - 3000);
+      var data = sheet.getRange(from, 1, last - from + 1, header.length).getValues();
+      var lastQ = {};
+      data.forEach(function (r) {
+        var uid = String(r[col('UserId')]);
+        if (r[col('Role')] === 'user') lastQ[uid] = String(r[col('Text')]);
+        var refs = String(r[col('Refs')] || '');
+        if (!refs) return;
+        var hit = refs.split(',').filter(function (k) { return byRef[k]; });
+        if (!hit.length) return;
+        hit.forEach(function (k) { byRef[k].hits++; });
+        uses.push({ time: String(r[col('Time')]), channel: String(r[col('Channel')]), question: (lastQ[uid] || '').slice(0, 200), answer: String(r[col('Text')]).slice(0, 400), chunks: hit.map(function (k) { return Number(k.slice(1)); }) });
+      });
+    }
+  }
+  return { success: true, submission: ktSubOut_(s), chunks: chunks, uses: uses.reverse().slice(0, 30) };
+}
+
+// ---------- 管理（BOT 設定權限）----------
+function handleKbSubAdmin(body) {
+  ktEnsure_();
+  var names = {};
+  var uploaders = [];
+  sheetToObjects(SHEET_USERS).rows.forEach(function (u) {
+    var un = String(u['Username']);
+    names[un] = String(u['DisplayName'] || un);
+    if (u['Role'] === 'admin' || String(u['KbUpload'] || '') === '是') uploaders.push({ username: un, name: names[un], isAdmin: u['Role'] === 'admin' });
+  });
+  var all = ktSubRows_();
+  var count = {};
+  all.forEach(function (s) { count[s.status] = (count[s.status] || 0) + 1; });
+  var binds = ktBindRows_().filter(function (b) { return b.active; }).map(function (b) { return ktBindOut_(b, names); });
+  return { success: true, config: ktCfg_(), submissions: all.slice().reverse().slice(0, 300).map(ktSubOut_), binds: binds, uploaders: uploaders, count: count, isAdmin: accessOf_(findUserRow_(body._user.username)).isAdmin };
+}
+
+/** act：approve 通過 / on 重新啟用 / off 停用 / reject 退回（段落刪掉）/ audience 改給誰用（audience: ['cs','staff']）。 */
+function handleKbSubReview(body) {
+  var act = String(body.act || '');
+  if (['approve', 'on', 'off', 'reject', 'audience'].indexOf(act) < 0) return { success: false, message: '不認得的動作' };
+  var s = ktFindSub_(body.id);
+  if (!s) return { success: false, message: '找不到這份投稿' };
+  if (s.status === 'deleted' || s.status === 'rejected' || s.status === 'error') return { success: false, message: '這份投稿已經「' + KT_STATUS[s.status] + '」，不能再改' };
+  var fields = { ReviewedBy: botAlertWho_(body), ReviewedAt: nowStr() };
+  var rows = ktChunkRows_(s.docKey);
+  if (act === 'reject') {
+    if (rows.length) handleBotKbDelete({ ids: rows.map(function (r) { return r.ID; }) });
+    fields.Status = 'rejected';
+    fields.Note = botClip_(body.note, 300);
+  } else if (act === 'audience') {
+    var aud = botKbAudList_(botKbAudStore_(body.audience || []));
+    if (!aud.length) return { success: false, message: '至少要選一個（對外客服或員工助理）' };
+    withLock_(function () {
+      rows.forEach(function (r) { updateRowFields(SHEET_BOT_KB, r.RowIndex, { Audience: aud.join(',') }); });
+    });
+    fields.Audience = aud.join(',');
+  } else {
+    var on = act !== 'off';
+    withLock_(function () {
+      rows.forEach(function (r) { updateRowFields(SHEET_BOT_KB, r.RowIndex, { IsActive: on, UpdatedAt: botNow_() }); });
+    });
+    fields.Status = on ? 'active' : 'off';
+  }
+  updateRowFields(SHEET_KB_SUBS, s.RowIndex, fields);
+  botKbBump_();
+  if (act === 'approve' || act === 'reject') {
+    try {
+      botMemoDone_('kbSub', String(s.id));
+    } catch (e) {
+      // 通知刪不掉不影響審核
+    }
+  }
+  return { success: true, submission: ktSubOut_(ktFindSub_(s.id)) };
+}
+
+/** 整份刪除（連段落與向量）：只有系統管理員。投稿紀錄留著標「已刪除」，看得到誰投的、誰刪的。 */
+function handleKbSubDelete(body) {
+  var s = ktFindSub_(body.id);
+  if (!s) return { success: false, message: '找不到這份投稿' };
+  var rows = ktChunkRows_(s.docKey);
+  if (rows.length) handleBotKbDelete({ ids: rows.map(function (r) { return r.ID; }) });
+  updateRowFields(SHEET_KB_SUBS, s.RowIndex, { Status: 'deleted', ReviewedBy: botAlertWho_(body), ReviewedAt: nowStr() });
+  try {
+    botMemoDone_('kbSub', String(s.id));
+  } catch (e) {
+    // 略過
+  }
+  return { success: true, removed: rows.length };
+}
+
+function handleKbTrainCfgSave(body) {
+  var c = botCfg_('train', {}) || {};
+  if (body.review !== undefined) c.review = body.review === true;
+  if (body.codeMinutes !== undefined) c.codeMinutes = botInt_(body.codeMinutes, 3, 60, 10);
+  if (body.chunkSize !== undefined) c.chunkSize = botInt_(body.chunkSize, 200, 2000, 500);
+  if (body.defaultAudience !== undefined) {
+    var aud = botKbAudList_(botKbAudStore_(body.defaultAudience));
+    if (!aud.length) return { success: false, message: '預設對象至少要選一個' };
+    c.defaultAudience = aud;
+  }
+  botCfgSet_('train', c);
+  return { success: true, config: ktCfg_() };
+}
+
+// ---------- LINE／網站視窗（Bot 金鑰，linebot 轉過來）----------
+/** op：kbStatus 查綁定 / kbBind 輸入綁定碼 / kbUnbind 解除 / kbSubmit 投稿。id = LINE（U）、網站視窗（V）、網站助理（W，用登入帳號）。 */
+function ktBotOp_(op, id, body) {
+  ktEnsure_();
+  var u = id.charAt(0) === 'W' ? ktUser_(botCacheGet_('webid:' + id)) : ktBoundUser_(id);
+  if (op === 'kbStatus') return { bound: !!(u && u.canUpload), name: u ? u.displayName : '', review: ktCfg_().review, defaultAudience: ktCfg_().defaultAudience };
+  if (op === 'kbBind') {
+    if (id.charAt(0) === 'W') throw new Error('網站助理用的是登入帳號，不用綁定');
+    var r = ktRedeem_(body.code, id, body.label || body.displayName);
+    return { bound: true, name: r.user.displayName };
+  }
+  if (op === 'kbUnbind') {
+    var n = 0;
+    withLock_(function () {
+      ktBindRows_().forEach(function (b) {
+        if (b.active && b.externalId === id) {
+          updateRowFields(SHEET_KB_BINDS, b.RowIndex, { Active: '', TokenHash: '' });
+          n++;
+        }
+      });
+    });
+    return { unbound: n };
+  }
+  if (!u) throw new Error('還沒有綁定：請先到網站「知識投稿」頁產生綁定碼，再傳「綁定 綁定碼」給我');
+  if (u.bind) ktTouchBind_(u.bind);
+  return ktSubmit_(u, ktChannelOf_(id), { text: body.text, fileBase64: body.fileBase64, fileName: body.fileName, mimeType: body.mimeType, title: body.title, audience: body.audience, tags: body.tags });
+}
+
+// ---------- API（員工自己的 agent：Muse、自己寫的程式…）----------
+/**
+ * POST { action: 'kbApi', op, ... }（不用登入）：
+ *   op = 'bind'   { code, label }           → { token }：用網站產生的綁定碼換個人投稿金鑰（只顯示這一次，系統只存雜湊）
+ *   op = 'status' { token }                 → 綁定的帳號與設定
+ *   op = 'submit' { token, text | fileBase64 + fileName, title, audience, tags } → 投稿結果
+ *   op = 'list'   { token }                 → 自己最近的投稿
+ * 金鑰在網站「知識投稿」頁可以隨時解除。
+ */
+function handleKbApi(body) {
+  try {
+    ktEnsure_();
+    var op = String(body.op || '');
+    if (op === 'bind') {
+      var r = ktRedeem_(body.code, 'api', body.label);
+      return { success: true, token: r.token, name: r.user.displayName, note: '這把投稿金鑰只顯示這一次，請存好；不用時到網站「知識投稿」頁解除' };
+    }
+    var token = String(body.token || '');
+    var b = token ? ktBindRows_().filter(function (x) { return x.active && x.tokenHash && x.tokenHash === sha256('kt:' + token); })[0] : null;
+    var u = b ? ktUser_(b.username) : null;
+    if (!b || !u || !u.canUpload) return { success: false, message: '投稿金鑰錯誤、已解除，或帳號沒有投稿權限', code: 'KB_AUTH' };
+    ktTouchBind_(b);
+    if (op === 'status') return { success: true, name: u.displayName, username: u.username, review: ktCfg_().review, defaultAudience: ktCfg_().defaultAudience };
+    if (op === 'list') return { success: true, submissions: ktSubRows_().filter(function (s) { return s.username === u.username; }).reverse().slice(0, 50).map(ktSubOut_) };
+    if (op === 'submit') return Object.assign({ success: true }, ktSubmit_(u, 'API', { text: body.text, fileBase64: body.fileBase64, fileName: body.fileName, mimeType: body.mimeType, title: body.title, audience: body.audience, tags: body.tags }));
+    return { success: false, message: '不認得的操作：' + op };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
 }

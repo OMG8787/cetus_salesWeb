@@ -8,7 +8,7 @@ export interface LineEvent {
   type: string;
   replyToken?: string;
   source: { type: "user" | "group" | "room"; userId?: string; groupId?: string; roomId?: string };
-  message?: { id?: string; type: string; text?: string; mention?: { mentionees?: Mentionee[] } };
+  message?: { id?: string; type: string; text?: string; fileName?: string; fileSize?: number; mention?: { mentionees?: Mentionee[] } };
   postback?: { data?: string };
 }
 
@@ -124,6 +124,15 @@ export async function downloadImage(ch: Channel, messageId: string): Promise<{ m
   const mime = bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : bytes.subarray(1, 4).toString() === "PNG" ? "image/png" : header.startsWith("image/") ? header : "";
   if (!mime) throw new Error("這不是圖片檔");
   return { mime, data: bytes.toString("base64") };
+}
+
+/** 下載使用者傳來的檔案（知識投稿用；LINE 保留 14 天以內）；回傳 base64。太大或下載失敗丟出錯誤。 */
+export async function downloadFile(ch: Channel, messageId: string): Promise<{ mime: string; data: string; size: number }> {
+  const response = await fetch(`https://api-data.line.me/v2/bot/message/${encodeURIComponent(messageId)}/content`, { headers: { Authorization: `Bearer ${ch.token}` }, signal: AbortSignal.timeout(30_000) });
+  if (!response.ok) throw new Error(`LINE 檔案下載失敗（${response.status}）`);
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (bytes.length > MAX_CONTENT_BYTES) throw new Error("檔案太大了（上限 10MB）");
+  return { mime: (response.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase(), data: bytes.toString("base64"), size: bytes.length };
 }
 
 /** 顯示「輸入中」動畫（只有一對一聊天有效；失敗不影響回覆） */
