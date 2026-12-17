@@ -1325,13 +1325,23 @@ function handleDemoApi(action, params) {
     case 'botAssist':
       return demoStaffApi(action, params, db);
 
+    case 'apiAccessSave': {
+      const u = (db.users || []).find((x) => x.Username === params.username);
+      if (!u) return { success: false, message: '找不到這個帳號' };
+      u.ApiAccess = params.access ? JSON.stringify(demoApiClean(params.access)) : '';
+      saveDemoDB(db);
+      return { success: true, access: demoApiAccessOf(u) };
+    }
+
     case 'getUsers': {
       db.users = db.users || [];
       const labels = { admin: '系統管理員', editor: '編輯者', viewer: '查看', limited: '特定', sales: '業務（舊角色）', fae: '工程（舊角色）' };
-      const users = db.users.map((u, i) => Object.assign({ RowIndex: i, Perms: '', IsSelf: false, RoleLabel: labels[u.Role] || u.Role, PermsObj: u.Perms ? JSON.parse(u.Perms) : {} }, u));
+      const users = db.users.map((u, i) => Object.assign({ RowIndex: i, Perms: '', IsSelf: false, RoleLabel: labels[u.Role] || u.Role, PermsObj: u.Perms ? JSON.parse(u.Perms) : {}, ApiAccessObj: demoApiAccessOf(u), ApiKeyScope: u.ApiKeyScope || 'all' }, u));
       return {
         success: true,
         users,
+        apiBlocks: DEMO_API_BLOCKS,
+        apiLevels: DEMO_API_LEVELS,
         roles: ['admin', 'editor', 'viewer', 'limited'],
         roleLabels: labels,
         legacyCount: users.filter((u) => u.Role === 'sales' || u.Role === 'fae').length,
@@ -1706,8 +1716,10 @@ function handleDemoApi(action, params) {
     case 'apiCatalog': {
       const ak = (db.apikey = db.apikey || { has: false, hint: '', createdAt: '', lastUsedAt: '' });
       let res;
-      if (action === 'apiKeyInfo') res = { success: true, key: ak, apiUrl: 'https://script.google.com/macros/s/示範/exec' };
+      const myAcc = { on: true, level: 'delete', blocks: DEMO_API_BLOCKS.filter((b) => b.key !== 'admin').map((b) => b.key), isDefault: true }; // 示範帳號 = 系統管理員的預設
+      if (action === 'apiKeyInfo') res = { success: true, key: ak, apiUrl: 'https://script.google.com/macros/s/示範/exec', access: myAcc, scope: ak.scope || 'all', levels: DEMO_API_LEVELS, scopes: { all: '照帳號的 API 權限', read: '只能讀取' }, blocks: DEMO_API_BLOCKS };
       else if (action === 'apiKeyCreate') {
+        ak.scope = params.scope === 'read' ? 'read' : 'all';
         const key = 'ak_' + Array.from({ length: 64 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
         Object.assign(ak, { has: true, hint: '••••' + key.slice(-4), createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '), lastUsedAt: '' });
         res = { success: true, apiKey: key, hint: ak.hint };
@@ -1828,4 +1840,28 @@ function handleDemoApi(action, params) {
     default:
       return { success: false, message: '示範模式尚未支援此操作: ' + action };
   }
+}
+
+// ---- 示範：每個帳號的 API 權限（跟 Code.gs 的 apiAccessOf_ 同一套預設：系統管理員開放、讀寫刪、不含帳號與系統管理；其他不開放）----
+const DEMO_API_LEVELS = { read: '只能讀取', write: '讀取＋新增修改', delete: '讀取＋新增修改＋刪除' };
+const DEMO_API_BLOCKS = [
+  { key: 'products', label: '產品與詢價（產品搜尋、選型計算、報價系統）' },
+  { key: 'cases', label: '案件管理' },
+  { key: 'customers', label: '客戶與行事曆（客戶、聯絡人、聯繫紀錄）' },
+  { key: 'files', label: '檔案製作（評估報告、行銷宣傳）' },
+  { key: 'copy', label: '文案製作' },
+  { key: 'bot', label: 'BOT 設定（客服機器人、員工助理）' },
+  { key: 'prospects', label: '開發名單（陌生開發、寄開發信）' },
+  { key: 'casebank', label: '案例分享（解決方案收集 → 知識庫）' },
+  { key: 'posts', label: '發文管理（各平台發文、SEO / GEO / AEO）' },
+  { key: 'admin', label: '🔐 帳號與系統管理（帳號、權限、登入紀錄、資料庫、群組）' },
+];
+function demoApiClean(a) {
+  const keys = DEMO_API_BLOCKS.map((b) => b.key);
+  return { on: a.on === true, level: DEMO_API_LEVELS[a.level] ? a.level : 'read', blocks: [...new Set((a.blocks || []).filter((k) => keys.includes(k)))] };
+}
+function demoApiAccessOf(u) {
+  if (u.ApiAccess) return Object.assign(demoApiClean(JSON.parse(u.ApiAccess)), { isDefault: false });
+  if (u.Role === 'admin') return { on: true, level: 'delete', blocks: DEMO_API_BLOCKS.filter((b) => b.key !== 'admin').map((b) => b.key), isDefault: true };
+  return { on: false, level: 'read', blocks: [], isDefault: true };
 }

@@ -92,16 +92,25 @@ async function loadApiKey() {
     box.textContent = (r && r.message) || '讀取失敗';
     return;
   }
+  const a = r.access || {};
+  const accBox = document.getElementById('ak-access');
+  if (!a.on) accBox.innerHTML = '<span style="color:#c0392b;">🔐 你的帳號還沒開放 API，請系統管理員到「帳號管理 → API 權限」開啟。</span>';
+  else {
+    const names = (r.blocks || []).filter((b) => (a.blocks || []).includes(b.key)).map((b) => b.label.replace(/（.*$/, ''));
+    accBox.innerHTML = `你的 API 權限：<b>${htmlEsc((r.levels || {})[a.level] || a.level)}</b>；功能區：${htmlEsc(names.join('、') || '只有個人功能')}`;
+  }
+  document.querySelectorAll('#ak-scope, button[onclick="createApiKey()"]').forEach((el) => (el.disabled = !a.on));
+  if (r.scope) document.getElementById('ak-scope').value = r.scope;
   const k = r.key || {};
   box.innerHTML = k.has
-    ? `目前有一把金鑰（${htmlEsc(k.hint)}），${htmlEsc(k.createdAt)} 產生，最後使用：${htmlEsc(k.lastUsedAt || '還沒用過')}`
+    ? `目前有一把金鑰（${htmlEsc(k.hint)}，${r.scope === 'read' ? '只能讀取' : '照帳號的 API 權限'}），${htmlEsc(k.createdAt)} 產生，最後使用：${htmlEsc(k.lastUsedAt || '還沒用過')}`
     : '目前沒有 API 金鑰。';
   if (r.apiUrl) box.innerHTML += `<br />API 網址：<code>${htmlEsc(r.apiUrl)}</code>`;
 }
 
 async function createApiKey() {
   if (!confirm('產生新的 API 金鑰？如果已經有一把，舊的會立刻失效（用舊金鑰的 AI／程式要換新的）。')) return;
-  const r = await callApi('apiKeyCreate', {});
+  const r = await callApi('apiKeyCreate', { scope: document.getElementById('ak-scope').value });
   if (!r.success) return alert(r.message);
   document.getElementById('ak-key').textContent = r.apiKey;
   document.getElementById('ak-new').style.display = '';

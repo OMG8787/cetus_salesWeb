@@ -126,7 +126,7 @@
   <button onclick="loadUsers()">重新整理</button>
   <div id="users-message" class="calc-hint"></div>
   <table id="users-table" style="display:none;">
-    <thead><tr><th>帳號</th><th>顯示名稱</th><th>角色</th><th>功能權限</th><th title="可以把檔案投稿進機器人的知識庫（系統管理員本來就可以）">可投稿</th><th>操作</th></tr></thead>
+    <thead><tr><th>帳號</th><th>顯示名稱</th><th>角色</th><th>功能權限</th><th title="這個帳號用 API 金鑰（給其他 AI／程式）能做什麼">API 權限</th><th title="可以把檔案投稿進機器人的知識庫（系統管理員本來就可以）">可投稿</th><th>操作</th></tr></thead>
     <tbody></tbody>
   </table>
 
@@ -150,6 +150,19 @@
       <div class="calc-hint" style="margin-bottom:8px;">「特定」角色只開放勾選的功能，每項各自選「查看」或「編輯」（不能刪除）。</div>
       <div id="perm-modal-box"></div>
       <div style="margin-top:12px;"><button type="button" onclick="savePermModal()">儲存</button></div>
+    </div>
+  </div>
+
+  <div id="api-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:600px;">
+      <div class="modal-header"><h3 style="margin:0;">🔌 API 權限：<span id="api-modal-user"></span></h3><button type="button" onclick="closeApiModal()">關閉</button></div>
+      <div class="calc-hint" style="margin-bottom:8px;">API 金鑰給其他 AI／程式用。一次呼叫要三關都過：①這個帳號在網站上的權限 ②這裡的 API 權限 ③金鑰範圍（本人產生金鑰時選）。這裡開再大也不會超過網站權限。</div>
+      <label class="inline-check"><input type="checkbox" id="api-on" /> <b>開放 API</b>（關掉 = 不能產生金鑰，已經有的金鑰也立刻不能用）</label>
+      <div style="margin:10px 0 4px;"><b>等級</b></div>
+      <div id="api-levels"></div>
+      <div style="margin:10px 0 4px;"><b>功能區</b>（可複選；備忘錄、行事曆、工作清單等個人功能不用勾）</div>
+      <div id="api-blocks"></div>
+      <div style="margin-top:12px;"><button type="button" onclick="saveApiModal()">儲存</button> <button type="button" class="btn-secondary" onclick="resetApiModal()">回到預設</button> <span class="calc-hint">預設：系統管理員開放（讀寫刪、不含帳號與系統管理），其他帳號不開放</span></div>
     </div>
   </div>
 
@@ -187,11 +200,11 @@
 </section>
 
 <script src="config.js?v=20261217a"></script>
-<script src="demo.js?v=20261217a"></script>
+<script src="demo.js?v=20261217b"></script>
 <script src="common.js?v=20261217a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
-<script src="users.js?v=20261217a"></script>
+<script src="users.js?v=20261217b"></script>
 <script src="dbadmin.js?v=20261109b"></script>
 </body>
 </html>

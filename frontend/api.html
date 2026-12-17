@@ -5,13 +5,13 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>API 手冊 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261204c" />
+<link rel="stylesheet" href="style.css?v=20261217b" />
 <link rel="stylesheet" href="dark.css?v=20261109b" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
 <link rel="apple-touch-icon" href="img/icon-192.png" />
 </head>
-<body>
+<body class="public-page">
 
 <div id="loading-overlay" class="loading-overlay" style="display:none;">
   <div class="loading-box"><div class="spinner"></div><div>處理中，請稍候...</div></div>
@@ -84,17 +84,24 @@
 
 <section class="tab-content wide doc">
   <h2>🔌 API 操作手冊</h2>
-  <p class="calc-hint">給其他 AI（ChatGPT、Claude、Gemini、Muse…）或自己寫的程式使用：讀資料、整理後匯入、操作系統功能。這頁不用登入也能看，可以直接把網址給 AI 讀。</p>
+  <p class="calc-hint">給其他 AI（ChatGPT、Claude、Gemini、Muse…）或自己寫的程式使用：讀資料、整理後匯入、操作系統功能。這頁不用登入也能看，可以直接把網址給 AI 讀；最後的「全部動作一覽」要登入才顯示，而且只列你的帳號能用的。</p>
 
   <nav class="doc-toc">
-    <a href="#start">1. 開始使用</a> <a href="#format">2. 呼叫格式</a> <a href="#perm">3. 權限與安全</a> <a href="#flows">4. 常用流程範例</a> <a href="#posts">5. 發文管理（給 AI）</a> <a href="#other-keys">6. 其他金鑰</a> <a href="#errors">7. 錯誤與限制</a> <a href="#list">8. 全部動作一覽</a>
+    <a href="#prompt">★ 複製給 AI 的提示詞</a> <a href="#start">1. 開始使用</a> <a href="#format">2. 呼叫格式</a> <a href="#perm">3. 權限與安全</a> <a href="#flows">4. 常用流程範例</a> <a href="#posts">5. 發文管理（給 AI）</a> <a href="#other-keys">6. 其他金鑰</a> <a href="#errors">7. 錯誤與限制</a> <a href="#list">8. 全部動作一覽</a>
   </nav>
+
+  <h3 id="prompt">★ 直接複製給 AI 的提示詞</h3>
+  <p>整段複製貼給你的 AI，只要把「我的 API 金鑰」那行換成你自己的金鑰（金鑰怎麼拿見第 1 節）。</p>
+  <div class="doc-note">🔒 金鑰＝你本人的帳號權限：不要共用、不要貼在公開的地方、不要寫進會分享的檔案；AI 工具有「祕密／安全儲存」欄位就放那裡。懷疑外流就到個人資料按「產生 / 換新」，舊的立刻失效。</div>
+  <button onclick="copyAiPrompt()">📋 複製提示詞</button> <span id="prompt-msg" class="calc-hint"></span>
+  <pre class="doc-pre" id="ai-prompt"></pre>
 
   <h3 id="start">1. 開始使用</h3>
   <ol>
-    <li>登入網站 → 右上角你的名字（個人資料）→「🔑 我的 API 金鑰」→ 按「產生 / 換新金鑰」，複製 <code>ak_</code> 開頭的金鑰（只顯示這一次）。</li>
+    <li>先請系統管理員到「帳號管理 → API 權限」幫你的帳號開放 API（系統管理員本來就開放；其他帳號預設不開放）。</li>
+    <li>登入網站 → 右上角你的名字（個人資料）→「🔑 我的 API 金鑰」→ 選金鑰範圍（照帳號的 API 權限／只能讀取）→ 按「產生 / 換新金鑰」，複製 <code>ak_</code> 開頭的金鑰（只顯示這一次）。</li>
     <li>API 網址就是系統後端（Apps Script）的網址：<br /><code id="api-url">（載入中）</code></li>
-    <li>把「API 網址＋金鑰＋這頁網址」交給 AI，請它先呼叫 <code>apiCatalog</code> 看自己能用哪些動作。</li>
+    <li>把最上面的「複製給 AI 的提示詞」貼給 AI（金鑰換成自己的）；它會先呼叫 <code>apiCatalog</code> 看你的帳號能用哪些動作。</li>
   </ol>
   <div class="doc-note">⚠️ 金鑰＝你本人的帳號權限。AI 用你的金鑰寫進來的個人資料（發文管理、備忘錄、行事曆、工作清單）只有你看得到；共用的業務資料（客戶、案件、產品、開發名單）照你的權限，跟你在網站上看到的一樣。<br />
     想讓 AI 只能碰特定功能：請系統管理員開一個「AI 助理」帳號（角色「特定」，只勾需要的功能），用那個帳號產生金鑰。那個帳號寫進來的個人資料只有登入那個帳號才看得到。</div>
@@ -118,7 +125,8 @@ r = requests.post(API_URL, data=json.dumps({"action": "prospectQuery", "apiKey":
 
   <h3 id="perm">3. 權限與安全</h3>
   <ul>
-    <li>每個動作需要的權限寫在最下面的一覽表（例如「客戶與行事曆・新增 / 修改」）。你的帳號沒有的權限，API 一樣會回「權限不足」。</li>
+    <li>每次呼叫要<b>三關都過</b>：①帳號在網站上的權限（每個動作需要的權限寫在最下面的一覽表，例如「客戶與行事曆・新增 / 修改」）②帳號的 API 權限（系統管理員在「帳號管理 → API 權限」設定：開不開放、等級 只能讀取／讀取＋新增修改／讀取＋新增修改＋刪除、可以用哪些功能區）③金鑰範圍（產生金鑰時選，「只能讀取」的金鑰不能寫）。API 權限開再大也不會超過網站權限。</li>
+    <li>預設：系統管理員開放（讀寫刪，但「🔐 帳號與系統管理」要另外勾）；其他帳號不開放。關掉 API 權限 = 已經有的金鑰立刻不能用。</li>
     <li><b>不開放 API 金鑰</b>的動作：改密碼、改個人資料（改 Email 可能被拿來接管帳號）、登出、帳號管理（新增 / 修改 / 刪除帳號、重設密碼）、產生 / 停用 API 金鑰、Bot 金鑰、雲端觸發設定、投稿綁定碼、清除登入歷程、釋放儲存格、清空開發名單。管理員幫某人重設密碼時，那個人的 API 金鑰也會一起停用。這些只能本人登入網站操作，避免金鑰外流被拿來接管帳號。</li>
     <li>刪除類動作只有系統管理員的帳號能用（跟網站一樣）。</li>
     <li>金鑰外流：到個人資料按「停用金鑰」或「產生 / 換新」（舊的立刻失效）；系統管理員也可以在「帳號管理」停用別人的。</li>
@@ -170,13 +178,14 @@ r = requests.post(API_URL, data=json.dumps({"action": "prospectQuery", "apiKey":
     <li><code>API 金鑰錯誤或已停用</code>：金鑰打錯、被停用或換新了。</li>
     <li><code>權限不足：…</code>：這個帳號沒有那個功能的權限（請管理員到「帳號管理」開）。</li>
     <li><code>這個動作不開放用 API 金鑰呼叫</code>：見第 3 節。</li>
+    <li><code>🔐 這個帳號沒有開放 API</code>／<code>API 等級是…</code>／<code>API 權限沒有開放「…」</code>／<code>這把 API 金鑰只能讀取</code>：帳號的 API 權限或金鑰範圍不夠，請系統管理員到「帳號管理 → API 權限」調整，或重新產生範圍較大的金鑰。</li>
     <li><code>API 呼叫太頻繁了</code>：超過每分鐘 120 / 每小時 3,000 次，等一下再試。</li>
     <li><code>系統忙碌中</code>：同時有人在寫入，幾秒後重試即可。</li>
     <li>Apps Script 單次執行最多 6 分鐘；大量匯入請分批（開發名單每批 2,000～3,000 筆）。</li>
   </ul>
 
   <h3 id="list">8. 全部動作一覽</h3>
-  <p class="calc-hint">由 <code>node tools/gen-api-doc.js</code> 從後端程式自動產生（參數欄是程式裡用到的 body 欄位）。登入後呼叫 <code>apiCatalog</code> 可以看到你的帳號實際能用哪些。</p>
+  <p class="calc-hint" id="api-list-hint">由 <code>node tools/gen-api-doc.js</code> 從後端程式自動產生（參數欄是程式裡用到的 body 欄位）。這裡只列你的帳號能用的動作；AI 用金鑰呼叫 <code>apiCatalog</code> 也會拿到同一份。</p>
   <input id="api-q" placeholder="搜尋動作名稱 / 說明 / 參數" oninput="renderApiList()" style="width:100%;" />
   <div id="api-list"></div>
 </section>
@@ -194,9 +203,8 @@ r = requests.post(API_URL, data=json.dumps({"action": "prospectQuery", "apiKey":
 </style>
 
 <script src="config.js?v=20261217a"></script>
-<script src="demo.js?v=20261217a"></script>
-<script src="common.js?v=20261217a"></script>
-<script src="api-actions.js?v=20261217a"></script>
-<script src="api.js?v=20261217a"></script>
+<script src="demo.js?v=20261217b"></script>
+<script src="common.js?v=20261217b"></script>
+<script src="api.js?v=20261217b"></script>
 </body>
 </html>

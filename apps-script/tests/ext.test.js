@@ -59,6 +59,8 @@ ok(can('newbie', 'calGetEvents') && can('newbie', 'getMemos') && can('newbie', '
 // ---- 個人 API 金鑰 ----
 r = post({ action: 'getCustomers', apiKey: 'ak_' + 'a'.repeat(64) });
 ok(!r.success && /錯誤或已停用/.test(r.message), '沒產生的金鑰被拒');
+ok(!call('handleApiKeyCreate', {}, 'amy').success, '一般帳號預設沒開放 API：不能產生金鑰');
+ok(call('handleApiAccessSave', { username: 'amy', access: { on: true, level: 'delete', blocks: ['products', 'cases', 'customers', 'files', 'copy', 'bot', 'prospects', 'casebank', 'posts'] } }).success, '管理員開放 amy 的 API');
 const k = call('handleApiKeyCreate', {}, 'amy');
 ok(k.success && /^ak_[0-9a-f]{64}$/.test(k.apiKey), '產生金鑰');
 ok(ctx.findUserRow_('amy').ApiKeyHash === ctx.sha256('apikey:' + k.apiKey) && ctx.findUserRow_('amy').ApiKeyHint === '••••' + k.apiKey.slice(-4), '只存雜湊與末 4 碼');

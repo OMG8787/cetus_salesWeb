@@ -251,7 +251,12 @@ function doPost(e) {
         body._user = requireAuth(body); // handler 需要知道是誰在操作時用 body._user
         WS_ACTOR_ = body._user.username;
         if (body._user.viaApi && API_BLOCKED.indexOf(body.action) > -1) throw new Error('這個動作不開放用 API 金鑰呼叫（帳號、密碼、金鑰管理請本人登入網站操作）');
-        requirePermission_(body.action, body._user); // 依目前(即時查詢)的角色檢查這個動作能不能做
+        requirePermission_(body.action, body._user); // 第 1 關：依目前(即時查詢)的角色檢查這個動作能不能做
+        if (body._user.viaApi) {
+          // 第 2、3 關：這個帳號的 API 權限（系統管理員在「帳號管理」設定）、這把金鑰的範圍
+          var apiWhy = apiDeny_(body.action, body._user.apiAccess, body._user.apiScope);
+          if (apiWhy) throw new Error(apiWhy);
+        }
         touchSession_(body._user); // 約每 5 分鐘更新一次「最後使用」
       }
       result = route.fn(body);
@@ -289,7 +294,7 @@ SCHEMA[SHEET_CUSTOMERS] = ['CompanyName', 'Contact', 'Phone', 'Email', 'NextFoll
 SCHEMA[SHEET_CONTACT_LOGS] = ['Date', 'CompanyName', 'Contact', 'Method', 'Summary', 'Salesperson', 'CaseID', 'CreatedAt', 'Changes'];
 SCHEMA[SHEET_CUSTOMER_CONTACTS] = ['CompanyName', 'ContactName', 'Phone', 'Email', 'Title', 'Notes'];
 SCHEMA[SHEET_CASE_COMPANIES] = ['CaseID', 'CompanyName', 'Role'];
-SCHEMA[SHEET_USERS] = ['Username', 'PasswordHash', 'Role', 'DisplayName', 'Phone', 'Email', 'Birthday', 'Perms', 'ResetHash', 'ResetExpires', 'ResetRequestedAt', 'MustChange', 'KbUpload', 'ApiKeyHash', 'ApiKeyHint', 'ApiKeyAt', 'ApiLastAt'];
+SCHEMA[SHEET_USERS] = ['Username', 'PasswordHash', 'Role', 'DisplayName', 'Phone', 'Email', 'Birthday', 'Perms', 'ResetHash', 'ResetExpires', 'ResetRequestedAt', 'MustChange', 'KbUpload', 'ApiKeyHash', 'ApiKeyHint', 'ApiKeyAt', 'ApiLastAt', 'ApiAccess', 'ApiKeyScope'];
 SCHEMA[SHEET_LOGIN_LOGS] = ['LoginTime', 'Username', 'DisplayName', 'Result', 'DeviceId', 'DeviceLabel', 'LastActive', 'EndTime', 'EndReason'];
 /** 公司分類固定選項（客戶管理頁下拉選單用，"AOI同業資料" 目前沒有既有資料，先開放選項給之後手動建立）。 */
 var CUSTOMER_CATEGORIES = ['AOI同業資料', '器材原廠', '機構合作設備商', '一般客戶'];
@@ -1235,16 +1240,28 @@ function trimLoginLogs_(username) {
   return toDelete.length;
 }
 
+// 防猜密碼：同一帳號連續打錯 LOGIN_FAIL_MAX 次，暫停登入 LOGIN_FAIL_SEC 秒（期間打對也不放行；每錯一次重新計時）
+var LOGIN_FAIL_MAX = 10;
+var LOGIN_FAIL_SEC = 900;
+
 function handleLogin(body) {
   var username = body.username;
   var password = body.password;
+  var cache = CacheService.getScriptCache();
+  var failKey = 'loginfail_' + String(username || '').slice(0, 80);
+  var fails = Number(cache.get(failKey) || 0);
+  if (fails >= LOGIN_FAIL_MAX) return { success: false, message: '密碼錯誤太多次，這個帳號暫停登入 15 分鐘。忘記密碼請按「忘記密碼」或聯絡管理員。' };
   var user = findUserRow_(username);
   var pwOk = !!user && user['PasswordHash'] === sha256(password);
   var viaReset = !pwOk && !!user && resetPasswordValid_(user, password);
   if (!pwOk && !viaReset) {
-    if (username) appendLoginLog_(String(username), '', '失敗', body.deviceId, body.deviceLabel);
+    if (username) {
+      cache.put(failKey, String(fails + 1), LOGIN_FAIL_SEC);
+      appendLoginLog_(String(username), '', '失敗', body.deviceId, body.deviceLabel);
+    }
     return { success: false, message: '帳號或密碼錯誤' };
   }
+  cache.remove(failKey);
   var userRow = findUserRowIndex_(username);
   if (viaReset) {
     // 用忘記密碼的臨時密碼登入：臨時密碼正式取代舊密碼（只能用一次），而且必須馬上改成自己的密碼
@@ -1703,9 +1720,11 @@ function handleGetUsers(body) {
     u.IsSelf = u.Username === body._user.username;
     u.ResetPending = !!String(r['ResetRequestedAt'] || ''); // 有人申請了忘記密碼、還沒處理（沒登記 Email 的要管理員重設）
     u.MustChange = String(r['MustChange']) === '是';
+    u.ApiAccessObj = apiAccessOf_(r);
+    u.ApiKeyScope = apiScopeOf_(r);
     return u;
   });
-  return { success: true, users: users, roles: ROLES, roleLabels: ROLE_LABELS, blocks: PERM_BLOCKS, legacyCount: users.filter(function (u) { return u.Role === 'sales' || u.Role === 'fae'; }).length };
+  return { success: true, users: users, roles: ROLES, roleLabels: ROLE_LABELS, blocks: PERM_BLOCKS, apiBlocks: apiBlockList_(), apiLevels: API_LEVELS, legacyCount: users.filter(function (u) { return u.Role === 'sales' || u.Role === 'fae'; }).length };
 }
 
 function handleAddUser(body) {
@@ -16890,7 +16909,7 @@ var SHEET_CASE_SHARES = 'CaseShares';
 var API_KEY_RE = /^ak_[0-9a-f]{64}$/;
 // 這些動作不開放用 API 金鑰呼叫（帳號、密碼、金鑰管理只能本人登入網站操作，避免金鑰外流後被拿來接管帳號）
 // updateProfile：改 Email 後可走忘記密碼接管帳號；kbBindCode / kbUnbind：綁定後金鑰停用仍有效；後面幾個是外流時的大量破壞面
-var API_BLOCKED = ['changePassword', 'updateProfile', 'logoutDevice', 'apiKeyCreate', 'apiKeyRevoke', 'addUser', 'updateUser', 'deleteUser', 'resetUserPassword', 'migrateRoles', 'forceLogout', 'saveResetSettings', 'botGenKey', 'botRevealKey', 'cloudCfgSave', 'kbBindCode', 'kbUnbind', 'clearLoginLogs', 'setLoginKeep', 'dbTrim', 'prospectClear'];
+var API_BLOCKED = ['changePassword', 'updateProfile', 'logoutDevice', 'apiKeyCreate', 'apiKeyRevoke', 'addUser', 'updateUser', 'deleteUser', 'resetUserPassword', 'migrateRoles', 'forceLogout', 'saveResetSettings', 'botGenKey', 'botRevealKey', 'cloudCfgSave', 'kbBindCode', 'kbUnbind', 'clearLoginLogs', 'setLoginKeep', 'dbTrim', 'prospectClear', 'apiAccessSave'];
 var API_PER_MIN = 120;
 var API_PER_HOUR = 3000;
 var POST_STATUS = { idea: '預計主題（還沒有內容）', draft: '未發文草稿', scheduled: '已排定發文時間', posted: '已發文' };
@@ -16912,7 +16931,7 @@ function extSchema_() {
 
 function extPerms_() {
   return {
-    apiKeyInfo: ['*', 'r'], apiKeyCreate: ['*', 'w'], apiKeyRevoke: ['*', 'w'], apiCatalog: ['*', 'r'],
+    apiKeyInfo: ['*', 'r'], apiKeyCreate: ['*', 'w'], apiKeyRevoke: ['*', 'w'], apiCatalog: ['*', 'r'], apiAccessSave: ['admin', 'w'],
     postGetAll: ['posts', 'r'], postBrief: ['posts', 'r'], postSave: ['posts', 'w'], postSaveMany: ['posts', 'w'], postDelete: ['posts', 'w'],
     postSiteSave: ['posts', 'w'], postSiteDelete: ['posts', 'w'], postCfgSave: ['posts', 'w'],
     caseShareList: ['casebank', 'r'], caseShareSave: ['casebank', 'w'], caseShareDelete: ['casebank', 'w'], caseShareUpload: ['casebank', 'w'],
@@ -16926,6 +16945,7 @@ function extRoutes_() {
     apiKeyCreate: { auth: true, fn: handleApiKeyCreate },
     apiKeyRevoke: { auth: true, fn: handleApiKeyRevoke },
     apiCatalog: { auth: true, fn: handleApiCatalog },
+    apiAccessSave: { auth: true, fn: handleApiAccessSave },
     postGetAll: { auth: true, fn: handlePostGetAll },
     postBrief: { auth: true, fn: handlePostBrief },
     postSave: { auth: true, fn: handlePostSave },
@@ -17010,7 +17030,64 @@ function apiKeyAuth_(key) {
       // 記不到最後使用時間不影響呼叫
     }
   }
-  return { username: name, displayName: String(u['DisplayName'] || name), deviceId: '', viaApi: true };
+  var access = apiAccessOf_(u);
+  if (!access.on) throw new Error('🔐 這個帳號沒有開放 API（請系統管理員到「帳號管理 → API 權限」開啟）');
+  return { username: name, displayName: String(u['DisplayName'] || name), deviceId: '', viaApi: true, apiAccess: access, apiScope: apiScopeOf_(u) };
+}
+
+// ------------------------------------------------------------
+// 每個帳號的 API 權限（Users.ApiAccess = JSON { on, level, blocks }，系統管理員在「帳號管理 → API 權限」設定）
+//   on：開不開放（關掉 = 不能產生金鑰，已有的金鑰也全部不能用）
+//   level：read 只能讀取 / write 讀取＋新增修改 / delete 讀取＋新增修改＋刪除
+//   blocks：可以用哪些功能區（PERM_BLOCKS 的區塊，加上 admin = 🔐 帳號與系統管理）；個人功能（備忘錄、行事曆…）不用勾
+//   沒設定過：系統管理員 = 開放、讀寫刪、除了「帳號與系統管理」以外全部；其他帳號 = 不開放
+//   一次呼叫要三關都過：帳號的網站權限（requirePermission_）、帳號的 API 權限、金鑰範圍（ApiKeyScope：all 照帳號 API 權限 / read 只能讀取）
+// ------------------------------------------------------------
+var API_LEVELS = { read: '只能讀取', write: '讀取＋新增修改', delete: '讀取＋新增修改＋刪除' };
+var API_SCOPES = { all: '照帳號的 API 權限', read: '只能讀取' };
+var API_ADMIN_BLOCK = { key: 'admin', label: '🔐 帳號與系統管理（帳號、權限、登入紀錄、資料庫、群組）' };
+
+function apiBlockList_() {
+  return PERM_BLOCKS.map(function (b) { return { key: b.key, label: b.label }; }).concat([API_ADMIN_BLOCK]);
+}
+
+function apiAccessClean_(raw) {
+  var keys = apiBlockList_().map(function (b) { return b.key; });
+  var a = raw && typeof raw === 'object' ? raw : {};
+  return {
+    on: a.on === true,
+    level: API_LEVELS[a.level] ? a.level : 'read',
+    blocks: (Array.isArray(a.blocks) ? a.blocks : []).map(String).filter(function (k, i, arr) { return keys.indexOf(k) > -1 && arr.indexOf(k) === i; }),
+  };
+}
+
+/** 這個帳號的 API 權限（含 isDefault = 沒設定過、用預設值）。 */
+function apiAccessOf_(dbUser) {
+  var raw = String((dbUser && dbUser['ApiAccess']) || '').trim();
+  if (raw) {
+    var parsed = parsePerms_(raw);
+    if (Object.keys(parsed).length) return Object.assign(apiAccessClean_(parsed), { isDefault: false });
+  }
+  if (dbUser && dbUser['Role'] === 'admin') return { on: true, level: 'delete', blocks: PERM_BLOCKS.map(function (b) { return b.key; }), isDefault: true };
+  return { on: false, level: 'read', blocks: [], isDefault: true };
+}
+
+function apiScopeOf_(dbUser) {
+  return API_SCOPES[dbUser && dbUser['ApiKeyScope']] ? String(dbUser['ApiKeyScope']) : 'all';
+}
+
+/** API 呼叫第 2、3 關：不能做的原因（可以做 = ''）。access = apiAccessOf_ 的結果；scope = 金鑰範圍。 */
+function apiDeny_(action, access, scope) {
+  if (!access || !access.on) return '🔐 這個帳號沒有開放 API（請系統管理員到「帳號管理 → API 權限」開啟）';
+  var perm = permFor_(action) || ['admin', 'w'];
+  var need = { r: 1, w: 2, d: 3 }[perm[1]] || 2;
+  if (scope === 'read' && need > 1) return '🔐 這把 API 金鑰只能讀取（要新增修改請到「個人資料」把金鑰範圍改成「照帳號的 API 權限」重新產生）';
+  if (need > { read: 1, write: 2, delete: 3 }[access.level]) return '🔐 這個帳號的 API 等級是「' + API_LEVELS[access.level] + '」，不能' + (need === 3 ? '刪除' : '新增或修改');
+  if (perm[0] !== '*' && access.blocks.indexOf(perm[0]) < 0) {
+    var b = apiBlockList_().filter(function (x) { return x.key === perm[0]; })[0];
+    return '🔐 這個帳號的 API 權限沒有開放「' + (b ? b.label.replace(/（.*$/, '') : perm[0]) + '」';
+  }
+  return '';
 }
 
 function apiKeyState_(u) {
@@ -17020,7 +17097,7 @@ function apiKeyState_(u) {
 function handleApiKeyInfo(body) {
   extEnsure_();
   var u = findUserRow_(body._user.username);
-  var out = { success: true, key: apiKeyState_(u), apiUrl: '' };
+  var out = { success: true, key: apiKeyState_(u), apiUrl: '', access: apiAccessOf_(u), scope: apiScopeOf_(u), levels: API_LEVELS, scopes: API_SCOPES, blocks: apiBlockList_() };
   try {
     out.apiUrl = ScriptApp.getService().getUrl() || '';
   } catch (e) {
@@ -17032,10 +17109,12 @@ function handleApiKeyInfo(body) {
 /** 產生（或換新）自己的 API 金鑰：只顯示這一次，系統只存雜湊值；舊的立刻失效。 */
 function handleApiKeyCreate(body) {
   extEnsure_();
+  if (!apiAccessOf_(findUserRow_(body._user.username)).on) return { success: false, message: '🔐 你的帳號還沒開放 API，請系統管理員到「帳號管理 → API 權限」開啟' };
+  var scope = API_SCOPES[body.scope] ? body.scope : 'all';
   var key = 'ak_' + botRandomKey_();
   var row = findUserRowIndex_(body._user.username);
-  updateRowFields(SHEET_USERS, row, { ApiKeyHash: sha256('apikey:' + key), ApiKeyHint: '••••' + key.slice(-4), ApiKeyAt: nowStr(), ApiLastAt: '' });
-  return { success: true, apiKey: key, hint: '••••' + key.slice(-4), note: '這把金鑰等同你本人的帳號權限，只顯示這一次，請存好；不要貼到公開的地方。' };
+  updateRowFields(SHEET_USERS, row, { ApiKeyHash: sha256('apikey:' + key), ApiKeyHint: '••••' + key.slice(-4), ApiKeyAt: nowStr(), ApiLastAt: '', ApiKeyScope: scope });
+  return { success: true, apiKey: key, hint: '••••' + key.slice(-4), scope: scope, note: '這把金鑰等同你本人的帳號權限，只顯示這一次，請存好；不要貼到公開的地方。' };
 }
 
 /** 停用 API 金鑰：自己的；系統管理員可以帶 username 停用別人的。 */
@@ -17061,6 +17140,9 @@ function apiAllActions_() {
 /** 全部動作與權限清單（給 AI 看：哪些動作這個帳號可以用）。 */
 function handleApiCatalog(body) {
   var me = body._user.username;
+  var meRow = findUserRow_(me);
+  var access = body._user.viaApi ? body._user.apiAccess : apiAccessOf_(meRow);
+  var scope = body._user.viaApi ? body._user.apiScope : apiScopeOf_(meRow);
   var levelText = { r: '查看', w: '新增 / 修改', d: '刪除' };
   var list = apiAllActions_().map(function (a) {
     var route = getRoute_(a);
@@ -17074,9 +17156,21 @@ function handleApiCatalog(body) {
       }
     }
     if (API_BLOCKED.indexOf(a) > -1) allowed = false;
+    if (allowed && route && route.auth && apiDeny_(a, access, scope)) allowed = false;
     return { action: a, login: !!(route && route.auth), block: perm ? perm[0] : route && !route.auth ? '（不用登入，另有金鑰）' : 'admin', level: perm ? levelText[perm[1]] || perm[1] : '', apiBlocked: API_BLOCKED.indexOf(a) > -1, allowed: allowed };
   });
-  return { success: true, username: me, count: list.length, actions: list, blocked: API_BLOCKED };
+  return { success: true, username: me, count: list.length, actions: list, blocked: API_BLOCKED, access: access, scope: scope, levels: API_LEVELS };
+}
+
+/** 系統管理員設定某個帳號的 API 權限：access = { on, level, blocks }；access = null 回到預設。關掉 = 已有的金鑰馬上不能用。 */
+function handleApiAccessSave(body) {
+  extEnsure_();
+  var target = String(body.username || '');
+  var row = findUserRowIndex_(target);
+  if (row < 0) return { success: false, message: '找不到這個帳號' };
+  var value = body.access === null || body.access === undefined ? '' : JSON.stringify(apiAccessClean_(body.access));
+  updateRowFields(SHEET_USERS, row, { ApiAccess: value });
+  return { success: true, access: apiAccessOf_(findUserRow_(target)) };
 }
 
 // ------------------------------------------------------------

@@ -13,6 +13,8 @@ let permBlocks = [
   { key: 'bot', label: 'BOT 設定（客服機器人、員工助理）' },
 ];
 let roleLabels = ROLE_LABELS;
+let apiBlocks = [];
+let apiLevels = { read: '只能讀取', write: '讀取＋新增修改', delete: '讀取＋新增修改＋刪除' };
 
 // 「特定」角色的快速套用範本
 const PERM_TEMPLATES = [
@@ -42,6 +44,8 @@ async function loadUsers() {
   if (result.roles && result.roles.length) allRoles = result.roles;
   if (result.blocks && result.blocks.length) permBlocks = result.blocks;
   if (result.roleLabels) roleLabels = result.roleLabels;
+  if (result.apiBlocks) apiBlocks = result.apiBlocks;
+  if (result.apiLevels) apiLevels = result.apiLevels;
   document.getElementById('u-legacy').style.display = result.legacyCount ? '' : 'none';
   document.getElementById('u-legacy-count').textContent = result.legacyCount || 0;
   fillNewRoleSelect();
@@ -121,6 +125,7 @@ function renderUsersTable() {
     tr.innerHTML = `<td>${htmlEsc(u.Username)}${selfNote}</td><td>${htmlEsc(u.DisplayName || '')}</td>
       <td><select onchange="changeUserRole(${u.RowIndex}, this.value, ${nameArg})">${roleOptions}</select></td>
       <td class="u-perm-sum">${permSummary(u)}${u.Role === 'limited' ? ` <button class="btn-mini" onclick="openPermModal(${u.RowIndex})">編輯權限</button>` : ''}${u.HasApiKey ? ` <span title="這個帳號有 API 金鑰（${htmlEsc(u.ApiKeyHint || '')}），最後使用 ${htmlEsc(u.ApiLastAt || '—')}">🔑 API</span> <button class="btn-mini" onclick="revokeUserApiKey(${nameArg})">停用 API 金鑰</button>` : ''}</td>
+      <td class="u-perm-sum">${apiSummary(u)} <button class="btn-mini" onclick="openApiModal(${u.RowIndex})">設定</button></td>
       <td><label class="inline-check" title="可以把檔案投稿進機器人的知識庫（訓練機器人）"><input type="checkbox" ${u.Role === 'admin' || u.KbUpload === '是' ? 'checked' : ''} ${u.Role === 'admin' ? 'disabled' : ''} onchange="setKbUpload(${u.RowIndex}, this.checked, ${nameArg})" />${u.Role === 'admin' ? '（管理員）' : ''}</label></td>
       <td>
         <button onclick="resetPassword(${u.RowIndex}, ${nameArg})">重設密碼</button>
@@ -348,5 +353,48 @@ async function revokeUserApiKey(name) {
   const u = allUsers.find((x) => (x.DisplayName || x.Username) === name || x.Username === name);
   const r = await callApi('apiKeyRevoke', { username: u ? u.Username : name });
   if (!r.success) return alert(r.message);
+  loadUsers();
+}
+
+// ---- 每個帳號的 API 權限（開放 / 等級 / 功能區）----
+function apiSummary(u) {
+  const a = u.ApiAccessObj || {};
+  if (!a.on) return '<span style="color:#888;">不開放</span>' + (a.isDefault ? '（預設）' : '');
+  const names = apiBlocks.filter((b) => (a.blocks || []).includes(b.key)).map((b) => b.label.replace(/（.*$/, ''));
+  return `<b>${htmlEsc(apiLevels[a.level] || a.level)}</b>：${htmlEsc(names.join('、') || '只有個人功能')}${a.isDefault ? '（預設）' : ''}${u.HasApiKey && u.ApiKeyScope === 'read' ? '；金鑰只能讀取' : ''}`;
+}
+
+let apiModalUser = '';
+function openApiModal(rowIndex) {
+  const u = allUsers.find((x) => x.RowIndex === rowIndex);
+  if (!u) return;
+  apiModalUser = u.Username;
+  const a = u.ApiAccessObj || { on: false, level: 'read', blocks: [] };
+  document.getElementById('api-modal-user').textContent = `${u.Username}${u.DisplayName ? '（' + u.DisplayName + '）' : ''}`;
+  document.getElementById('api-on').checked = !!a.on;
+  document.getElementById('api-levels').innerHTML = Object.keys(apiLevels).map((k) => `<label class="inline-check"><input type="radio" name="api-level" value="${k}" ${a.level === k ? 'checked' : ''} /> ${htmlEsc(apiLevels[k])}</label>`).join(' ');
+  document.getElementById('api-blocks').innerHTML = apiBlocks.map((b) => `<label class="inline-check" style="display:block;"><input type="checkbox" class="api-block" value="${htmlEsc(b.key)}" ${(a.blocks || []).includes(b.key) ? 'checked' : ''} /> ${htmlEsc(b.label)}</label>`).join('');
+  document.getElementById('api-modal').style.display = 'flex';
+}
+
+function closeApiModal() {
+  document.getElementById('api-modal').style.display = 'none';
+}
+
+async function saveApiModal() {
+  const lv = document.querySelector('input[name="api-level"]:checked');
+  const access = { on: document.getElementById('api-on').checked, level: lv ? lv.value : 'read', blocks: [...document.querySelectorAll('.api-block:checked')].map((x) => x.value) };
+  if (access.on && access.blocks.includes('admin') && !confirm('勾了「🔐 帳號與系統管理」：這個帳號的金鑰可以讀帳號清單、登入紀錄等（改密碼、帳號增刪、金鑰管理仍然永遠不開放給 API）。確定？')) return;
+  const r = await callApi('apiAccessSave', { username: apiModalUser, access });
+  if (!r.success) return alert(r.message);
+  closeApiModal();
+  loadUsers();
+}
+
+async function resetApiModal() {
+  if (!confirm('回到預設？（系統管理員：開放；其他帳號：不開放）')) return;
+  const r = await callApi('apiAccessSave', { username: apiModalUser, access: null });
+  if (!r.success) return alert(r.message);
+  closeApiModal();
   loadUsers();
 }

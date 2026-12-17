@@ -5,13 +5,13 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>操作手冊 - AOI 業務系統</title>
-<link rel="stylesheet" href="style.css?v=20261204c" />
+<link rel="stylesheet" href="style.css?v=20261217b" />
 <link rel="stylesheet" href="dark.css?v=20261109b" />
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
 <link rel="apple-touch-icon" href="img/icon-192.png" />
 </head>
-<body>
+<body class="public-page">
 
 <div id="loading-overlay" class="loading-overlay" style="display:none;">
   <div class="loading-box"><div class="spinner"></div><div>處理中，請稍候...</div></div>
@@ -91,7 +91,7 @@
   <div class="mn-sec" id="m-login"><h3>登入與帳號</h3>
     <ul>
       <li><b>登入</b>：輸入帳號密碼，勾「記住這台裝置」之後關掉網頁再開也不用重新登入。登出會一起清掉這台裝置的紀錄。</li>
-      <li><b>忘記密碼</b>：登入頁按「忘記密碼」，有登記 Email 的會收到 30 分鐘內有效的臨時密碼；沒有 Email 的會通知管理員，由管理員確認身分後重設。用臨時密碼登入後一定要先改密碼。</li>
+      <li><b>忘記密碼</b>：登入頁按「忘記密碼」，有登記 Email 的會收到 30 分鐘內有效的臨時密碼；沒有 Email 的會通知管理員，由管理員確認身分後重設。用臨時密碼登入後一定要先改密碼。同一帳號密碼連續打錯 10 次會暫停登入 15 分鐘。</li>
       <li><b>個人資料</b>（右上角名字）：改姓名、電話、Email、生日、密碼；產生自己的 <b>🔑 API 金鑰</b>（給其他 AI／程式用，見 API 手冊）。</li>
       <li><b>新帳號</b>：系統管理員在「帳號管理」新增，預設角色是「特定」而且什麼都不開放（只能用首頁、個人行事曆、工作清單、備忘錄），要勾選開放的功能後才看得到對應的頁面與資料。</li>
     </ul>
@@ -173,7 +173,7 @@
     <ul>
       <li><b>登入紀錄</b>：目前登入中的裝置與歷程（管理員可強制登出）。</li>
       <li><b>人員管理</b>（管理員）：業務 / FAE 名單、軟體名稱清單。</li>
-      <li><b>帳號管理</b>（管理員）：新增帳號、角色與功能權限（有快速套用範本：業務、業務助理、FAE、報價專員、客服小編、文案小編、AI 助理帳號…）、可投稿、重設密碼、停用某人的 API 金鑰、群組。</li>
+      <li><b>帳號管理</b>（管理員）：新增帳號、角色與功能權限（有快速套用範本：業務、業務助理、FAE、報價專員、客服小編、文案小編、AI 助理帳號…）、可投稿、<b>API 權限</b>（每個帳號：開不開放、等級 只能讀取／讀寫／讀寫刪、可以用哪些功能區；一般帳號預設不開放）、重設密碼、停用某人的 API 金鑰、群組。</li>
       <li><b>📘 操作手冊</b>（這頁）、<b>🔌 API 手冊</b>。</li>
       <li>導覽列右邊「↻ 重撈資料」：清掉這台電腦的暫存、抓最新資料；「🗑 清空暫存」只清暫存。</li>
     </ul>
@@ -183,7 +183,7 @@
     <ul>
       <li><b>改了設定但畫面沒變？</b>按「↻ 重撈資料」，或 Ctrl+F5 重新整理。新版網頁發布後第一次開也建議重新整理一次。</li>
       <li><b>新同事看得到我的行事曆？</b>行程、工作、備忘錄預設只有自己看；業務行事曆預設只看自己負責的。新帳號預設什麼功能都不開放，管理員勾了才看得到客戶、案件等業務資料。</li>
-      <li><b>想讓 AI 幫我整理資料匯入？</b>個人資料產生 API 金鑰，把 API 手冊網址給 AI。</li>
+      <li><b>想讓 AI 幫我整理資料匯入？</b>先請系統管理員在帳號管理開放你的 API 權限，再到個人資料產生 API 金鑰，到 API 手冊按「📋 複製提示詞」，貼給 AI 並把金鑰換成自己的。</li>
       <li><b>系統顯示「權限不足」？</b>請管理員到「帳號管理」幫你開對應的功能。</li>
     </ul>
   </div>
@@ -197,7 +197,7 @@
 
 <script src="config.js?v=20261217a"></script>
 <script src="demo.js?v=20261217a"></script>
-<script src="common.js?v=20261217a"></script>
-<script src="manual.js?v=20261217a"></script>
+<script src="common.js?v=20261217b"></script>
+<script src="manual.js?v=20261217b"></script>
 </body>
 </html>

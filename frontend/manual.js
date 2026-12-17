@@ -12,8 +12,5 @@ window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('mn-toc').innerHTML = [...document.querySelectorAll('.mn-sec')]
     .map((s) => `<a href="#${s.id}">${s.querySelector('h3').textContent}</a>`)
     .join(' ');
-  if (sessionStorage.getItem('token') && typeof renderHeaderUser === 'function') {
-    renderHeaderUser();
-    applyAdminOnlyVisibility();
-  }
+  initPublicPage();
 });

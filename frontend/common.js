@@ -300,6 +300,29 @@ function applyAdminOnlyVisibility() {
   applyPagePermission();
 }
 
+/**
+ * 不用登入也能看的頁面（操作手冊、API 手冊）共用：
+ * 已登入 → 跟其他頁一樣照權限顯示選單；沒登入 → 拿掉導覽列、「登出」換成「登入」，訪客看不到系統有哪些功能。
+ * 頁面的 <body> 要加 class="public-page"（style.css 在這支跑之前先把導覽列藏起來，避免閃一下）。回傳是否已登入。
+ */
+function initPublicPage() {
+  if (sessionStorage.getItem('token')) {
+    document.body.classList.add('logged-in');
+    renderHeaderUser();
+    applyAdminOnlyVisibility();
+    return true;
+  }
+  document.querySelectorAll('nav.tabs').forEach((n) => n.remove());
+  const out = document.querySelector('header button[onclick^="logout"]');
+  if (out) {
+    const b = document.createElement('button');
+    b.textContent = '登入';
+    b.onclick = () => (location.href = 'index.html');
+    out.replaceWith(b);
+  }
+  return false;
+}
+
 // 刪除按鈕：編輯者 / 查看 / 特定角色看不到（伺服器端也會擋）。只認「刪除後端資料」的按鈕，不影響編輯器裡的「刪除這個區塊」。
 const DELETE_ONCLICK = /\b(deleteCustomerRow|deleteCase|deleteProduct|deleteSelectedProducts|deleteContactLog|deleteCustomerContact|deleteAttachment|deletePriceRecord|deleteSoftwareName|deleteStaffRow|deleteBotItem|deleteBotDoc|deleteKb|deleteCopyItem|deletePost|deleteLibItem)\b/;
 

@@ -1239,3 +1239,7 @@ html[data-theme="dark"] .ap-hit small { color: #9aa5b4; }
 .er-imp-text { width: 100%; box-sizing: border-box; color: #e60012; font-weight: 700; margin-top: 6px; }
 
 .cn-opts #cn-extra { flex: 1 1 220px; min-width: 180px; margin: 0; }
+
+/* 不用登入也能看的頁面（操作手冊、API 手冊）：沒登入不顯示導覽列與登出（common.js initPublicPage 會拿掉，這裡避免載入時閃一下） */
+body.public-page:not(.logged-in) nav.tabs,
+body.public-page:not(.logged-in) header button[onclick^="logout"] { display: none; }
