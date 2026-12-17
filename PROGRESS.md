@@ -222,4 +222,6 @@
 - 改到既有行為：新帳號預設角色（編輯者 → 特定無權限）；開發名單改看 prospects 區塊（沿用客戶）；業務行事曆預設只看自己；單封開發信不再二次確認；帳號管理「特定」可以什麼都不開放。
 - 待辦（hook 提醒）：超過 800 行的檔案要拆（prospects.js 1913、evalreport.js 1726、bot.js 1598、demo.js 1700+、common.js 1419、Code.gs 16,000+ 等 9 個）→ 用 cds-modularize 逐模組拆，需使用者同意後再開始；建議排在這批部署穩定之後。
 - 獨立 agent 複查（2026-12-17）找到並已修：【高】API 金鑰呼叫 updateProfile 會寫入 `token_undefined` 快取（任何人帶 token:"undefined" 可冒用身分）→ 只在有 token 且非 API 時寫；【高】updateProfile 沒擋（改 Email 走忘記密碼可接管帳號）→ 加進 API_BLOCKED，另加 kbBindCode、kbUnbind、clearLoginLogs、setLoginKeep、dbTrim、prospectClear；【中】管理員重設密碼時一併停用該帳號 API 金鑰；API 不能改已發文的文章；案例沒帶狀態時保留草稿／不整理、改成草稿／不整理時刪掉知識庫那份；去識別化改不分大小寫並遮 Email／電話／金額；自動整理只在「只給員工助理」時跑（含對外客服要手動）。ext.test.js 增為 76 項，48 檔全過。
+- 12-17 收尾：使用者原話「這版Code.gs佈署完畢，請發布」「黑角風險之後再處理，先放入待辦清單即可」→ Code.gs 已重貼部署，commit 7261164（＋這筆交接）已 push。
+- 待辦：選型計算補「黑角風險」檢查（frontend/calc.js 的 FA／遠心鏡頭評分：相機感測器對角線 > 鏡頭支援靶面對角線＋0.5mm 時扣分，參考相機選型網頁扣 60 分）；使用者說之後再處理。
 - 已知限制（低，未修）：apiCatalog 每個動作各讀一次 Users（動作 230 個，可能偏慢）；發文網站刪掉後 ID 可能被重用、文章裡舊的網站 id 不會清；planAt 只驗格式；caseShareRun_ 沒加鎖（手動與排程同時跑會重複呼叫 AI，結果一致）；管理員把人改成「特定」且全部不開放＝只剩個人工作區（刻意）。
