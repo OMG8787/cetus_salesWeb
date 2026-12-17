@@ -9,6 +9,8 @@ let ktInfo = null;
 let ktAdmin = null;
 let ktFile = null; // { name, text } 或 { name, base64, mime }（Word 等交給伺服器轉）
 let ktCodeTimer = null;
+let ktChunks = null; // 預覽過的段落 [{ title, content }]；null = 送出時由系統自動切
+let ktImages = []; // [{ id, caption, preview }]
 
 const $k = (id) => document.getElementById(id);
 const KT_AUD = { cs: '對外客服', staff: '員工助理' };
@@ -34,8 +36,14 @@ async function loadKt() {
     if (!ktInfo.touched) {
       $k('kt-aud-staff').checked = r.defaultAudience.includes('staff');
       $k('kt-aud-cs').checked = r.defaultAudience.includes('cs');
+      $k('kt-split').value = r.splitMode || 'normal';
+      $k('kt-size').value = r.chunkSize || 500;
+      $k('kt-big').placeholder = '不填 = ' + (r.bigCategory || '員工投稿');
       ktInfo.touched = true;
     }
+    $k('kt-split').querySelector('option[value="ai"]').disabled = r.allowAi === false;
+    if (r.allowAi === false && $k('kt-split').value === 'ai') $k('kt-split').value = 'normal';
+    $k('kt-img-box').style.display = r.allowImages === false ? 'none' : '';
     renderBinds();
     renderMine();
     renderApiSample();
@@ -55,6 +63,7 @@ function showKtOff(msg) {
 async function onKtFile() {
   const f = $k('kt-file').files[0];
   ktFile = null;
+  clearKtChunks();
   if (!f) {
     $k('kt-file-info').textContent = '';
     return;
@@ -87,8 +96,14 @@ async function submitKt() {
   const audience = ['staff', 'cs'].filter((a) => $k('kt-aud-' + a).checked);
   if (!audience.length) return alert('請至少勾一個「給誰用」');
   const pasted = $k('kt-text').value.trim();
-  const body = { title: $k('kt-title').value.trim(), audience, tags: $k('kt-tags').value.trim() };
-  if (ktFile && ktFile.base64) Object.assign(body, { fileBase64: ktFile.base64, fileName: ktFile.name, mimeType: ktFile.mime });
+  const body = { title: $k('kt-title').value.trim(), audience, tags: $k('kt-tags').value.trim(), bigCategory: $k('kt-big').value.trim(), topic: $k('kt-topic').value.trim(), notes: $k('kt-notes').value.trim(), images: ktImages.map((x) => ({ id: x.id, caption: x.caption })) };
+  if (ktChunks) {
+    const chunks = readKtChunks();
+    if (!chunks.length) return alert('預覽的段落都刪光了，請重新預覽');
+    Object.assign(body, { chunks, fileName: ktFile ? ktFile.name : '' });
+  } else if ($k('kt-split').value === 'ai') {
+    return alert('選了「讓 AI 切段」：請先按「👀 預覽段落」讓 AI 切好、檢查過再送出');
+  } else if (ktFile && ktFile.base64) Object.assign(body, { fileBase64: ktFile.base64, fileName: ktFile.name, mimeType: ktFile.mime });
   else {
     const text = [ktFile ? ktFile.text : '', pasted].filter(Boolean).join('\n\n');
     if (!text) return alert('請選擇檔案或貼上文字');
@@ -99,9 +114,154 @@ async function submitKt() {
   if (!r.success) return alert(r.message);
   alert(`✅ 已投稿「${r.title}」：切成 ${r.chunks} 段（${r.chars.toLocaleString()} 字）。${r.status === 'pending' ? '\n要等管理員審核通過才會生效。' : '\n已經生效，機器人現在就會參考。'}`);
   ktFile = null;
-  ['kt-file', 'kt-text', 'kt-title', 'kt-tags'].forEach((id) => ($k(id).value = ''));
+  ktImages = [];
+  clearKtChunks();
+  renderKtImages();
+  ['kt-file', 'kt-text', 'kt-title', 'kt-tags', 'kt-big', 'kt-topic', 'kt-notes'].forEach((id) => ($k(id).value = ''));
   $k('kt-file-info').textContent = '';
   await loadKt();
+}
+
+// ---- 預覽段落（一般切段在瀏覽器算，跟伺服器 botChunkText_ 同一個規則；AI 切段交給伺服器）----
+function ktChunkLocal(text, size) {
+  const paras = String(text || '').split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const out = [];
+  let cur = '';
+  paras.forEach((p0) => {
+    let p = p0;
+    while (p.length > size) {
+      if (cur) {
+        out.push(cur);
+        cur = '';
+      }
+      out.push(p.slice(0, size));
+      p = p.slice(size);
+    }
+    if ((cur + '\n' + p).length > size && cur) {
+      out.push(cur);
+      cur = p;
+    } else {
+      cur = cur ? cur + '\n' + p : p;
+    }
+  });
+  if (cur) out.push(cur);
+  return out;
+}
+
+/** 目前要投的全文：檔案（PDF / Word 先請伺服器轉文字）＋貼上的文字。 */
+async function ktFullText() {
+  let fileText = '';
+  if (ktFile && ktFile.base64) {
+    const r = await callApi('kbExtract', { fileBase64: ktFile.base64, fileName: ktFile.name, mimeType: ktFile.mime });
+    if (!r.success) throw new Error(r.message);
+    fileText = r.text;
+    ktFile = { name: ktFile.name, text: fileText }; // 轉過一次就記住文字，送出時不用再轉
+  } else if (ktFile) fileText = ktFile.text;
+  return [fileText, $k('kt-text').value.trim()].filter(Boolean).join('\n\n').replace(/\r\n?/g, '\n').trim();
+}
+
+async function previewKt() {
+  const box = $k('kt-chunks');
+  box.innerHTML = '<span class="calc-hint">處理中…</span>';
+  let text;
+  try {
+    text = await ktFullText();
+  } catch (e) {
+    box.innerHTML = `<span class="calc-hint" style="color:#c0392b;">${htmlEsc(e.message)}</span>`;
+    return;
+  }
+  if (!text) {
+    box.innerHTML = '<span class="calc-hint">請先選擇檔案或貼上文字</span>';
+    return;
+  }
+  const mode = $k('kt-split').value;
+  const size = Number($k('kt-size').value) || 500;
+  if (mode === 'ai') {
+    box.innerHTML = '<span class="calc-hint">AI 切段中，長文件大約要 10～40 秒…</span>';
+    const r = await callApi('kbAiSplit', { text, target: size });
+    if (!r.success) {
+      box.innerHTML = `<span class="calc-hint" style="color:#c0392b;">${htmlEsc(r.message)}（可以改用一般切段）</span>`;
+      return;
+    }
+    ktChunks = r.chunks.map((c) => ({ title: c.title || '', content: c.text }));
+  } else if (mode === 'whole') {
+    if (text.length > 3000) {
+      box.innerHTML = '<span class="calc-hint" style="color:#c0392b;">超過 3000 字不適合整份一段，請改用一般切段或 AI 切段</span>';
+      return;
+    }
+    ktChunks = [{ title: '', content: text }];
+  } else {
+    ktChunks = ktChunkLocal(text, size).map((c) => ({ title: '', content: c }));
+  }
+  renderKtChunks();
+}
+
+function renderKtChunks() {
+  const box = $k('kt-chunks');
+  if (!ktChunks) {
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML =
+    `<div class="calc-hint">共 ${ktChunks.length} 段，可以直接修改；送出時就用下面這些段落。 <button type="button" class="btn-mini" onclick="clearKtChunks()">取消預覽</button></div>` +
+    ktChunks
+      .map(
+        (c, i) => `<div class="kt-pchunk"><div class="kt-ch">第 ${i + 1} 段（<span id="ktc-n-${i}">${c.content.length}</span> 字）
+        <button type="button" class="btn-mini" onclick="ktChunkOp(${i}, 'del')">刪除</button>
+        ${i < ktChunks.length - 1 ? `<button type="button" class="btn-mini" onclick="ktChunkOp(${i}, 'merge')">和下一段合併</button>` : ''}</div>
+        <input id="ktc-t-${i}" maxlength="40" placeholder="小標（選填）" value="${htmlEsc(c.title)}" />
+        <textarea id="ktc-c-${i}" rows="4" oninput="document.getElementById('ktc-n-${i}').textContent = this.value.length">${htmlEsc(c.content)}</textarea></div>`
+      )
+      .join('');
+}
+
+/** 畫面上目前的段落（含手動修改）；raw = 連空白段也保留（刪除 / 合併時要對得上編號）。 */
+function readKtChunks(raw) {
+  const all = (ktChunks || []).map((c, i) => ({ title: ($k('ktc-t-' + i) || {}).value || '', content: (($k('ktc-c-' + i) || {}).value || '').trim() }));
+  return raw ? all : all.filter((c) => c.content);
+}
+
+function ktChunkOp(i, op) {
+  ktChunks = readKtChunks(true);
+  if (op === 'del') ktChunks.splice(i, 1);
+  if (op === 'merge' && ktChunks[i + 1]) {
+    ktChunks[i] = { title: ktChunks[i].title || ktChunks[i + 1].title, content: ktChunks[i].content + '\n' + ktChunks[i + 1].content };
+    ktChunks.splice(i + 1, 1);
+  }
+  if (!ktChunks.length) ktChunks = null;
+  renderKtChunks();
+}
+
+function clearKtChunks() {
+  ktChunks = null;
+  renderKtChunks();
+}
+
+// ---- 附圖 ----
+async function onKtImages() {
+  const files = [...$k('kt-img').files];
+  $k('kt-img').value = '';
+  for (const f of files) {
+    if (ktImages.length >= 6) {
+      alert('一份投稿最多 6 張圖');
+      break;
+    }
+    try {
+      const img = await prepareImage(f);
+      const r = await callApi('kbImageUpload', { mimeType: img.mimeType, base64: img.base64, filename: f.name });
+      if (!r.success) throw new Error(r.message);
+      ktImages.push({ id: r.id, caption: f.name.replace(/\.[^.]+$/, '').slice(0, 60), preview: img.preview });
+    } catch (e) {
+      alert(`「${f.name}」上傳失敗：${e.message || e}`);
+    }
+  }
+  renderKtImages();
+}
+
+function renderKtImages() {
+  $k('kt-imgs').innerHTML = ktImages
+    .map((x, i) => `<div class="kt-imgrow"><img src="${htmlEsc(x.preview)}" alt="" /><input maxlength="60" value="${htmlEsc(x.caption)}" oninput="ktImages[${i}].caption = this.value" placeholder="圖片說明" /><button type="button" class="btn-mini" onclick="ktImages.splice(${i}, 1); renderKtImages();">移除</button></div>`)
+    .join('');
 }
 
 function renderMine() {
@@ -118,6 +278,17 @@ function renderMine() {
 // ------------------------------------------------------------
 // 綁定碼
 // ------------------------------------------------------------
+/** 到期時間（日期 + 時間） */
+function ktUntil(r) {
+  return new Date(r.expiresAt).toLocaleString('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+/** 剩多久：超過一天顯示天數，一天內顯示時分秒 */
+function ktLeft(sec) {
+  if (sec >= 86400) return Math.floor(sec / 86400) + ' 天';
+  return `${Math.floor(sec / 3600)} 時 ${Math.floor((sec % 3600) / 60)} 分 ${sec % 60} 秒`;
+}
+
 function showCode(el, r, who) {
   clearInterval(ktCodeTimer);
   el.style.display = '';
@@ -128,7 +299,7 @@ function showCode(el, r, who) {
       el.innerHTML = '<span class="calc-hint">綁定碼已過期，請重新產生</span>';
       return;
     }
-    el.innerHTML = `${who ? htmlEsc(who) + ' 的' : ''}綁定碼：<b>${htmlEsc(r.code)}</b><div class="calc-hint">剩 ${Math.floor(left / 60)} 分 ${left % 60} 秒，只能用一次</div>`;
+    el.innerHTML = `${who ? htmlEsc(who) + ' 的' : ''}綁定碼：<b>${htmlEsc(r.code)}</b><div class="calc-hint">${ktUntil(r)} 前有效（剩 ${ktLeft(left)}），只能用一次</div>`;
   };
   tick();
   ktCodeTimer = setInterval(tick, 1000);
@@ -145,7 +316,7 @@ async function makeCodeFor() {
   if (!u) return;
   const r = await callApi('kbBindCode', { username: u });
   if (!r.success) return alert(r.message);
-  $k('ka-code').innerHTML = `${htmlEsc(r.name)} 的綁定碼：<b style="font-family:monospace;font-size:18px;">${htmlEsc(r.code)}</b>（${r.minutes} 分鐘內有效，只能用一次）`;
+  $k('ka-code').innerHTML = `${htmlEsc(r.name)} 的綁定碼：<b style="font-family:monospace;font-size:18px;">${htmlEsc(r.code)}</b>（${ktUntil(r)} 前有效，只能用一次）`;
 }
 
 function bindRow(b, admin) {
@@ -169,7 +340,79 @@ function renderApiSample() {
   $k('kt-api-sample').textContent =
     `① 換金鑰：POST ${url}\n{"action":"kbApi","op":"bind","code":"綁定碼","label":"我的 agent"}\n→ 回傳 token（kt_ 開頭）\n\n` +
     `② 投稿：{"action":"kbApi","op":"submit","token":"kt_…","title":"標題","text":"內容","audience":["staff"]}\n` +
-    `   檔案：把 text 換成 "fileBase64":"…","fileName":"規格.pdf"\n\n③ 查自己的投稿：{"action":"kbApi","op":"list","token":"kt_…"}`;
+    `   檔案：把 text 換成 "fileBase64":"…","fileName":"規格.pdf"\n\n` +
+    `⚠️ 這個介面只能新增投稿，不能讀取、查詢或修改；投過的內容請到本頁「我的投稿」查看或修改。\n` +
+    `   每個回應都會附「notice」（警告與使用守則），請讓你的 agent 記下來照做。`;
+}
+
+// ------------------------------------------------------------
+// 給 AI 的提示詞：選帳號 → 產生綁定碼 → 組好提示詞 → 一鍵複製
+// ------------------------------------------------------------
+function fillPromptUsers() {
+  const sel = $k('kp-user');
+  if (!sel) return;
+  const keep = sel.value;
+  const list = ktAdmin && ktAdmin.isAdmin ? ktAdmin.uploaders || [] : [];
+  sel.innerHTML = '<option value="">我自己</option>' + list.map((u) => `<option value="${htmlEsc(u.username)}">${htmlEsc(u.name)}（${htmlEsc(u.username)}）</option>`).join('');
+  sel.value = list.some((u) => u.username === keep) ? keep : '';
+}
+
+/** 提示詞全文（純文字，給 AI 看）。r = kbBindCode 的回應。 */
+function buildKtPrompt(r, label, aud) {
+  const url = typeof API_URL !== 'undefined' ? API_URL : '（系統網址）';
+  const until = ktUntil(r);
+  const n = r.notice || {};
+  const audJson = JSON.stringify(aud);
+  return [
+    `你現在要幫「${r.name}」把公司知識投稿到鑫堡 AOI 系統的機器人知識庫。請依照下面步驟設定，並把「使用守則」記在你的長期記憶裡，之後每次都遵守。`,
+    '',
+    '【系統網址】',
+    url,
+    '所有請求都用 HTTP POST 送到這個網址，Header 用 Content-Type: text/plain，body 是 JSON。這個網址會先轉址一次，請跟著轉址（curl 要加 -L）才拿得到回應。',
+    '',
+    `【步驟 1：用綁定碼換投稿金鑰（請現在就做，綁定碼 ${until} 前有效、只能用一次）】`,
+    JSON.stringify({ action: 'kbApi', op: 'bind', code: r.code, label: label }),
+    '回應裡的 token（kt_ 開頭）就是投稿金鑰，只會出現這一次：請安全地存起來，不要顯示在對話裡、不要寫進公開的程式碼或檔案。',
+    '',
+    '【步驟 2：之後要投稿時】',
+    JSON.stringify({ action: 'kbApi', op: 'submit', token: '<上一步存起來的 token>', title: '標題', text: '要投稿的內容', audience: aud }),
+    '・要投檔案（PDF、Word、txt…）：把 text 換成 "fileBase64":"<檔案的 base64>","fileName":"檔名.pdf"（單檔 10MB 以內）。',
+    `・audience 是給誰用：["staff"] = 員工助理（公司內部）、["cs"] = 對外客服；這次預設 ${audJson}，除非我另外交代，不要自己改。`,
+    '・回應的 success 是 false 時，照 message 的說明處理，不要一直重試。',
+    '',
+    '【使用守則】',
+    n.warning || '⚠️ 這個介面只能新增投稿，不能讀取、查詢、修改或刪除任何資料。',
+    ...(n.rules || []),
+    '每次呼叫的回應也會附上 notice（同一份警告與守則），請以回應裡最新的為準。',
+    '',
+    '請先完成步驟 1，回報「綁定成功」（不要顯示金鑰內容）。',
+  ].join('\n');
+}
+
+async function makePrompt() {
+  const username = $k('kp-user').value;
+  const label = ($k('kp-label').value || '').trim() || 'AI';
+  const aud = ['staff', 'cs'].filter((a) => $k('kp-aud-' + a).checked);
+  if (!aud.length) return alert('「給誰用」至少要勾一個');
+  const r = await callApi('kbBindCode', username ? { username } : {});
+  if (!r.success) return alert(r.message);
+  const box = $k('kp-text');
+  box.value = buildKtPrompt(r, label, aud);
+  box.style.display = '';
+  $k('kp-copy').disabled = false;
+  $k('kp-hint').textContent = `已替 ${r.name} 產生綁定碼（${r.days} 天內有效，${ktUntil(r)} 前、只能用一次）。複製後貼給他的 AI；過期就重新產生一次。`;
+}
+
+async function copyPrompt() {
+  const box = $k('kp-text');
+  if (!box.value) return;
+  try {
+    await navigator.clipboard.writeText(box.value);
+  } catch (e) {
+    box.select();
+    document.execCommand('copy');
+  }
+  $k('kp-hint').textContent = '✅ 已複製，貼給那個人的 AI 就可以了。';
 }
 
 // ------------------------------------------------------------
@@ -205,11 +448,16 @@ async function loadAdmin() {
   $k('kt-admin').style.display = '';
   const c = r.config;
   $k('kc-review').checked = c.review;
-  $k('kc-minutes').value = c.codeMinutes;
+  $k('kc-days').value = c.codeDays;
   $k('kc-chunk').value = c.chunkSize;
+  $k('kc-split').value = c.splitMode || 'normal';
+  $k('kc-big').value = c.bigCategory || '';
+  $k('kc-allowai').checked = c.allowAi !== false;
+  $k('kc-allowimg').checked = c.allowImages !== false;
   $k('kc-aud-staff').checked = c.defaultAudience.includes('staff');
   $k('kc-aud-cs').checked = c.defaultAudience.includes('cs');
   $k('ka-user').innerHTML = r.uploaders.map((u) => `<option value="${htmlEsc(u.username)}">${htmlEsc(u.name)}（${htmlEsc(u.username)}）</option>`).join('');
+  fillPromptUsers();
   $k('ka-binds').innerHTML = r.binds.length ? r.binds.map((b) => bindRow(b, true)).join('') : '（目前沒有人綁定）';
   if (!canWrite('bot')) document.querySelectorAll('#kt-admin [data-write]').forEach((b) => (b.disabled = true));
   renderAdmin();
@@ -278,7 +526,7 @@ async function removeKt(id) {
 async function saveKtCfg() {
   const aud = ['staff', 'cs'].filter((a) => $k('kc-aud-' + a).checked);
   if (!aud.length) return alert('預設對象至少要勾一個');
-  const r = await callApi('kbTrainCfgSave', { review: $k('kc-review').checked, codeMinutes: Number($k('kc-minutes').value), chunkSize: Number($k('kc-chunk').value), defaultAudience: aud });
+  const r = await callApi('kbTrainCfgSave', { review: $k('kc-review').checked, codeDays: Number($k('kc-days').value), chunkSize: Number($k('kc-chunk').value), defaultAudience: aud, splitMode: $k('kc-split').value, bigCategory: $k('kc-big').value.trim(), allowAi: $k('kc-allowai').checked, allowImages: $k('kc-allowimg').checked });
   if (!r.success) return alert(r.message);
   alert('已儲存');
   await loadKt();

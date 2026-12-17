@@ -60,7 +60,7 @@ let r = call('handleAddUser', { username: 'n1', role: 'limited', perms: { copy: 
 ok(r.success, '新增 limited');
 let row = ctx.findUserRow_('n1');
 ok(row.Perms === '{"copy":"edit"}', '清理權限 ' + row.Perms);
-ok(!call('handleAddUser', { username: 'n2', role: 'limited', perms: {} }).success, 'limited 要至少一項');
+ok(call('handleAddUser', { username: 'n2', role: 'limited', perms: {} }).success, 'limited 可以什麼都不開放（2026-12-17：新帳號預設無權限）');
 ok(!call('handleAddUser', { username: 'n3', role: 'boss' }).success, '角色不合法');
 ok(call('handleAddUser', { username: 'n4', role: 'viewer' }).success && ctx.findUserRow_('n4').Perms === '', 'viewer 無 perms');
 const idx = (u) => ctx.findUserRowIndex_(u);
@@ -74,7 +74,7 @@ ok(call('handleUpdateUser', { rowIndex: idx('n4'), fields: { Role: 'editor' } },
 ok(can('n4', 'createCase'), '改角色立刻生效');
 ok(!call('handleDeleteUser', { rowIndex: idx('admin2') }, 'admin2').success, '不能刪自己');
 const gu = call('handleGetUsers', {}, 'admin2');
-ok(gu.users.every((u) => !('PasswordHash' in u)) && gu.legacyCount === 2 && gu.blocks.length === 6, 'getUsers');
+ok(gu.users.every((u) => !('PasswordHash' in u)) && gu.legacyCount === 2 && gu.blocks.length === 9 && gu.users.every((u) => !('ApiKeyHash' in u)), 'getUsers');
 r = call('handleMigrateRoles', {});
 ok(r.success && r.changed.sales === 1 && r.changed.fae === 1 && ctx.findUserRow_('sal').Role === 'editor' && !can('sal', 'deleteCase'), '遷移舊角色');
 console.log('通過 ' + pass + ' 項');

@@ -14,7 +14,7 @@ const SRC = '經濟部生產中工廠名錄';
 
 // ---- 權限 / 路由 ----
 const perms = ctx.prospectPerms_();
-ok(perms.prospectQuery[0] === 'customers' && perms.prospectImport[1] === 'w' && perms.prospectClear[0] === 'admin' && perms.prospectClear[1] === 'd', '權限：看 / 改歸客戶區塊，清空只有管理員');
+ok(perms.prospectQuery[0] === 'prospects' && perms.prospectImport[1] === 'w' && perms.prospectClear[0] === 'admin' && perms.prospectClear[1] === 'd', '權限：看 / 改歸開發名單區塊（沒設定過的沿用客戶區塊），清空只有管理員');
 ok(ctx.permFor_('prospectBulk')[1] === 'w' && ctx.getRoute_('prospectQuery').auth === true, '權限與路由都接上了');
 
 // ---- 還沒匯入過 ----

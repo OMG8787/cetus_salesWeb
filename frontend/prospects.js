@@ -1468,7 +1468,7 @@ async function sendMail() {
     return;
   }
   const attachKey = document.getElementById('psm-attach-sel').value || 'none';
-  if (!confirm(`確定寄給 ${to}？${to.split(/[,;，；\s]+/).filter(Boolean).length > 1 ? '\n（一封信同時寄給這幾位）' : ''}\n主旨：${subject}\n附件：${pickedAttachText()}\n\n寄出後無法收回。`)) return;
+  // 使用者 2026-12-17 要求：單封寄信不要再跳「確定寄給…」的二次確認（預覽畫面本身就是確認）
   setMailBusy(true);
   msg.textContent = '寄送中…';
   const row = mailRow;

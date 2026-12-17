@@ -65,3 +65,33 @@ function fileToBase64(file) {
     fr.readAsDataURL(file);
   });
 }
+
+/** 圖片縮到長邊 1600 以內（JPEG 0.88）；小檔案（1.5MB 內的 JPG / PNG / WebP）直接上傳原檔 */
+function prepareImage(file) {
+  return new Promise((resolve, reject) => {
+    const asIs = file.size <= 1.5 * 1024 * 1024 && /^image\/(jpeg|png|webp|gif)$/.test(file.type);
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('讀不到這個檔案'));
+    reader.onload = () => {
+      const url = reader.result;
+      if (asIs) return resolve({ mimeType: file.type, base64: String(url).split(',')[1], preview: url });
+      if (file.type === 'image/gif') return reject(new Error('GIF 超過 1.5MB，請先縮小'));
+      const img = new Image();
+      img.onerror = () => reject(new Error('這不是圖片檔'));
+      img.onload = () => {
+        const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(img.width * k));
+        c.height = Math.max(1, Math.round(img.height * k));
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        const out = c.toDataURL('image/jpeg', 0.88);
+        resolve({ mimeType: 'image/jpeg', base64: out.split(',')[1], preview: out });
+      };
+      img.src = url;
+    };
+    reader.readAsDataURL(file);
+  });
+}

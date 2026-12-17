@@ -58,7 +58,7 @@ ok(r.count === 1 && facet(q(), 'source', '2026-12 台北自動化展') === 3, '�
 r = call('handleProspectRename', { field: 'Tags', from: '12月', to: '' });
 ok(r.count === 1 && facet(q(), 'tag', '12月') === 0, '分類改成空白 = 從所有名單移除');
 ok(!call('handleProspectRename', { field: 'Name', from: 'a', to: 'b' }).success, '只能改來源或分類');
-ok(ctx.prospectPerms_().prospectRename[0] === 'customers' && ctx.prospectPerms_().prospectRename[1] === 'w' && ctx.getRoute_('prospectRename').auth === true, '權限：客戶區塊編輯');
+ok(ctx.prospectPerms_().prospectRename[0] === 'prospects' && ctx.prospectPerms_().prospectRename[1] === 'w' && ctx.getRoute_('prospectRename').auth === true, '權限：開發名單區塊編輯');
 
 // ---- 客戶：自訂分類 ----
 ok(call('handleAddCustomer', { companyName: '丁光電股份有限公司', tags: 'VIP, 北區' }).success, '新增客戶時可以帶分類');

@@ -35,9 +35,10 @@
     <button class="nav-group-btn" onclick="location.href='cases.html'">案件與客戶 ▾</button>
     <div class="nav-dropdown">
       <button class="tab-btn" data-block="cases" onclick="location.href='cases.html'">案件管理</button>
+      <button class="tab-btn" data-block="casebank" onclick="location.href='casebank.html'">案例分享</button>
       <button class="tab-btn" data-block="customers" onclick="location.href='customers.html'">客戶管理</button>
       <button class="tab-btn" data-block="customers" onclick="location.href='namecards.html'">名片客戶專區</button>
-      <button class="tab-btn" data-block="customers" onclick="location.href='prospects.html'">開發名單庫</button>
+      <button class="tab-btn" data-block="prospects" onclick="location.href='prospects.html'">開發名單庫</button>
       <button class="tab-btn" data-block="customers products" onclick="location.href='cloud.html'">雲端工作</button>
       <button class="tab-btn" data-block="cases customers" onclick="location.href='schedule.html'">業務行事曆</button>
     </div>
@@ -49,6 +50,7 @@
       <button class="tab-btn" data-block="files" onclick="location.href='marketing.html'">行銷宣傳製作</button>
       <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html?altplan=last'">客戶替代方案建議</button>
       <button class="tab-btn" data-block="copy" onclick="location.href='copy.html'">文案製作</button>
+      <button class="tab-btn" data-block="posts" onclick="location.href='posts.html'">發文管理</button>
     </div>
   </div>
   <div class="nav-group">
@@ -72,6 +74,8 @@
     <div class="nav-dropdown">
       <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
       <button class="tab-btn active" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
+      <button class="tab-btn" onclick="location.href='manual.html'">📘 操作手冊</button>
+      <button class="tab-btn" onclick="location.href='api.html'">🔌 API 手冊</button>
       <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
       <button class="tab-btn admin-only" onclick="location.href='users.html'">帳號管理</button>
     </div>
@@ -91,7 +95,7 @@
         <input id="kt-file" type="file" accept=".txt,.md,.markdown,.csv,.json,.html,.htm,.xml,.log,.pdf,.doc,.docx,.rtf,.odt,text/*" onchange="onKtFile()" />
         <div id="kt-file-info" class="calc-hint"></div>
         <label>或直接貼上文字：</label>
-        <textarea id="kt-text" rows="7" maxlength="120000" placeholder="例如：產品常見問題、規格說明…"></textarea>
+        <textarea id="kt-text" rows="7" maxlength="120000" oninput="if (ktChunks) clearKtChunks()" placeholder="例如：產品常見問題、規格說明…"></textarea>
         <label>標題：</label><input id="kt-title" maxlength="80" placeholder="不填 = 用檔名" />
         <label>給誰用：</label>
         <div class="kt-checks">
@@ -99,6 +103,28 @@
           <label class="kt-check"><input type="checkbox" id="kt-aud-cs" /> 對外客服（客人看得到的答案）</label>
         </div>
         <label>關鍵字（選填）：</label><input id="kt-tags" maxlength="200" placeholder="例如：遠心鏡頭 量測" />
+        <details class="kt-how" id="kt-more"><summary>分類、主題、備註、附圖（選填）</summary>
+          <label>大分類：</label><input id="kt-big" maxlength="40" placeholder="例如：產品規格、FAQ、SOP" />
+          <label>主題：</label><input id="kt-topic" maxlength="60" placeholder="例如：遠心鏡頭選型" />
+          <label>備註（給機器人參考的補充說明）：</label><input id="kt-notes" maxlength="300" />
+          <div id="kt-img-box">
+            <label>附圖（架構圖、示意圖；問到時機器人可以直接給圖）：</label>
+            <input id="kt-img" type="file" accept="image/*" multiple onchange="onKtImages()" />
+            <div id="kt-imgs" class="calc-hint"></div>
+          </div>
+        </details>
+        <div class="kt-split">
+          <label>切段方式：</label>
+          <select id="kt-split" onchange="clearKtChunks()">
+            <option value="normal">一般切段（依段落）</option>
+            <option value="ai">讓 AI 切段（依主題切，比較準）</option>
+            <option value="whole">整份一段（3000 字以內的短文）</option>
+          </select>
+          <label>每段大約 <input id="kt-size" type="number" min="200" max="2000" step="50" style="width:80px;" onchange="clearKtChunks()" /> 字</label>
+          <button type="button" class="btn-mini" onclick="previewKt()">👀 預覽段落</button>
+          <div class="calc-hint">預覽後可以逐段修改小標、內容、刪掉或合併；沒按預覽就照上面的方式自動切。</div>
+          <div id="kt-chunks"></div>
+        </div>
         <div id="kt-review-hint" class="calc-hint"></div>
         <button type="button" class="kt-go" onclick="submitKt()">送出投稿</button>
       </div>
@@ -121,6 +147,21 @@
       </div>
     </div>
 
+    <div class="kt-card" style="margin-top:14px;">
+      <h3>🤖 給 AI 的提示詞（Muse 或其他 agent）</h3>
+      <div class="calc-hint">選帳號後按「產生提示詞」：系統會替那個帳號產生一組綁定碼，組成完整的提示詞，複製貼給那個人的 AI 就能投稿。綁定碼有期限，產生後請盡快貼給 AI。</div>
+      <div class="kt-row">
+        <label>帳號：<select id="kp-user"><option value="">我自己</option></select></label>
+        <label>AI 名稱：<input id="kp-label" maxlength="40" value="Muse" style="width:120px;" /></label>
+        <label class="kt-check"><input type="checkbox" id="kp-aud-staff" checked /> 員工助理</label>
+        <label class="kt-check"><input type="checkbox" id="kp-aud-cs" /> 對外客服</label>
+        <button type="button" onclick="makePrompt()">產生提示詞</button>
+        <button type="button" id="kp-copy" onclick="copyPrompt()" disabled>📋 複製</button>
+      </div>
+      <div id="kp-hint" class="calc-hint"></div>
+      <textarea id="kp-text" rows="14" readonly style="width:100%;font-family:monospace;font-size:13px;display:none;"></textarea>
+    </div>
+
     <h3 style="margin-top:18px;">我的投稿 <button type="button" class="btn-mini" onclick="loadKt()">重新整理</button></h3>
     <div class="nc-scroll"><table class="nc-table">
       <thead><tr><th>時間</th><th>標題</th><th>管道</th><th>給誰用</th><th>段數</th><th>狀態</th><th></th></tr></thead>
@@ -133,8 +174,12 @@
     <div class="kt-card">
       <label class="kt-check"><input type="checkbox" id="kc-review" /> 需要審核（關閉 = 投稿直接生效）</label>
       <div class="kt-row">
-        <label>綁定碼有效分鐘：<input id="kc-minutes" type="number" min="3" max="60" style="width:70px;" /></label>
+        <label>綁定碼有效天數：<input id="kc-days" type="number" min="1" max="365" style="width:70px;" /></label>
         <label>每段大約字數：<input id="kc-chunk" type="number" min="200" max="2000" step="50" style="width:80px;" /></label>
+        <label>預設切段方式：<select id="kc-split"><option value="normal">一般切段</option><option value="ai">讓 AI 切段</option><option value="whole">整份一段</option></select></label>
+        <label>預設大分類：<input id="kc-big" maxlength="40" style="width:120px;" /></label>
+        <label class="kt-check"><input type="checkbox" id="kc-allowai" /> 開放 AI 切段</label>
+        <label class="kt-check"><input type="checkbox" id="kc-allowimg" /> 開放附圖</label>
         <label class="kt-check"><input type="checkbox" id="kc-aud-staff" /> 預設給員工助理</label>
         <label class="kt-check"><input type="checkbox" id="kc-aud-cs" /> 預設給對外客服</label>
       </div>
@@ -190,14 +235,24 @@
 .kt-chunk.off { opacity:.55; }
 .kt-use { border-left:3px solid #2c5aa0; padding:4px 8px; margin:6px 0; }
 .ka-actions button { margin:2px; }
+.kt-split { margin-top:8px; padding:8px; border:1px dashed rgba(127,140,160,.5); border-radius:6px; }
+.kt-pchunk { border:1px solid rgba(127,140,160,.35); border-radius:6px; padding:6px; margin-top:6px; }
+.kt-pchunk textarea { width:100%; box-sizing:border-box; }
+.kt-pchunk .kt-ch { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:12px; opacity:.85; }
+.kt-pchunk input, .kt-pchunk textarea { margin:4px 0 0 !important; }
+.kt-split input[type=number] { width:80px !important; display:inline-block; }
+.kt-split select { width:auto; }
+.kt-pchunk input { width:100%; box-sizing:border-box; }
+.kt-imgrow { display:flex; gap:6px; align-items:center; margin-top:4px; }
+.kt-imgrow img { width:48px; height:48px; object-fit:cover; border-radius:4px; }
 </style>
 
-<script src="config.js?v=20261109b"></script>
-<script src="demo.js?v=20261216a"></script>
-<script src="common.js?v=20261203a"></script>
+<script src="config.js?v=20261217a"></script>
+<script src="demo.js?v=20261217a"></script>
+<script src="common.js?v=20261217a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
-<script src="filetext.js?v=20261216a"></script>
-<script src="train.js?v=20261216a"></script>
+<script src="filetext.js?v=20261217a"></script>
+<script src="train.js?v=20261217a"></script>
 </body>
 </html>

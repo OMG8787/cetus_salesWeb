@@ -250,6 +250,7 @@ function doPost(e) {
       if (route.auth) {
         body._user = requireAuth(body); // handler 需要知道是誰在操作時用 body._user
         WS_ACTOR_ = body._user.username;
+        if (body._user.viaApi && API_BLOCKED.indexOf(body.action) > -1) throw new Error('這個動作不開放用 API 金鑰呼叫（帳號、密碼、金鑰管理請本人登入網站操作）');
         requirePermission_(body.action, body._user); // 依目前(即時查詢)的角色檢查這個動作能不能做
         touchSession_(body._user); // 約每 5 分鐘更新一次「最後使用」
       }
@@ -288,7 +289,7 @@ SCHEMA[SHEET_CUSTOMERS] = ['CompanyName', 'Contact', 'Phone', 'Email', 'NextFoll
 SCHEMA[SHEET_CONTACT_LOGS] = ['Date', 'CompanyName', 'Contact', 'Method', 'Summary', 'Salesperson', 'CaseID', 'CreatedAt', 'Changes'];
 SCHEMA[SHEET_CUSTOMER_CONTACTS] = ['CompanyName', 'ContactName', 'Phone', 'Email', 'Title', 'Notes'];
 SCHEMA[SHEET_CASE_COMPANIES] = ['CaseID', 'CompanyName', 'Role'];
-SCHEMA[SHEET_USERS] = ['Username', 'PasswordHash', 'Role', 'DisplayName', 'Phone', 'Email', 'Birthday', 'Perms', 'ResetHash', 'ResetExpires', 'ResetRequestedAt', 'MustChange', 'KbUpload'];
+SCHEMA[SHEET_USERS] = ['Username', 'PasswordHash', 'Role', 'DisplayName', 'Phone', 'Email', 'Birthday', 'Perms', 'ResetHash', 'ResetExpires', 'ResetRequestedAt', 'MustChange', 'KbUpload', 'ApiKeyHash', 'ApiKeyHint', 'ApiKeyAt', 'ApiLastAt'];
 SCHEMA[SHEET_LOGIN_LOGS] = ['LoginTime', 'Username', 'DisplayName', 'Result', 'DeviceId', 'DeviceLabel', 'LastActive', 'EndTime', 'EndReason'];
 /** 公司分類固定選項（客戶管理頁下拉選單用，"AOI同業資料" 目前沒有既有資料，先開放選項給之後手動建立）。 */
 var CUSTOMER_CATEGORIES = ['AOI同業資料', '器材原廠', '機構合作設備商', '一般客戶'];
@@ -314,7 +315,7 @@ TEXT_COLUMNS[SHEET_CASE_COMPANIES] = ['CaseID'];
 TEXT_COLUMNS[SHEET_CUSTOMERS] = ['Phone', 'NextFollowUpTime', 'CompanyPhone', 'TaxId', 'Level']; // 預約時間 HH:mm 一定要純文字，不然 Sheets 會轉成時間值
 TEXT_COLUMNS[SHEET_CUSTOMER_CONTACTS] = ['Phone'];
 TEXT_COLUMNS['BotLeads'] =['UserId', 'Name', 'Company', 'Phone', 'Email', 'Note']; // 客人填的內容：存成純文字，開頭是 = + - @ 也不會被當成公式執行
-TEXT_COLUMNS[SHEET_USERS] =['Username', 'PasswordHash', 'Phone', 'Birthday', 'ResetHash'];
+TEXT_COLUMNS[SHEET_USERS] =['Username', 'PasswordHash', 'Phone', 'Birthday', 'ResetHash', 'ApiKeyHash'];
 TEXT_COLUMNS[SHEET_LOGIN_LOGS] = ['LoginTime', 'Username', 'DeviceId', 'LastActive', 'EndTime'];
 TEXT_COLUMNS[SHEET_DEVICES] = ['DeviceId', 'Username', 'TokenHash', 'LoginTime', 'LastSeenTime'];
 TEXT_COLUMNS[SHEET_PRICE_HISTORY] = ['ProductInternalModel', 'CaseID'];
@@ -354,7 +355,26 @@ var PERM_BLOCKS = [
   { key: 'files', label: '檔案製作（評估報告、行銷宣傳）' },
   { key: 'copy', label: '文案製作' },
   { key: 'bot', label: 'BOT 設定（客服機器人、員工助理）' },
+  // 2026-12-17 細分（使用者要求：權限分流到頁面）：沒設定過的帳號沿用 parent 區塊的等級，舊帳號行為不變
+  { key: 'prospects', label: '開發名單（陌生開發、寄開發信）', parent: 'customers' },
+  { key: 'casebank', label: '案例分享（解決方案收集 → 知識庫）', parent: 'cases' },
+  { key: 'posts', label: '發文管理（各平台發文、SEO / GEO / AEO）', parent: 'copy' },
 ];
+
+/** 「特定」角色某個區塊的等級：有設定（含明確設成 none）用設定的；沒設定過的新區塊沿用 parent 區塊。 */
+function permOfBlock_(perms, key) {
+  var v = perms[key];
+  if (v === undefined) {
+    var b = PERM_BLOCKS.filter(function (x) { return x.key === key; })[0];
+    if (b && b.parent) v = perms[b.parent];
+  }
+  return v === 'edit' || v === 'view' ? v : 'none';
+}
+
+/** 舊角色 sales / fae 不開放的區塊（BOT 設定、文案製作，以及從文案製作拆出來的發文管理）。 */
+function legacyBlocked_(key) {
+  return key === 'bot' || key === 'copy' || key === 'posts';
+}
 var PERM_LEVELS = ['view', 'edit'];
 /** 必須先改密碼的帳號，改好之前只能做這幾件事。 */
 var MUST_CHANGE_ALLOWED = ['changePassword', 'logoutDevice', 'getProfile'];
@@ -437,6 +457,10 @@ function permFor_(action) {
       var t6 = trainPerms_();
       if (t6 && t6[action]) return t6[action];
     }
+    if (typeof extPerms_ === 'function') {
+      var t7 = extPerms_();
+      if (t7 && t7[action]) return t7[action];
+    }
   } catch (e) {
     // 模組出錯不影響其他動作的權限判斷
   }
@@ -453,10 +477,9 @@ function accessOf_(dbUser) {
     if (role === 'admin' || role === 'editor') lv = 'edit';
     else if (role === 'viewer') lv = 'view';
     else if (role === 'limited') {
-      var p = parsePerms_(dbUser['Perms']);
-      lv = p[b.key] === 'edit' ? 'edit' : p[b.key] === 'view' ? 'view' : 'none';
+      lv = permOfBlock_(parsePerms_(dbUser['Perms']), b.key);
     } else if (role === 'sales' || role === 'fae') {
-      lv = b.key === 'bot' || b.key === 'copy' ? 'none' : 'edit';
+      lv = legacyBlocked_(b.key) ? 'none' : 'edit';
     }
     blocks[b.key] = lv;
   });
@@ -498,7 +521,7 @@ function requirePermission_(action, user) {
 
   // 舊角色：維持原本的限制，新功能（BOT 設定、文案製作）不開放
   if (role === 'sales' || role === 'fae') {
-    if (block === 'bot' || block === 'copy') return denied('舊角色不能使用這個功能，請系統管理員到「帳號管理」遷移成新角色');
+    if (legacyBlocked_(block)) return denied('舊角色不能使用這個功能，請系統管理員到「帳號管理」遷移成新角色');
     var allowed = LEGACY_PERMISSIONS[action];
     if (allowed && allowed.indexOf(role) === -1) return denied('需要 ' + allowed.join(' 或 ') + ' 身份才能操作');
     return;
@@ -511,7 +534,7 @@ function requirePermission_(action, user) {
     return denied('你的角色是「查看」，只能查看資料，不能新增或修改');
   }
   if (role === 'limited') {
-    var lv = parsePerms_(dbUser['Perms'])[block];
+    var lv = permOfBlock_(parsePerms_(dbUser['Perms']), block);
     var label = (PERM_BLOCKS.filter(function (b) { return b.key === block; })[0] || {}).label || block;
     if (lv === 'edit') return;
     if (lv === 'view' && level === 'r') return;
@@ -547,6 +570,10 @@ function getRoute_(action) {
   if (typeof trainRoutes_ === 'function') {
     var t6 = trainRoutes_();
     if (t6 && t6[action]) return t6[action];
+  }
+  if (typeof extRoutes_ === 'function') {
+    var t7 = extRoutes_();
+    if (t7 && t7[action]) return t7[action];
   }
   return null;
 }
@@ -676,6 +703,7 @@ function allSchemas_() {
   if (typeof caseNotesSchema_ === 'function') mods.push(caseNotesSchema_());
   if (typeof cloudSchema_ === 'function') mods.push(cloudSchema_());
   if (typeof trainSchema_ === 'function') mods.push(trainSchema_());
+  if (typeof extSchema_ === 'function') mods.push(extSchema_());
   mods.forEach(function (m) {
     Object.assign(schema, m.schema || {});
     Object.keys(m.text || {}).forEach(function (k) {
@@ -1323,6 +1351,7 @@ function requireAdmin_(body) {
 /** 驗證 token，回傳 { username, displayName, deviceId }；這台裝置被強制登出的話直接擋掉。 */
 function requireAuth(body) {
   var token = body.token;
+  if (!token && body.apiKey) return apiKeyAuth_(body.apiKey); // 個人 API 金鑰（給其他 AI／程式用，權限＝本人）
   if (!token) throw new Error('尚未登入');
   var cache = CacheService.getScriptCache();
   var cached = cache.get('token_' + token);
@@ -1518,7 +1547,7 @@ function handleUpdateProfile(body) {
   updateRowFields(SHEET_USERS, row, { DisplayName: name, Phone: String(body.phone || '').trim(), Email: email, Birthday: birthday });
   // 登入中的 token 也換成新姓名，畫面與之後新增的資料才會用新名字
   var cache = CacheService.getScriptCache();
-  cache.put('token_' + body.token, JSON.stringify({ username: body._user.username, displayName: name, deviceId: body._user.deviceId || '' }), 21600);
+  if (body.token && !body._user.viaApi) cache.put('token_' + body.token, JSON.stringify({ username: body._user.username, displayName: name, deviceId: body._user.deviceId || '' }), 21600);
   return { success: true, displayName: name };
 }
 
@@ -1647,6 +1676,8 @@ function stripPasswordHash_(row) {
   delete copy.PasswordHash;
   delete copy.ResetHash; // 臨時密碼的雜湊也不給前端
   delete copy.ResetExpires;
+  copy.HasApiKey = !!copy.ApiKeyHash;
+  delete copy.ApiKeyHash;
   return copy;
 }
 
@@ -1655,17 +1686,20 @@ function cleanPerms_(raw) {
   var src = parsePerms_(raw);
   var out = {};
   PERM_BLOCKS.forEach(function (b) {
-    if (src[b.key] === 'view' || src[b.key] === 'edit') out[b.key] = src[b.key];
+    if (src[b.key] === 'view' || src[b.key] === 'edit' || src[b.key] === 'none') out[b.key] = src[b.key];
   });
   return out;
 }
+
 
 function handleGetUsers(body) {
   var data = sheetToObjects(SHEET_USERS);
   var users = data.rows.map(function (r, i) {
     var u = stripPasswordHash_(Object.assign({ RowIndex: i + 2 }, r));
     u.RoleLabel = ROLE_LABELS[u.Role] || u.Role;
-    u.PermsObj = cleanPerms_(u.Perms);
+    var stored = cleanPerms_(u.Perms);
+    u.PermsObj = {};
+    PERM_BLOCKS.forEach(function (b) { u.PermsObj[b.key] = permOfBlock_(stored, b.key); }); // 實際等級（新區塊沿用 parent）
     u.IsSelf = u.Username === body._user.username;
     u.ResetPending = !!String(r['ResetRequestedAt'] || ''); // 有人申請了忘記密碼、還沒處理（沒登記 Email 的要管理員重設）
     u.MustChange = String(r['MustChange']) === '是';
@@ -1677,10 +1711,9 @@ function handleGetUsers(body) {
 function handleAddUser(body) {
   if (!body.username) return { success: false, message: '帳號為必填' };
   if (findUserRow_(body.username)) return { success: false, message: '此帳號已存在' };
-  var role = body.role || 'editor';
+  var role = body.role || 'limited'; // 2026-12-17：新帳號預設「特定」且什麼都不開放，管理員勾了才看得到（原本預設編輯者＝全部開放）
   if (ROLES.indexOf(role) === -1) return { success: false, message: '角色不正確（要是 ' + ROLES.join(' / ') + '）' };
   var perms = role === 'limited' ? cleanPerms_(body.perms) : {};
-  if (role === 'limited' && !Object.keys(perms).length) return { success: false, message: '「特定」角色至少要開放一個功能區塊（選「查看」或「編輯」）' };
   var email = String(body.email || '').trim();
   if (email && !validEmail_(email)) return { success: false, message: 'Email 格式不正確（忘記密碼時臨時密碼會寄到這裡）' };
   var password = body.password || randomPassword_(10);
@@ -1730,7 +1763,6 @@ function handleUpdateUser(body) {
     var newRole = fields.Role !== undefined ? fields.Role : target['Role'];
     if (fields.Perms !== undefined || fields.Role !== undefined) {
       var perms = newRole === 'limited' ? cleanPerms_(fields.Perms !== undefined ? fields.Perms : target['Perms']) : {};
-      if (newRole === 'limited' && !Object.keys(perms).length) return { success: false, message: '「特定」角色至少要開放一個功能區塊（選「查看」或「編輯」）' };
       fields.Perms = newRole === 'limited' ? JSON.stringify(perms) : '';
     }
     updateRowFields(SHEET_USERS, body.rowIndex, fields);
@@ -1773,7 +1805,7 @@ function handleResetUserPassword(body) {
   var target = readRowAsObject(SHEET_USERS, body.rowIndex);
   var isSelf = target['Username'] === body._user.username;
   // 管理員重設：本人用新密碼登入後必須馬上改成自己的（重設自己的不用）；也順便作廢還沒用的臨時密碼與申請
-  updateRowFields(SHEET_USERS, body.rowIndex, { PasswordHash: sha256(password), MustChange: isSelf ? '' : '是', ResetHash: '', ResetExpires: '', ResetRequestedAt: '' });
+  updateRowFields(SHEET_USERS, body.rowIndex, { PasswordHash: sha256(password), MustChange: isSelf ? '' : '是', ResetHash: '', ResetExpires: '', ResetRequestedAt: '', ApiKeyHash: '', ApiKeyHint: '', ApiKeyAt: '' }); // 重設密碼 = 帳號可能外洩，API 金鑰一起停用
   return { success: true, password: password, mustChange: !isSelf };
 }
 
@@ -7006,7 +7038,7 @@ function botPerms_() {
     botKbDelete: ['bot', 'd'], botKbDocSave: ['bot', 'w'], botKbAiSplit: ['bot', 'w'], botKbSetAudience: ['bot', 'w'], botClear: ['bot', 'd'], botCsPreview: ['bot', 'r'], botKbEmbed: ['bot', 'w'],
     botKbImageUpload: ['bot', 'w'], botLeads: ['bot', 'r'], botLeadDelete: ['bot', 'd'],
     botAlerts: ['bot', 'r'], botAlertAck: ['bot', 'w'], botSendForm: ['bot', 'w'], botVisits: ['bot', 'r'], botTakeover: ['bot', 'w'], botNotifyTest: ['bot', 'w'],
-    getNameCards: ['customers', 'r'], cardCompanies: ['customers', 'r'], cardUpdate: ['customers', 'w'], cardToCustomer: ['customers', 'w'], cardToProspect: ['customers', 'w'], cardDelete: ['customers', 'w'],
+    getNameCards: ['customers', 'r'], cardCompanies: ['customers', 'r'], cardUpdate: ['customers', 'w'], cardToCustomer: ['customers', 'w'], cardToProspect: ['prospects', 'w'], cardDelete: ['customers', 'w'],
   };
   return botMergePerms_(base, typeof botStaffPerms_ === 'function' ? botStaffPerms_() : null);
 }
@@ -12238,15 +12270,15 @@ var PS_INDUSTRY = {
 
 function prospectPerms_() {
   return {
-    prospectStatus: ['customers', 'r'], prospectQuery: ['customers', 'r'], prospectExport: ['customers', 'r'],
-    prospectUpdate: ['customers', 'w'], prospectBulk: ['customers', 'w'], prospectImport: ['customers', 'w'],
-    prospectEnrichPlan: ['customers', 'w'], prospectEnrich: ['customers', 'w'],
-    prospectLogs: ['customers', 'r'], prospectLogAdd: ['customers', 'w'], workAgenda: ['customers', 'r'], prospectImportCheck: ['customers', 'w'],
+    prospectStatus: ['prospects', 'r'], prospectQuery: ['prospects', 'r'], prospectExport: ['prospects', 'r'],
+    prospectUpdate: ['prospects', 'w'], prospectBulk: ['prospects', 'w'], prospectImport: ['prospects', 'w'],
+    prospectEnrichPlan: ['prospects', 'w'], prospectEnrich: ['prospects', 'w'],
+    prospectLogs: ['prospects', 'r'], prospectLogAdd: ['prospects', 'w'], workAgenda: ['customers', 'r'], prospectImportCheck: ['prospects', 'w'],
     prospectClear: ['admin', 'd'],
-    prospectMailCfg: ['customers', 'r'], prospectMailCfgSave: ['admin', 'w'], prospectMailPreview: ['customers', 'w'], prospectMailSend: ['customers', 'w'], prospectMailBulk: ['customers', 'w'], prospectMailRewrite: ['customers', 'w'],
-    prospectToCustomer: ['customers', 'w'], prospectDelete: ['customers', 'd'], prospectLookup: ['customers', 'r'],
-    prospectRename: ['customers', 'w'],
-    prospectMailSamples: ['customers', 'r'], prospectMailSampleDelete: ['customers', 'w'],
+    prospectMailCfg: ['prospects', 'r'], prospectMailCfgSave: ['admin', 'w'], prospectMailPreview: ['prospects', 'w'], prospectMailSend: ['prospects', 'w'], prospectMailBulk: ['prospects', 'w'], prospectMailRewrite: ['prospects', 'w'],
+    prospectToCustomer: ['prospects', 'w'], prospectDelete: ['prospects', 'd'], prospectLookup: ['customers', 'r'],
+    prospectRename: ['prospects', 'w'],
+    prospectMailSamples: ['prospects', 'r'], prospectMailSampleDelete: ['prospects', 'w'],
   };
 }
 
@@ -14569,7 +14601,9 @@ function handleWorkAgenda(body) {
   var today = todayStr();
   var dueBy = body.days === 'all' ? '9999-12-31' : addDaysStr(today, Math.max(0, Math.min(366, Math.floor(Number(body.days)) || 0)));
   var prospects = [];
-  var sh = psSheet_(false);
+  var meRow = findUserRow_(me);
+  var canProspects = !meRow || accessOf_(meRow).blocks.prospects !== 'none'; // 沒開放開發名單的帳號不回傳開發名單（找不到帳號 = 內部呼叫，正式請求一定先過權限檢查）
+  var sh = canProspects ? psSheet_(false) : null;
   if (sh && sh.getLastRow() >= 2 && !body.logsOnly) {
     var res = psMatch_(sh, { _user: body._user, follow: 'due', assigned: 'me', dueBy: dueBy });
     var rowNums = res.hits.slice(0, 300).map(function (i) { return i + 2; });
@@ -14578,7 +14612,7 @@ function handleWorkAgenda(body) {
   }
   var reportDate = isDateStr(body.reportDate) ? String(body.reportDate) : today;
   var plogs = [];
-  var lsh = psLogSheet_(false);
+  var lsh = canProspects ? psLogSheet_(false) : null;
   if (lsh && lsh.getLastRow() >= 2) {
     var vals = lsh.getRange(2, 1, lsh.getLastRow() - 1, PS_LOG_COLS.length).getValues();
     var keyName = {};
@@ -14596,7 +14630,13 @@ function handleWorkAgenda(body) {
     }
     plogs.sort(function (a, b) { return a.Time < b.Time ? -1 : a.Time > b.Time ? 1 : Number(a.ID) - Number(b.ID); });
   }
-  return { success: true, today: today, dueBy: dueBy, me: me, prospects: prospects, prospectLogs: plogs, sites: body.logsOnly ? {} : workSites_() };
+  // 我負責追蹤的客戶（客戶追蹤行程的擁有者是我）：行事曆頁預設只顯示這些，避免新帳號看到別人的追蹤
+  var myFollow = [];
+  sheetToObjects(SHEET_CAL).rows.forEach(function (r) {
+    if (String(r['Source']) === 'followup' && String(r['Owner']) === me && myFollow.indexOf(String(r['RefKey'])) < 0) myFollow.push(String(r['RefKey']));
+  });
+  var u = findUserRow_(me);
+  return { success: true, today: today, dueBy: dueBy, me: me, myName: String((u && u['DisplayName']) || me), myFollowups: myFollow, prospects: prospects, prospectLogs: plogs, sites: body.logsOnly ? {} : workSites_() };
 }
 
 // ------------------------------------------------------------
@@ -16170,6 +16210,8 @@ var KT_TEXT_MIN = 20;
 var KT_TEXT_MAX = 120000;
 var KT_FILE_MAX = 10 * 1024 * 1024;
 var KT_HOUR_MAX = 30; // 每人每小時最多投幾份
+var KT_CODE_DAYS = 180; // 綁定碼預設有效天數（使用者 2026-12-16 要求：改成天數，預設 180 天）
+var KT_CODES_PROP = 'KT_CODES';
 var KT_TEXT_EXT = ['txt', 'md', 'markdown', 'csv', 'json', 'html', 'htm', 'xml', 'log'];
 var KT_CONVERT = {
   pdf: 'application/pdf',
@@ -16192,7 +16234,7 @@ function trainSchema_() {
 
 function trainPerms_() {
   return {
-    kbTrainInfo: ['*', 'r'], kbBindCode: ['*', 'w'], kbUnbind: ['*', 'w'], kbSubmit: ['*', 'w'], kbSubChunks: ['*', 'r'],
+    kbTrainInfo: ['*', 'r'], kbExtract: ['*', 'w'], kbAiSplit: ['*', 'w'], kbImageUpload: ['*', 'w'], kbBindCode: ['*', 'w'], kbUnbind: ['*', 'w'], kbSubmit: ['*', 'w'], kbSubChunks: ['*', 'r'],
     kbSubAdmin: ['bot', 'r'], kbSubReview: ['bot', 'w'], kbTrainCfgSave: ['bot', 'w'], kbSubDelete: ['bot', 'd'],
   };
 }
@@ -16201,6 +16243,9 @@ function trainRoutes_() {
   return {
     kbApi: { auth: false, fn: handleKbApi },
     kbTrainInfo: { auth: true, fn: handleKbTrainInfo },
+    kbExtract: { auth: true, fn: handleKbExtract },
+    kbAiSplit: { auth: true, fn: handleKbAiSplit },
+    kbImageUpload: { auth: true, fn: handleKbImageUpload },
     kbBindCode: { auth: true, fn: handleKbBindCode },
     kbUnbind: { auth: true, fn: handleKbUnbind },
     kbSubmit: { auth: true, fn: handleKbSubmit },
@@ -16227,7 +16272,29 @@ function ktEnsure_() {
 function ktCfg_() {
   var c = botCfg_('train', {}) || {};
   var aud = botKbAudList_(botKbAudStore_(c.defaultAudience || ['staff']));
-  return { review: c.review === true, codeMinutes: botInt_(c.codeMinutes, 3, 60, 10), chunkSize: botInt_(c.chunkSize, 200, 2000, 500), defaultAudience: aud.length ? aud : ['staff'] };
+  return {
+    review: c.review === true,
+    codeDays: botInt_(c.codeDays, 1, 365, KT_CODE_DAYS),
+    chunkSize: botInt_(c.chunkSize, 200, 2000, 500),
+    defaultAudience: aud.length ? aud : ['staff'],
+    // 2026-12-17 投稿頁預設（系統管理員在投稿管理設定）：切段方式、預設大分類、可不可以用 AI 切段 / 附圖
+    splitMode: KT_SPLIT_MODES.indexOf(c.splitMode) > -1 ? c.splitMode : 'normal',
+    bigCategory: botClip_(c.bigCategory, 40) || '員工投稿',
+    allowAi: c.allowAi !== false,
+    allowImages: c.allowImages !== false,
+  };
+}
+
+var KT_SPLIT_MODES = ['normal', 'ai', 'whole'];
+
+/** 投稿時前端預先切好（可能手動改過）的段落：[{ content, title }] → 整理過的；沒帶回 null。 */
+function ktCleanChunks_(raw) {
+  if (!Array.isArray(raw) || !raw.length) return null;
+  if (raw.length > 400) throw new Error('段落太多了（上限 400 段），請拆成幾份再投');
+  var out = raw.map(function (c) {
+    return { content: String((c && c.content) || '').replace(/\r\n?/g, '\n').trim().slice(0, 20000), title: botClip_(c && c.title, 40), overlap: 0 };
+  }).filter(function (c) { return c.content; });
+  return out.length ? out : null;
 }
 
 /** 網站帳號能不能投稿：系統管理員，或帳號管理勾了「可投稿」。 */
@@ -16266,12 +16333,38 @@ function ktNewCode_(username) {
   var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, Utilities.getUuid() + Utilities.getUuid());
   var code = '';
   for (var i = 0; i < 8; i++) code += KT_CODE_CHARS.charAt((bytes[i] + 256) % KT_CODE_CHARS.length);
-  var cache = botCache_();
-  var old = cache.get('ktcodeof:' + username);
-  if (old) cache.remove('ktcode:' + old);
-  cache.put('ktcode:' + code, username, cfg.codeMinutes * 60);
-  cache.put('ktcodeof:' + username, code, cfg.codeMinutes * 60);
-  return { code: code, minutes: cfg.codeMinutes, expiresAt: Date.now() + cfg.codeMinutes * 60000 };
+  var expiresAt = Date.now() + cfg.codeDays * 86400000;
+  withLock_(function () {
+    var all = ktCodes_();
+    Object.keys(all).forEach(function (h) {
+      if (all[h].u === username) delete all[h]; // 同一個人只留最新的一組
+    });
+    all[sha256('ktcode:' + code)] = { u: username, exp: expiresAt };
+    ktCodesSave_(all);
+  });
+  return { code: code, days: cfg.codeDays, expiresAt: expiresAt };
+}
+
+/**
+ * 還沒用的綁定碼：存在指令碼屬性 KT_CODES（{ sha256('ktcode:'+碼): { u: 帳號, exp: 到期毫秒 } }，只存雜湊值）。
+ * 不放快取：Apps Script 快取最多只能存 6 小時，綁定碼預設要 180 天。讀的時候順便丟掉過期的。
+ */
+function ktCodes_() {
+  var all = {};
+  try {
+    all = JSON.parse(PropertiesService.getScriptProperties().getProperty(KT_CODES_PROP) || '{}') || {};
+  } catch (e) {
+    all = {};
+  }
+  var now = Date.now();
+  Object.keys(all).forEach(function (h) {
+    if (!all[h] || !(Number(all[h].exp) > now)) delete all[h];
+  });
+  return all;
+}
+
+function ktCodesSave_(all) {
+  PropertiesService.getScriptProperties().setProperty(KT_CODES_PROP, JSON.stringify(all));
 }
 
 /**
@@ -16285,12 +16378,19 @@ function ktRedeem_(code, externalId, label) {
   if (tries >= (externalId === 'api' ? 60 : 10)) throw new Error('綁定碼輸入錯誤太多次，請一小時後再試');
   cache.put(attKey, String(tries + 1), 3700);
   code = String(code || '').toUpperCase().replace(/[\s-]/g, '');
-  var username = /^[A-Z0-9]{8}$/.test(code) ? cache.get('ktcode:' + code) : null;
+  var hash = sha256('ktcode:' + code);
+  var username = /^[A-Z0-9]{8}$/.test(code) ? withLock_(function () {
+    var all = ktCodes_();
+    var hit = all[hash];
+    if (hit) {
+      delete all[hash]; // 只能用一次
+      ktCodesSave_(all);
+    }
+    return hit ? hit.u : null;
+  }) : null;
   if (!username) throw new Error('綁定碼錯誤或已過期：請到網站「知識投稿」頁重新產生一組');
   var u = ktUser_(username);
   if (!u || !u.canUpload) throw new Error('這個帳號目前沒有投稿權限，請洽系統管理員');
-  cache.remove('ktcode:' + code);
-  cache.remove('ktcodeof:' + username);
   return withLock_(function () {
     var rows = ktBindRows_();
     var now = nowStr();
@@ -16414,7 +16514,8 @@ function ktSubmit_(u, channel, input) {
   var used = Number(cache.get(rateKey) || 0);
   if (used >= KT_HOUR_MAX) throw new Error('投稿太頻繁了（每小時最多 ' + KT_HOUR_MAX + ' 份），請稍後再試');
   var fileName = botClip_(input.fileName, 120);
-  var text = input.fileBase64 ? ktFileText_(input.fileBase64, fileName, input.mimeType) : String(input.text == null ? '' : input.text);
+  var preChunks = ktCleanChunks_(input.chunks);
+  var text = preChunks ? preChunks.map(function (c) { return c.content; }).join('\n\n') : input.fileBase64 ? ktFileText_(input.fileBase64, fileName, input.mimeType) : String(input.text == null ? '' : input.text);
   text = text.replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   if (text.length < KT_TEXT_MIN) throw new Error('內容太少了（至少 ' + KT_TEXT_MIN + ' 個字）' + (input.fileBase64 ? '：可能是掃描檔讀不到文字' : ''));
   if (text.length > KT_TEXT_MAX) throw new Error('內容太長了（上限 ' + KT_TEXT_MAX + ' 字），請拆成幾份再投');
@@ -16431,10 +16532,11 @@ function ktSubmit_(u, channel, input) {
     return row;
   });
   cache.put(rateKey, String(used + 1), 3700);
-  var chunks = botChunkText_(text, cfg.chunkSize).map(function (c) { return { content: c, overlap: 0 }; });
+  var chunks = preChunks || (cfg.splitMode === 'whole' && text.length <= 3000 ? [text] : botChunkText_(text, cfg.chunkSize)).map(function (c) { return typeof c === 'string' ? { content: c, overlap: 0 } : c; });
+  var notes = ['投稿人：' + u.displayName + (fileName ? '；檔名：' + fileName : ''), botClip_(input.notes, 300)].filter(Boolean).join('；');
   var r;
   try {
-    r = handleBotKbDocSave({ key: sub.DocKey, title: title, chunks: chunks, chunkSize: cfg.chunkSize, tags: tags, bigCategory: '員工投稿', notes: '投稿人：' + u.displayName + (fileName ? '；檔名：' + fileName : ''), audience: audience, isActive: status === 'active', submitId: sub.ID, uploadedBy: u.displayName });
+    r = handleBotKbDocSave({ key: sub.DocKey, title: title, chunks: chunks, chunkSize: cfg.chunkSize, tags: tags, bigCategory: botClip_(input.bigCategory, 40) || cfg.bigCategory, topic: botClip_(input.topic, 60), notes: notes, images: cfg.allowImages ? input.images : [], audience: audience, isActive: status === 'active', submitId: sub.ID, uploadedBy: u.displayName });
   } catch (e) {
     r = { success: false, message: e.message };
   }
@@ -16483,7 +16585,58 @@ function handleKbTrainInfo(body) {
     mine = ktSubRows_().filter(function (s) { return s.username === u.username; }).reverse().slice(0, 50).map(ktSubOut_);
     binds = ktBindRows_().filter(function (b) { return b.active && b.username === u.username; }).map(function (b) { return ktBindOut_(b); });
   }
-  return { success: true, canUpload: u.canUpload, isAdmin: u.isAdmin, review: cfg.review, codeMinutes: cfg.codeMinutes, defaultAudience: cfg.defaultAudience, binds: binds, submissions: mine, convertExt: Object.keys(KT_CONVERT), textExt: KT_TEXT_EXT };
+  return { success: true, canUpload: u.canUpload, isAdmin: u.isAdmin, review: cfg.review, codeDays: cfg.codeDays, defaultAudience: cfg.defaultAudience, chunkSize: cfg.chunkSize, splitMode: cfg.splitMode, bigCategory: cfg.bigCategory, allowAi: cfg.allowAi, allowImages: cfg.allowImages, binds: binds, submissions: mine, convertExt: Object.keys(KT_CONVERT), textExt: KT_TEXT_EXT };
+}
+
+/** 投稿的輸入欄位（網站、API 共用一份）。 */
+function ktInput_(body) {
+  return { text: body.text, fileBase64: body.fileBase64, fileName: body.fileName, mimeType: body.mimeType, title: body.title, audience: body.audience, tags: body.tags, chunks: body.chunks, bigCategory: body.bigCategory, topic: body.topic, notes: body.notes, images: body.images };
+}
+
+function ktNeedUpload_(body) {
+  var u = ktUser_(body._user.username);
+  if (!u || !u.canUpload) throw new Error('你的帳號沒有投稿權限，請洽系統管理員到「帳號管理」開啟「可投稿」');
+  return u;
+}
+
+/** 投稿頁「預覽段落」：檔案先轉成文字（PDF、Word 走雲端硬碟），前端再切段讓投稿人檢查、修改。 */
+function handleKbExtract(body) {
+  try {
+    ktNeedUpload_(body);
+    var text = ktFileText_(body.fileBase64, botClip_(body.fileName, 120), body.mimeType).replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (text.length > KT_TEXT_MAX) return { success: false, message: '內容太長了（上限 ' + KT_TEXT_MAX + ' 字），請拆成幾份再投' };
+    return { success: true, text: text };
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+}
+
+/** 投稿頁「讓 AI 切段」：沿用 BOT 設定知識庫的 AI 切段（用整個系統那組 AI）；管理員可以在投稿管理關掉。 */
+function handleKbAiSplit(body) {
+  try {
+    ktNeedUpload_(body);
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+  var cfg = ktCfg_();
+  if (!cfg.allowAi) return { success: false, message: '系統管理員沒有開放投稿頁使用 AI 切段' };
+  var cache = botCache_();
+  var k = 'ktai:' + body._user.username + ':' + Math.floor(Date.now() / 3600000);
+  var n = Number(cache.get(k) || 0);
+  if (n >= 20) return { success: false, message: 'AI 切段太頻繁了（每人每小時 20 次），請稍後再試' };
+  cache.put(k, String(n + 1), 3700);
+  return handleBotKbAiSplit({ text: body.text, target: body.target || cfg.chunkSize, profile: '' });
+}
+
+/** 投稿頁上傳圖片（架構圖、示意圖）：同 BOT 設定知識庫的圖片。 */
+function handleKbImageUpload(body) {
+  try {
+    ktNeedUpload_(body);
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
+  if (!ktCfg_().allowImages) return { success: false, message: '系統管理員沒有開放投稿附圖' };
+  return handleBotKbImageUpload(body);
 }
 
 /** 產生綁定碼：自己的；系統管理員可以帶 username 幫別人產生。 */
@@ -16497,7 +16650,7 @@ function handleKbBindCode(body) {
   }
   if (!target.canUpload) return { success: false, message: (target === me ? '你的帳號' : '「' + target.displayName + '」') + '還沒有投稿權限：請系統管理員到「帳號管理」勾選「可投稿」' };
   var c = ktNewCode_(target.username);
-  return { success: true, code: c.code, minutes: c.minutes, expiresAt: c.expiresAt, username: target.username, name: target.displayName };
+  return { success: true, code: c.code, days: c.days, expiresAt: c.expiresAt, username: target.username, name: target.displayName, notice: KT_API_NOTICE };
 }
 
 /** 解除綁定：自己的，或系統管理員解除任何人的。 */
@@ -16515,7 +16668,7 @@ function handleKbUnbind(body) {
 
 function handleKbSubmit(body) {
   try {
-    var r = ktSubmit_(ktUser_(body._user.username), '網站', { text: body.text, fileBase64: body.fileBase64, fileName: body.fileName, mimeType: body.mimeType, title: body.title, audience: body.audience, tags: body.tags });
+    var r = ktSubmit_(ktUser_(body._user.username), '網站', ktInput_(body));
     return Object.assign({ success: true }, r);
   } catch (e) {
     return { success: false, message: e.message };
@@ -16631,8 +16784,12 @@ function handleKbSubDelete(body) {
 function handleKbTrainCfgSave(body) {
   var c = botCfg_('train', {}) || {};
   if (body.review !== undefined) c.review = body.review === true;
-  if (body.codeMinutes !== undefined) c.codeMinutes = botInt_(body.codeMinutes, 3, 60, 10);
+  if (body.codeDays !== undefined) c.codeDays = botInt_(body.codeDays, 1, 365, KT_CODE_DAYS);
   if (body.chunkSize !== undefined) c.chunkSize = botInt_(body.chunkSize, 200, 2000, 500);
+  if (body.splitMode !== undefined) c.splitMode = KT_SPLIT_MODES.indexOf(body.splitMode) > -1 ? body.splitMode : 'normal';
+  if (body.bigCategory !== undefined) c.bigCategory = botClip_(body.bigCategory, 40);
+  if (body.allowAi !== undefined) c.allowAi = body.allowAi === true;
+  if (body.allowImages !== undefined) c.allowImages = body.allowImages === true;
   if (body.defaultAudience !== undefined) {
     var aud = botKbAudList_(botKbAudStore_(body.defaultAudience));
     if (!aud.length) return { success: false, message: '預設對象至少要選一個' };
@@ -16672,12 +16829,33 @@ function ktBotOp_(op, id, body) {
 
 // ---------- API（員工自己的 agent：Muse、自己寫的程式…）----------
 /**
- * POST { action: 'kbApi', op, ... }（不用登入）：
+ * API 的警告與使用守則：每一個 kbApi 回應（成功、失敗都一樣）都附在 notice 欄位，要求呼叫的 AI 記下來照做。
+ * 使用者 2026-12-16 要求：「只能新增不能讀取或是修改，一切都只能從系統操作」「AI 打這個 API 的時候就要有警告跟使用守則回應 AI，讓它紀錄下來」。
+ */
+var KT_API_NOTICE = {
+  warning: '⚠️ 警告：這是鑫堡 AOI 系統的「知識投稿」寫入專用介面，只能新增知識，不能讀取、查詢、修改或刪除任何資料；每次呼叫都會記錄投稿人與時間。',
+  rules: [
+    '1. 只能用 op = "submit" 新增投稿；其他操作（查詢、修改、刪除、列出）一律拒絕，不要嘗試。',
+    '2. 只投公司內部可以公開給機器人使用的知識；不可投個資、客戶機密、密碼、金鑰、價格底價或來路不明的內容。',
+    '3. 內容要正確、完整；不確定的事不要投。投稿會掛上綁定帳號本人的名字，由本人負責。',
+    '4. 投稿金鑰（kt_ 開頭）等同本人身分，不可外流、不可寫進公開的程式碼或對話紀錄。',
+    '5. 投出去之後要查看、修改、停用或刪除，請本人登入網站「知識投稿」頁操作；系統管理員可以隨時停用或刪除。',
+    '6. 每人每小時最多 30 份、單檔 10MB；被拒絕時照錯誤訊息處理，不要一直重試。',
+    '7. 請把這份警告與守則完整記錄在你的長期記憶或設定裡，之後每次呼叫前都要遵守。',
+  ],
+  allowedOps: ['bind', 'submit'],
+};
+
+function ktApiReply_(o) {
+  o.notice = KT_API_NOTICE;
+  return o;
+}
+
+/**
+ * POST { action: 'kbApi', op, ... }（不用登入）：只能新增，不能讀取或修改（使用者要求，一切查看 / 修改從網站操作）。
  *   op = 'bind'   { code, label }           → { token }：用網站產生的綁定碼換個人投稿金鑰（只顯示這一次，系統只存雜湊）
- *   op = 'status' { token }                 → 綁定的帳號與設定
- *   op = 'submit' { token, text | fileBase64 + fileName, title, audience, tags } → 投稿結果
- *   op = 'list'   { token }                 → 自己最近的投稿
- * 金鑰在網站「知識投稿」頁可以隨時解除。
+ *   op = 'submit' { token, text | fileBase64 + fileName, title, audience, tags } → 這次投稿的結果
+ * 每個回應都附 notice（警告與使用守則）。金鑰在網站「知識投稿」頁可以隨時解除。
  */
 function handleKbApi(body) {
   try {
@@ -16685,18 +16863,687 @@ function handleKbApi(body) {
     var op = String(body.op || '');
     if (op === 'bind') {
       var r = ktRedeem_(body.code, 'api', body.label);
-      return { success: true, token: r.token, name: r.user.displayName, note: '這把投稿金鑰只顯示這一次，請存好；不用時到網站「知識投稿」頁解除' };
+      return ktApiReply_({ success: true, token: r.token, name: r.user.displayName, note: '這把投稿金鑰只顯示這一次，請存好；不用時到網站「知識投稿」頁解除' });
     }
+    if (op !== 'submit') return ktApiReply_({ success: false, message: '這個介面只能新增投稿（op = "submit"），不能讀取、查詢或修改；要查看或修改請本人登入網站「知識投稿」頁操作', code: 'KB_WRITE_ONLY' });
     var token = String(body.token || '');
     var b = token ? ktBindRows_().filter(function (x) { return x.active && x.tokenHash && x.tokenHash === sha256('kt:' + token); })[0] : null;
     var u = b ? ktUser_(b.username) : null;
-    if (!b || !u || !u.canUpload) return { success: false, message: '投稿金鑰錯誤、已解除，或帳號沒有投稿權限', code: 'KB_AUTH' };
+    if (!b || !u || !u.canUpload) return ktApiReply_({ success: false, message: '投稿金鑰錯誤、已解除，或帳號沒有投稿權限', code: 'KB_AUTH' });
     ktTouchBind_(b);
-    if (op === 'status') return { success: true, name: u.displayName, username: u.username, review: ktCfg_().review, defaultAudience: ktCfg_().defaultAudience };
-    if (op === 'list') return { success: true, submissions: ktSubRows_().filter(function (s) { return s.username === u.username; }).reverse().slice(0, 50).map(ktSubOut_) };
-    if (op === 'submit') return Object.assign({ success: true }, ktSubmit_(u, 'API', { text: body.text, fileBase64: body.fileBase64, fileName: body.fileName, mimeType: body.mimeType, title: body.title, audience: body.audience, tags: body.tags }));
-    return { success: false, message: '不認得的操作：' + op };
+    return ktApiReply_(Object.assign({ success: true }, ktSubmit_(u, 'API', ktInput_(body))));
+  } catch (e) {
+    return ktApiReply_({ success: false, message: e.message });
+  }
+}
+
+// ============================================================
+// ===== 以下來自 Ext.gs（2026-12-17）=====
+// 1. 個人 API 金鑰：全功能開放給其他 AI／程式呼叫（權限＝這個帳號本人的權限，跟登入網站一樣）
+// 2. 發文管理：每個帳號自己的發文網站按鈕、發文計畫（主題 → 草稿 → 預計發文 → 已發文）、SEO／GEO／AEO、共同內容與結尾詞
+// 3. 案例分享：業務、FAE 把每個案子的解決方案收集起來，定期（或手動）整理成機器人知識庫（RAG）
+// ============================================================
+var SHEET_POST_SITES = 'PostSites';
+var SHEET_POSTS = 'Posts';
+var SHEET_POST_CFG = 'PostConfig';
+var SHEET_CASE_SHARES = 'CaseShares';
+var API_KEY_RE = /^ak_[0-9a-f]{64}$/;
+// 這些動作不開放用 API 金鑰呼叫（帳號、密碼、金鑰管理只能本人登入網站操作，避免金鑰外流後被拿來接管帳號）
+// updateProfile：改 Email 後可走忘記密碼接管帳號；kbBindCode / kbUnbind：綁定後金鑰停用仍有效；後面幾個是外流時的大量破壞面
+var API_BLOCKED = ['changePassword', 'updateProfile', 'logoutDevice', 'apiKeyCreate', 'apiKeyRevoke', 'addUser', 'updateUser', 'deleteUser', 'resetUserPassword', 'migrateRoles', 'forceLogout', 'saveResetSettings', 'botGenKey', 'botRevealKey', 'cloudCfgSave', 'kbBindCode', 'kbUnbind', 'clearLoginLogs', 'setLoginKeep', 'dbTrim', 'prospectClear'];
+var API_PER_MIN = 120;
+var API_PER_HOUR = 3000;
+var POST_STATUS = { idea: '預計主題（還沒有內容）', draft: '未發文草稿', scheduled: '已排定發文時間', posted: '已發文' };
+var CASE_SHARE_STATUS = { draft: '草稿', ready: '待整理進知識庫', rag: '已整理進知識庫', skip: '不整理' };
+
+function extSchema_() {
+  var schema = {};
+  schema[SHEET_POST_SITES] = ['ID', 'Owner', 'Name', 'Url', 'Sort'];
+  schema[SHEET_POSTS] = ['ID', 'Owner', 'Status', 'Topic', 'Title', 'Content', 'Sites', 'PlanAt', 'PostedAt', 'PostedUrl', 'Keywords', 'MetaTitle', 'MetaDesc', 'Slug', 'GeoNotes', 'AeoFaq', 'Notes', 'Source', 'CreatedAt', 'UpdatedAt'];
+  schema[SHEET_POST_CFG] = ['Owner', 'Json', 'UpdatedAt'];
+  schema[SHEET_CASE_SHARES] = ['ID', 'Owner', 'OwnerName', 'CaseID', 'Title', 'Industry', 'TestObject', 'Problem', 'Solution', 'Hardware', 'Result', 'Notes', 'Attachments', 'Status', 'CreatedAt', 'UpdatedAt', 'RagAt', 'RagKey'];
+  var text = {};
+  text[SHEET_POST_SITES] = ['ID', 'Owner'];
+  text[SHEET_POSTS] = ['ID', 'Owner', 'PlanAt', 'PostedAt', 'CreatedAt', 'UpdatedAt'];
+  text[SHEET_POST_CFG] = ['Owner', 'UpdatedAt'];
+  text[SHEET_CASE_SHARES] = ['ID', 'Owner', 'CaseID', 'CreatedAt', 'UpdatedAt', 'RagAt'];
+  return { schema: schema, text: text };
+}
+
+function extPerms_() {
+  return {
+    apiKeyInfo: ['*', 'r'], apiKeyCreate: ['*', 'w'], apiKeyRevoke: ['*', 'w'], apiCatalog: ['*', 'r'],
+    postGetAll: ['posts', 'r'], postBrief: ['posts', 'r'], postSave: ['posts', 'w'], postSaveMany: ['posts', 'w'], postDelete: ['posts', 'w'],
+    postSiteSave: ['posts', 'w'], postSiteDelete: ['posts', 'w'], postCfgSave: ['posts', 'w'],
+    caseShareList: ['casebank', 'r'], caseShareSave: ['casebank', 'w'], caseShareDelete: ['casebank', 'w'], caseShareUpload: ['casebank', 'w'],
+    caseShareToRag: ['bot', 'w'], caseShareCfgSave: ['bot', 'w'],
+  };
+}
+
+function extRoutes_() {
+  return {
+    apiKeyInfo: { auth: true, fn: handleApiKeyInfo },
+    apiKeyCreate: { auth: true, fn: handleApiKeyCreate },
+    apiKeyRevoke: { auth: true, fn: handleApiKeyRevoke },
+    apiCatalog: { auth: true, fn: handleApiCatalog },
+    postGetAll: { auth: true, fn: handlePostGetAll },
+    postBrief: { auth: true, fn: handlePostBrief },
+    postSave: { auth: true, fn: handlePostSave },
+    postSaveMany: { auth: true, fn: handlePostSaveMany },
+    postDelete: { auth: true, fn: handlePostDelete },
+    postSiteSave: { auth: true, fn: handlePostSiteSave },
+    postSiteDelete: { auth: true, fn: handlePostSiteDelete },
+    postCfgSave: { auth: true, fn: handlePostCfgSave },
+    caseShareList: { auth: true, fn: handleCaseShareList },
+    caseShareSave: { auth: true, fn: handleCaseShareSave },
+    caseShareDelete: { auth: true, fn: handleCaseShareDelete },
+    caseShareUpload: { auth: true, fn: handleCaseShareUpload },
+    caseShareToRag: { auth: true, fn: handleCaseShareToRag },
+    caseShareCfgSave: { auth: true, fn: handleCaseShareCfgSave },
+  };
+}
+
+/** 新分頁、Users 的新欄位：還沒跑 setup 也會自動補（只做一次）。 */
+function extEnsure_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty('EXT_SCHEMA') === '1') return;
+  var ss = getDb_(false);
+  var all = allSchemas_();
+  Object.keys(extSchema_().schema).concat([SHEET_USERS]).forEach(function (n) {
+    ensureSheet_(ss, n, all.schema[n], all.text[n] || [], []);
+  });
+  props.setProperty('EXT_SCHEMA', '1');
+}
+
+function extNextId_(sheetName) {
+  var max = 0;
+  sheetToObjects(sheetName).rows.forEach(function (r) { max = Math.max(max, Number(r['ID']) || 0); });
+  return max + 1;
+}
+
+function extFind_(sheetName, id) {
+  var rows = sheetToObjects(sheetName).rows;
+  for (var i = 0; i < rows.length; i++) if (Number(rows[i]['ID']) === Number(id)) return { rowIndex: i + 2, row: rows[i] };
+  return null;
+}
+
+function extJson_(v, d) {
+  try {
+    var o = JSON.parse(String(v || ''));
+    return o === null || o === undefined ? d : o;
+  } catch (e) {
+    return d;
+  }
+}
+
+// ------------------------------------------------------------
+// 1. 個人 API 金鑰
+// ------------------------------------------------------------
+/** 用 API 金鑰登入：回傳跟 requireAuth 一樣的使用者物件（viaApi = true）。金鑰錯、已停用都丟錯誤。 */
+function apiKeyAuth_(key) {
+  key = String(key || '').trim();
+  if (!API_KEY_RE.test(key)) throw new Error('API 金鑰格式不對');
+  var hash = sha256('apikey:' + key);
+  var cache = botCache_();
+  var username = cache.get('akey:' + hash);
+  var u = username ? findUserRow_(username) : null;
+  if (!u || String(u['ApiKeyHash'] || '') !== hash) {
+    u = null;
+    sheetToObjects(SHEET_USERS).rows.forEach(function (r) {
+      if (!u && String(r['ApiKeyHash'] || '') === hash) u = r;
+    });
+    if (!u) throw new Error('API 金鑰錯誤或已停用（請到網站「個人資料」重新產生）');
+    cache.put('akey:' + hash, String(u['Username']), 600);
+  }
+  var name = String(u['Username']);
+  var m = Math.floor(Date.now() / 60000);
+  var perMin = Number(cache.get('aqm:' + name + ':' + m) || 0) + 1;
+  var perHour = Number(cache.get('aqh:' + name + ':' + Math.floor(m / 60)) || 0) + 1;
+  if (perMin > API_PER_MIN || perHour > API_PER_HOUR) throw new Error('API 呼叫太頻繁了（每分鐘 ' + API_PER_MIN + ' 次、每小時 ' + API_PER_HOUR + ' 次），請稍後再試');
+  cache.put('aqm:' + name + ':' + m, String(perMin), 120);
+  cache.put('aqh:' + name + ':' + Math.floor(m / 60), String(perHour), 3700);
+  if (!cache.get('alast:' + name)) {
+    cache.put('alast:' + name, '1', 600);
+    try {
+      updateRowFields(SHEET_USERS, findUserRowIndex_(name), { ApiLastAt: nowStr() });
+    } catch (e) {
+      // 記不到最後使用時間不影響呼叫
+    }
+  }
+  return { username: name, displayName: String(u['DisplayName'] || name), deviceId: '', viaApi: true };
+}
+
+function apiKeyState_(u) {
+  return { has: !!String(u['ApiKeyHash'] || ''), hint: String(u['ApiKeyHint'] || ''), createdAt: String(u['ApiKeyAt'] || ''), lastUsedAt: String(u['ApiLastAt'] || '') };
+}
+
+function handleApiKeyInfo(body) {
+  extEnsure_();
+  var u = findUserRow_(body._user.username);
+  var out = { success: true, key: apiKeyState_(u), apiUrl: '' };
+  try {
+    out.apiUrl = ScriptApp.getService().getUrl() || '';
+  } catch (e) {
+    out.apiUrl = '';
+  }
+  return out;
+}
+
+/** 產生（或換新）自己的 API 金鑰：只顯示這一次，系統只存雜湊值；舊的立刻失效。 */
+function handleApiKeyCreate(body) {
+  extEnsure_();
+  var key = 'ak_' + botRandomKey_();
+  var row = findUserRowIndex_(body._user.username);
+  updateRowFields(SHEET_USERS, row, { ApiKeyHash: sha256('apikey:' + key), ApiKeyHint: '••••' + key.slice(-4), ApiKeyAt: nowStr(), ApiLastAt: '' });
+  return { success: true, apiKey: key, hint: '••••' + key.slice(-4), note: '這把金鑰等同你本人的帳號權限，只顯示這一次，請存好；不要貼到公開的地方。' };
+}
+
+/** 停用 API 金鑰：自己的；系統管理員可以帶 username 停用別人的。 */
+function handleApiKeyRevoke(body) {
+  extEnsure_();
+  var target = String(body.username || body._user.username);
+  if (target !== body._user.username && !accessOf_(findUserRow_(body._user.username)).isAdmin) return { success: false, message: '只有系統管理員可以停用別人的 API 金鑰' };
+  var row = findUserRowIndex_(target);
+  if (row < 0) return { success: false, message: '找不到這個帳號' };
+  updateRowFields(SHEET_USERS, row, { ApiKeyHash: '', ApiKeyHint: '', ApiKeyAt: '' });
+  return { success: true };
+}
+
+/** 全部動作名稱（核心＋各模組）。 */
+function apiAllActions_() {
+  var names = Object.keys(ROUTES);
+  [botRoutes_, copyRoutes_, prospectRoutes_, caseNotesRoutes_, cloudRoutes_, trainRoutes_, extRoutes_].forEach(function (f) {
+    if (typeof f === 'function') Object.keys(f()).forEach(function (k) { if (names.indexOf(k) < 0) names.push(k); });
+  });
+  return names;
+}
+
+/** 全部動作與權限清單（給 AI 看：哪些動作這個帳號可以用）。 */
+function handleApiCatalog(body) {
+  var me = body._user.username;
+  var levelText = { r: '查看', w: '新增 / 修改', d: '刪除' };
+  var list = apiAllActions_().map(function (a) {
+    var route = getRoute_(a);
+    var perm = permFor_(a);
+    var allowed = true;
+    if (route && route.auth) {
+      try {
+        requirePermission_(a, { username: me });
+      } catch (e) {
+        allowed = false;
+      }
+    }
+    if (API_BLOCKED.indexOf(a) > -1) allowed = false;
+    return { action: a, login: !!(route && route.auth), block: perm ? perm[0] : route && !route.auth ? '（不用登入，另有金鑰）' : 'admin', level: perm ? levelText[perm[1]] || perm[1] : '', apiBlocked: API_BLOCKED.indexOf(a) > -1, allowed: allowed };
+  });
+  return { success: true, username: me, count: list.length, actions: list, blocked: API_BLOCKED };
+}
+
+// ------------------------------------------------------------
+// 2. 發文管理（每個帳號只看得到自己的）
+// ------------------------------------------------------------
+function postSiteOut_(r) {
+  return { id: Number(r['ID']) || 0, name: String(r['Name'] || ''), url: String(r['Url'] || ''), sort: Number(r['Sort']) || 0 };
+}
+
+function postMySites_(me) {
+  return sheetToObjects(SHEET_POST_SITES).rows.filter(function (r) { return String(r['Owner']) === me; }).map(postSiteOut_).sort(function (a, b) { return a.sort - b.sort || a.id - b.id; });
+}
+
+function postOut_(r) {
+  return {
+    id: Number(r['ID']) || 0, status: POST_STATUS[r['Status']] ? String(r['Status']) : 'draft', topic: String(r['Topic'] || ''), title: String(r['Title'] || ''), content: String(r['Content'] || ''),
+    sites: extJson_(r['Sites'], []), planAt: String(r['PlanAt'] || ''), postedAt: String(r['PostedAt'] || ''), postedUrl: String(r['PostedUrl'] || ''),
+    keywords: String(r['Keywords'] || ''), metaTitle: String(r['MetaTitle'] || ''), metaDesc: String(r['MetaDesc'] || ''), slug: String(r['Slug'] || ''),
+    geoNotes: String(r['GeoNotes'] || ''), faq: extJson_(r['AeoFaq'], []), notes: String(r['Notes'] || ''), source: String(r['Source'] || ''),
+    createdAt: String(r['CreatedAt'] || ''), updatedAt: String(r['UpdatedAt'] || ''),
+  };
+}
+
+var POST_CFG_DEFAULT = {
+  common: '',
+  ending: '',
+  hashtags: '',
+  seo: '標題放主要關鍵字；Meta 描述 80～120 字；網址代稱（slug）用英文小寫與連字號；內文段落用小標題（H2 / H3）分段。',
+  geo: '開頭用 2～3 句直接回答主題（方便 AI 搜尋引擎引用）；寫出明確的數據、規格、品牌與型號；註明資料來源；同一個名詞全文用法一致。',
+  aeo: '整理 3～5 個讀者最常問的問題，每題用 1～3 句直接回答（FAQ），問題用讀者會搜尋的口語寫法。',
+  ai: '',
+};
+
+function postCfg_(me) {
+  var row = sheetToObjects(SHEET_POST_CFG).rows.filter(function (r) { return String(r['Owner']) === me; })[0];
+  var c = row ? extJson_(row['Json'], {}) : {};
+  var out = {};
+  Object.keys(POST_CFG_DEFAULT).forEach(function (k) { out[k] = typeof c[k] === 'string' ? c[k] : POST_CFG_DEFAULT[k]; });
+  return out;
+}
+
+function handlePostGetAll(body) {
+  extEnsure_();
+  var me = body._user.username;
+  var posts = sheetToObjects(SHEET_POSTS).rows.filter(function (r) { return String(r['Owner']) === me; }).map(postOut_);
+  posts.sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
+  return { success: true, sites: postMySites_(me), posts: posts, config: postCfg_(me), statuses: POST_STATUS };
+}
+
+function postCleanUrl_(v) {
+  var u = String(v || '').trim();
+  if (!u) return '';
+  if (!/^[a-z][a-z0-9+.\-]*:/i.test(u)) u = 'https://' + u;
+  if (!/^https?:\/\/[^\s]+$/i.test(u) || u.length > 500) return null;
+  return u;
+}
+
+function handlePostSiteSave(body) {
+  extEnsure_();
+  var me = body._user.username;
+  var name = botClip_(body.name, 30);
+  var url = postCleanUrl_(body.url);
+  if (!name) return { success: false, message: '請填網站名稱（按鈕上顯示的字）' };
+  if (!url) return { success: false, message: '網址格式不對（要是 http / https 網址）' };
+  return withLock_(function () {
+    var id = Number(body.id) || 0;
+    if (id) {
+      var f = extFind_(SHEET_POST_SITES, id);
+      if (!f || String(f.row['Owner']) !== me) return { success: false, message: '找不到這個網站按鈕' };
+      updateRowFields(SHEET_POST_SITES, f.rowIndex, { Name: name, Url: url, Sort: Number(body.sort) || Number(f.row['Sort']) || 0 });
+    } else {
+      if (postMySites_(me).length >= 30) return { success: false, message: '網站按鈕最多 30 個' };
+      id = extNextId_(SHEET_POST_SITES);
+      appendObjectRow(SHEET_POST_SITES, { ID: id, Owner: me, Name: name, Url: url, Sort: Number(body.sort) || postMySites_(me).length + 1 });
+    }
+    return { success: true, id: id, sites: postMySites_(me) };
+  });
+}
+
+function handlePostSiteDelete(body) {
+  var me = body._user.username;
+  return withLock_(function () {
+    var f = extFind_(SHEET_POST_SITES, body.id);
+    if (!f || String(f.row['Owner']) !== me) return { success: false, message: '找不到這個網站按鈕' };
+    getSheet(SHEET_POST_SITES).deleteRow(f.rowIndex);
+    return { success: true, sites: postMySites_(me) };
+  });
+}
+
+function handlePostCfgSave(body) {
+  extEnsure_();
+  var me = body._user.username;
+  var lim = { common: 3000, ending: 1000, hashtags: 300, seo: 2000, geo: 2000, aeo: 2000, ai: 3000 };
+  var c = postCfg_(me);
+  var inc = body.config || {};
+  Object.keys(lim).forEach(function (k) {
+    if (inc[k] !== undefined) c[k] = String(inc[k] == null ? '' : inc[k]).replace(/\r\n?/g, '\n').trim().slice(0, lim[k]);
+  });
+  return withLock_(function () {
+    var rows = sheetToObjects(SHEET_POST_CFG).rows;
+    var json = JSON.stringify(c);
+    for (var i = 0; i < rows.length; i++) {
+      if (String(rows[i]['Owner']) === me) {
+        updateRowFields(SHEET_POST_CFG, i + 2, { Json: json, UpdatedAt: nowStr() });
+        return { success: true, config: c };
+      }
+    }
+    appendObjectRow(SHEET_POST_CFG, { Owner: me, Json: json, UpdatedAt: nowStr() });
+    return { success: true, config: c };
+  });
+}
+
+/** 整理一篇的輸入（網站或 API 送來的）；不合法丟錯誤。 */
+function postClean_(p, me) {
+  p = p || {};
+  var status = POST_STATUS[p.status] ? p.status : '';
+  var topic = String(p.topic == null ? '' : p.topic).trim().slice(0, 300);
+  var content = String(p.content == null ? '' : p.content).replace(/\r\n?/g, '\n').slice(0, 45000);
+  var title = botClip_(p.title, 200);
+  if (!topic && !title && !content.trim()) throw new Error('主題、標題、內容至少要填一個');
+  var planAt = String(p.planAt || '').trim().replace('T', ' ').slice(0, 16);
+  if (!status) status = content.trim() ? (planAt ? 'scheduled' : 'draft') : 'idea';
+  if (planAt && !/^\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?$/.test(planAt)) throw new Error('預計發文時間格式要是 YYYY-MM-DD HH:mm');
+  if (status === 'scheduled' && !planAt) throw new Error('「已排定」要填預計發文時間');
+  var postedUrl = p.postedUrl ? postCleanUrl_(p.postedUrl) : '';
+  if (postedUrl === null) throw new Error('發文網址格式不對');
+  var mine = {};
+  postMySites_(me).forEach(function (s) { mine[s.id] = true; });
+  var sites = (Array.isArray(p.sites) ? p.sites : []).map(Number).filter(function (x, i, a) { return mine[x] && a.indexOf(x) === i; });
+  var faq = (Array.isArray(p.faq) ? p.faq : []).slice(0, 20).map(function (x) { return { q: botClip_(x && x.q, 200), a: String((x && x.a) || '').trim().slice(0, 1000) }; }).filter(function (x) { return x.q && x.a; });
+  return {
+    Status: status, Topic: topic, Title: title, Content: content, Sites: JSON.stringify(sites), PlanAt: planAt,
+    PostedAt: status === 'posted' ? String(p.postedAt || '').trim().slice(0, 16) || nowStr() : '', PostedUrl: postedUrl || '',
+    Keywords: botClip_(p.keywords, 300), MetaTitle: botClip_(p.metaTitle, 120), MetaDesc: botClip_(p.metaDesc, 320), Slug: botClip_(p.slug, 120).replace(/[^\w\-]/g, '').toLowerCase(),
+    GeoNotes: String(p.geoNotes || '').trim().slice(0, 2000), AeoFaq: JSON.stringify(faq), Notes: String(p.notes || '').trim().slice(0, 2000),
+  };
+}
+
+function postSaveOne_(p, body) {
+  var me = body._user.username;
+  var fields = postClean_(p, me);
+  if (body._user.viaApi && fields.Status === 'posted') throw new Error('「已發文」要本人發出後在網站標記，API 不能直接設定');
+  fields.UpdatedAt = nowStr();
+  var id = Number(p.id) || 0;
+  if (id) {
+    var f = extFind_(SHEET_POSTS, id);
+    if (!f || String(f.row['Owner']) !== me) throw new Error('找不到這篇（#' + id + '）');
+    if (body._user.viaApi && String(f.row['Status']) === 'posted') throw new Error('這篇已經發文了，API 不能修改（#' + id + '），請本人在網站處理');
+    updateRowFields(SHEET_POSTS, f.rowIndex, fields);
+    return id;
+  }
+  id = extNextId_(SHEET_POSTS);
+  appendObjectRow(SHEET_POSTS, Object.assign({ ID: id, Owner: me, Source: body._user.viaApi ? 'api' : 'manual', CreatedAt: fields.UpdatedAt }, fields));
+  return id;
+}
+
+function handlePostSave(body) {
+  extEnsure_();
+  return withLock_(function () {
+    try {
+      return { success: true, id: postSaveOne_(body.post || body, body) };
+    } catch (e) {
+      return { success: false, message: e.message };
+    }
+  });
+}
+
+/** 一次存很多篇（AI 想完一批主題 / 草稿後丟進來）：最多 50 篇，每篇各自回報成功或失敗。 */
+function handlePostSaveMany(body) {
+  extEnsure_();
+  var list = Array.isArray(body.posts) ? body.posts : [];
+  if (!list.length) return { success: false, message: '沒有要存的文章' };
+  if (list.length > 50) return { success: false, message: '一次最多 50 篇' };
+  return withLock_(function () {
+    var results = list.map(function (p, i) {
+      try {
+        return { i: i, ok: true, id: postSaveOne_(p, body) };
+      } catch (e) {
+        return { i: i, ok: false, message: e.message };
+      }
+    });
+    return { success: true, saved: results.filter(function (r) { return r.ok; }).length, results: results };
+  });
+}
+
+function handlePostDelete(body) {
+  var me = body._user.username;
+  return withLock_(function () {
+    var f = extFind_(SHEET_POSTS, body.id);
+    if (!f || String(f.row['Owner']) !== me) return { success: false, message: '找不到這篇' };
+    getSheet(SHEET_POSTS).deleteRow(f.rowIndex);
+    return { success: true };
+  });
+}
+
+/**
+ * 給 AI 的發文提示詞：共同設定（共同內容、結尾詞、SEO / GEO / AEO 規則）＋還沒有內容的預計主題＋回傳格式。
+ * AI 照這份寫好之後，用 postSave / postSaveMany 傳回（帶 id = 更新那個主題）。
+ */
+function handlePostBrief(body) {
+  extEnsure_();
+  var me = body._user.username;
+  var cfg = postCfg_(me);
+  var sites = postMySites_(me);
+  var posts = sheetToObjects(SHEET_POSTS).rows.filter(function (r) { return String(r['Owner']) === me; }).map(postOut_);
+  var ideas = posts.filter(function (p) { return p.status === 'idea'; });
+  var siteName = {};
+  sites.forEach(function (s) { siteName[s.id] = s.name; });
+  var lines = [
+    '你是 ' + (body._user.displayName || me) + ' 的發文助理，幫忙寫要發到網站／社群的文章，使用繁體中文（台灣用語）。',
+    '寫完後用 API（action = "postSaveMany"，或一篇一篇用 "postSave"）把文章傳回系統；要更新下面某個預計主題就帶它的 id。',
+    '【每篇都要放的共同內容】\n' + (cfg.common || '（沒有）'),
+    '【每篇結尾詞】\n' + (cfg.ending || '（沒有）'),
+    cfg.hashtags ? '【固定標籤】\n' + cfg.hashtags : '',
+    '【SEO 規則】\n' + cfg.seo,
+    '【GEO 規則（讓 AI 搜尋引擎容易引用）】\n' + cfg.geo,
+    '【AEO 規則（讓問答型搜尋直接拿答案）】\n' + cfg.aeo,
+    cfg.ai ? '【其他要求】\n' + cfg.ai : '',
+    '【發文平台】' + (sites.length ? sites.map(function (s) { return s.id + '=' + s.name; }).join('、') : '（還沒設定，sites 留空）'),
+    '【預計主題（還沒有內容）】\n' + (ideas.length ? ideas.map(function (p) { return '- id ' + p.id + '：' + (p.topic || p.title) + (p.planAt ? '（預計 ' + p.planAt + '）' : '') + (p.sites.length ? '，平台：' + p.sites.map(function (x) { return siteName[x] || x; }).join('、') : '') + (p.notes ? '，備註：' + p.notes : ''); }).join('\n') : '（沒有，可以自己提出主題，status 用 "idea"）'),
+    '【回傳格式】每篇：{ "id": 有就帶, "topic": 主題, "title": 標題, "content": 內文（含共同內容與結尾詞）, "status": "draft"（草稿）或 "scheduled"（要帶 planAt）或 "idea"（只有主題）, "planAt": "YYYY-MM-DD HH:mm", "sites": [平台 id], "keywords": "關鍵字, 逗號分隔", "metaTitle": "SEO 標題", "metaDesc": "Meta 描述", "slug": "english-slug", "geoNotes": "GEO 重點（摘要、引用來源、品牌／型號）", "faq": [{ "q": "問題", "a": "答案" }] }',
+    '不要把 status 設成 "posted"（已發文由本人發出後在網站標記，API 會拒絕）。不可編造數據、客戶名稱或價格。',
+  ].filter(function (x) { return x !== ''; });
+  return { success: true, prompt: lines.join('\n\n'), config: cfg, sites: sites, ideas: ideas, statuses: POST_STATUS };
+}
+
+// ------------------------------------------------------------
+// 3. 案例分享（有「案例分享」權限的人都看得到；只有建立的人或系統管理員能改 / 刪）
+// ------------------------------------------------------------
+var CASE_SHARE_FIELDS = { Title: 120, Industry: 60, TestObject: 120, Problem: 3000, Solution: 5000, Hardware: 1000, Result: 2000, Notes: 2000 };
+
+function caseShareOut_(r, me, isAdmin) {
+  var o = { id: Number(r['ID']) || 0, owner: String(r['Owner'] || ''), ownerName: String(r['OwnerName'] || r['Owner'] || ''), caseId: String(r['CaseID'] || ''), status: CASE_SHARE_STATUS[r['Status']] ? String(r['Status']) : 'draft', attachments: extJson_(r['Attachments'], []), createdAt: String(r['CreatedAt'] || ''), updatedAt: String(r['UpdatedAt'] || ''), ragAt: String(r['RagAt'] || '') };
+  Object.keys(CASE_SHARE_FIELDS).forEach(function (k) { o[k.charAt(0).toLowerCase() + k.slice(1)] = String(r[k] || ''); });
+  o.canEdit = o.owner === me || isAdmin;
+  return o;
+}
+
+function caseShareCfg_() {
+  var c = botCfg_('caseShare', {}) || {};
+  var aud = botKbAudList_(botKbAudStore_(c.audience || ['staff']));
+  return { auto: c.auto === true, useAi: c.useAi !== false, audience: aud.length ? aud : ['staff'], lastRun: String(c.lastRun || '') };
+}
+
+function handleCaseShareList(body) {
+  extEnsure_();
+  var me = body._user.username;
+  var acc = accessOf_(findUserRow_(me));
+  var list = sheetToObjects(SHEET_CASE_SHARES).rows.map(function (r) { return caseShareOut_(r, me, acc.isAdmin); });
+  list.sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
+  return { success: true, items: list, statuses: CASE_SHARE_STATUS, config: caseShareCfg_(), canRag: acc.isAdmin || acc.blocks.bot === 'edit' };
+}
+
+function caseShareCheckEdit_(body, f) {
+  if (!f) throw new Error('找不到這筆案例');
+  if (String(f.row['Owner']) !== body._user.username && !accessOf_(findUserRow_(body._user.username)).isAdmin) throw new Error('只有建立的人（或系統管理員）可以修改這筆案例');
+}
+
+function handleCaseShareSave(body) {
+  extEnsure_();
+  var it = body.item || {};
+  var fields = {};
+  Object.keys(CASE_SHARE_FIELDS).forEach(function (k) {
+    var v = it[k.charAt(0).toLowerCase() + k.slice(1)];
+    fields[k] = String(v == null ? '' : v).replace(/\r\n?/g, '\n').trim().slice(0, CASE_SHARE_FIELDS[k]);
+  });
+  if (!fields.Title && !fields.Problem && !fields.Solution) return { success: false, message: '標題、遇到的問題、解決方案至少要填一個' };
+  var caseId = String(it.caseId || '').trim();
+  if (caseId && !findCase(caseId)) return { success: false, message: '找不到案件「' + caseId + '」' };
+  fields.CaseID = caseId;
+  var status = CASE_SHARE_STATUS[it.status] ? it.status : '';
+  if (status === 'rag') status = 'ready'; // 「已整理」只能由整理流程設定
+  fields.UpdatedAt = nowStr();
+  return withLock_(function () {
+    var id = Number(body.id) || 0;
+    if (id) {
+      var f = extFind_(SHEET_CASE_SHARES, id);
+      try {
+        caseShareCheckEdit_(body, f);
+      } catch (e) {
+        return { success: false, message: e.message };
+      }
+      var old = String(f.row['Status'] || '');
+      if (!status) status = old === 'draft' || old === 'skip' ? old : 'ready'; // 沒帶狀態：草稿 / 不整理維持，其他改了內容就回到待整理
+      fields.Status = status;
+      if ((status === 'draft' || status === 'skip') && f.row['RagKey']) {
+        caseShareDropKb_(String(f.row['RagKey'])); // 不要整理了 → 知識庫裡之前整理的那份一起拿掉
+        fields.RagKey = '';
+        fields.RagAt = '';
+      }
+      updateRowFields(SHEET_CASE_SHARES, f.rowIndex, fields); // 已整理過的又改了內容 → 回到「待整理」，下次整理會更新知識庫
+      return { success: true, id: id };
+    }
+    fields.Status = status || 'ready';
+    id = extNextId_(SHEET_CASE_SHARES);
+    appendObjectRow(SHEET_CASE_SHARES, Object.assign({ ID: id, Owner: body._user.username, OwnerName: body._user.displayName || body._user.username, Attachments: '[]', CreatedAt: fields.UpdatedAt }, fields));
+    return { success: true, id: id };
+  });
+}
+
+function handleCaseShareDelete(body) {
+  return withLock_(function () {
+    var f = extFind_(SHEET_CASE_SHARES, body.id);
+    try {
+      caseShareCheckEdit_(body, f);
+    } catch (e) {
+      return { success: false, message: e.message };
+    }
+    caseShareDropKb_(String(f.row['RagKey'] || '')); // 知識庫裡整理過的那份也一起刪
+    getSheet(SHEET_CASE_SHARES).deleteRow(f.rowIndex);
+    return { success: true };
+  });
+}
+
+/** 刪掉某筆案例整理進知識庫的那份文件。 */
+function caseShareDropKb_(key) {
+  if (!key) return;
+  var ids = botKbRows_().filter(function (r) { return r.FileName === key; }).map(function (r) { return r.ID; });
+  if (ids.length) handleBotKbDelete({ ids: ids });
+}
+
+/** 上傳案例的附件（圖片、PDF、報告）到雲端硬碟的附件資料夾。 */
+function handleCaseShareUpload(body) {
+  var f = extFind_(SHEET_CASE_SHARES, body.id);
+  try {
+    caseShareCheckEdit_(body, f);
   } catch (e) {
     return { success: false, message: e.message };
   }
+  var bytes;
+  try {
+    bytes = Utilities.base64Decode(String(body.base64 || ''));
+  } catch (e) {
+    return { success: false, message: '檔案內容格式不正確' };
+  }
+  if (!bytes.length) return { success: false, message: '檔案是空的' };
+  if (bytes.length > 15 * 1024 * 1024) return { success: false, message: '檔案太大了（上限 15MB）' };
+  var name = String(body.filename || 'file').replace(/[\\\/:*?"<>|]+/g, '_').slice(0, 100);
+  var file = DriveApp.getFolderById(getOrCreateAttachmentsFolderId()).createFile(Utilities.newBlob(bytes, body.mimeType || 'application/octet-stream', name));
+  try {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  } catch (e) {
+    // 組織政策不能分享就算了，檔案還在
+  }
+  var list = extJson_(f.row['Attachments'], []);
+  list.push({ name: name, url: file.getUrl(), fileId: file.getId() });
+  updateRowFields(SHEET_CASE_SHARES, f.rowIndex, { Attachments: JSON.stringify(list.slice(-20)), UpdatedAt: nowStr() });
+  return { success: true, attachments: list.slice(-20) };
+}
+
+function handleCaseShareCfgSave(body) {
+  var c = botCfg_('caseShare', {}) || {};
+  if (body.auto !== undefined) c.auto = body.auto === true;
+  if (body.useAi !== undefined) c.useAi = body.useAi === true;
+  if (body.audience !== undefined) {
+    var aud = botKbAudList_(botKbAudStore_(body.audience));
+    if (!aud.length) return { success: false, message: '至少要選一個（對外客服或員工助理）' };
+    c.audience = aud;
+  }
+  botCfgSet_('caseShare', c);
+  if (c.auto) {
+    try {
+      var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === 'caseShareTick'; });
+      if (!has) ScriptApp.newTrigger('caseShareTick').timeBased().everyDays(1).atHour(2).create();
+    } catch (e) {
+      // 排程建不起來（沒授權）就只能手動整理
+    }
+  }
+  return { success: true, config: caseShareCfg_() };
+}
+
+/** 客戶名稱（客戶資料表全部、加上案件的主要 / 終端客戶）換成「某客戶」，送進知識庫前去識別化。 */
+function caseShareMask_(text, caseId) {
+  var names = [];
+  try {
+    sheetToObjects(SHEET_CUSTOMERS).rows.forEach(function (c) { names.push(String(c['CompanyName'] || '').trim()); });
+  } catch (e) {
+    // 沒有客戶表就只遮案件上的
+  }
+  var c = caseId ? findCase(caseId) : null;
+  if (c) {
+    names.push(String(c['CustomerName'] || '').trim(), String(c['EndCustomerName'] || '').trim());
+    text = cnMaskCustomers_(text, c, caseId);
+  }
+  names = names.filter(function (n, i, a) { return n.length >= 2 && a.indexOf(n) === i; }).sort(function (a, b) { return b.length - a.length; });
+  var esc = function (x) { return x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+  names.forEach(function (n) {
+    text = text.replace(new RegExp(esc(n), 'gi'), '某客戶');
+    var core = psCoreName_(n);
+    if (core && core.length >= 2 && core !== n) text = text.replace(new RegExp(esc(core), 'gi'), '某客戶');
+  });
+  return text
+    .split('【客戶】').join('某客戶')
+    .replace(/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '（Email）')
+    .replace(/(\+?886[-\s]?|0)\d{1,3}[-\s]?\d{3,4}[-\s]?\d{3,4}/g, '（電話）')
+    .replace(/(NT\$?|NTD|新?台幣|US\$|USD|\$)\s?\d[\d,]*(\.\d+)?\s*(元|萬)?|\d[\d,]*(\.\d+)?\s*(元|萬元)/gi, '（金額）');
+}
+
+function caseShareRawText_(r) {
+  var parts = [
+    ['案例', r['Title']], ['產業', r['Industry']], ['待測物件', r['TestObject']], ['遇到的問題', r['Problem']], ['解決方案', r['Solution']],
+    ['用到的相機 / 鏡頭 / 光源 / 軟體', r['Hardware']], ['成果', r['Result']], ['補充', r['Notes']],
+  ].filter(function (x) { return String(x[1] || '').trim(); });
+  return parts.map(function (x) { return x[0] + '：' + String(x[1]).trim(); }).join('\n');
+}
+
+var CASE_SHARE_AI_SYSTEM = [
+  '你是 AOI（自動光學檢測）公司的知識整理員，使用繁體中文（台灣用語）。',
+  '把一筆業務 / FAE 的案例整理成給客服機器人與員工助理查的知識：',
+  '1. 第一行寫「適用情境：」一句話說明遇到什麼情況可以參考這個案例。',
+  '2. 接著用「問題」「解法」「用到的設備」「成果」「注意事項」幾段條列整理。',
+  '3. 只根據提供的內容，不可編造數字、型號、客戶名稱；資料裡的「某客戶」維持原樣。',
+  '只輸出整理好的內容，不要加前言。',
+].join('\n');
+
+/**
+ * 把「待整理」的案例整理進知識庫：去識別化 → （開了 AI 就請 AI 整理成知識）→ 寫進 BotKnowledge（每筆案例一份文件，key = caseshare-編號）。
+ * ids 有給就只整理這些；沒給就整理全部待整理的（一次最多 20 筆）。
+ */
+function caseShareRun_(ids, who) {
+  extEnsure_();
+  var cfg = caseShareCfg_();
+  var want = Array.isArray(ids) && ids.length ? ids.map(Number) : null;
+  var rows = sheetToObjects(SHEET_CASE_SHARES).rows.map(function (r, i) { return { rowIndex: i + 2, r: r }; }).filter(function (x) {
+    var st = String(x.r['Status'] || '');
+    return want ? want.indexOf(Number(x.r['ID'])) > -1 && st !== 'skip' && st !== 'draft' : st === 'ready';
+  }).slice(0, 20);
+  var results = [];
+  rows.forEach(function (x) {
+    var r = x.r;
+    var id = Number(r['ID']);
+    var cid = String(r['CaseID'] || '');
+    var raw = caseShareMask_(caseShareRawText_(r), cid);
+    var text = raw;
+    var aiNote = '';
+    if (cfg.useAi) {
+      try {
+        text = caseShareMask_(cnCallAi_(CASE_SHARE_AI_SYSTEM, raw, 3000).text, cid);
+      } catch (e) {
+        aiNote = 'AI 整理失敗，改用原文：' + botClip_(e.message, 100);
+        text = raw;
+      }
+    }
+    var key = 'caseshare-' + id;
+    var title = '案例：' + caseShareMask_(String(r['Title'] || r['TestObject'] || '解決方案'), cid);
+    var save = handleBotKbDocSave({ key: key, title: title.slice(0, 100), chunks: botChunkText_(text, 800).map(function (c) { return { content: c, overlap: 0 }; }), chunkSize: 800, bigCategory: '案例分享', topic: botClip_(r['Industry'], 60), notes: '案例 #' + id + '（' + String(r['OwnerName'] || r['Owner'] || '') + '）' + (aiNote ? '；' + aiNote : ''), audience: cfg.audience, isActive: true, uploadedBy: String(r['OwnerName'] || '') });
+    if (save.success) {
+      updateRowFields(SHEET_CASE_SHARES, x.rowIndex, { Status: 'rag', RagAt: nowStr(), RagKey: key });
+      results.push({ id: id, ok: true, chunks: save.count, aiNote: aiNote });
+    } else {
+      results.push({ id: id, ok: false, message: save.message });
+    }
+  });
+  var c = botCfg_('caseShare', {}) || {};
+  c.lastRun = nowStr() + (who ? '（' + who + '）' : '');
+  botCfgSet_('caseShare', c);
+  return results;
+}
+
+function handleCaseShareToRag(body) {
+  var results = caseShareRun_(body.ids, body._user.displayName || body._user.username);
+  return { success: true, done: results.filter(function (r) { return r.ok; }).length, results: results };
+}
+
+/** 排程（每天凌晨 2 點）：開了「自動整理」才做。 */
+function caseShareTick() {
+  var cfg = caseShareCfg_();
+  if (!cfg.auto || cfg.audience.indexOf('cs') > -1) return; // 給對外客服的內容一定要有人手動整理（等於審核），不自動跑
+  caseShareRun_(null, '自動排程');
 }

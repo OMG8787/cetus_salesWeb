@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script src="theme.js?v=20261109b"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>發文管理 - AOI 業務系統</title>
+<link rel="stylesheet" href="style.css?v=20261204c" />
+<link rel="stylesheet" href="dark.css?v=20261109b" />
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
+<link rel="apple-touch-icon" href="img/icon-192.png" />
+</head>
+<body data-block="posts">
+
+<div id="loading-overlay" class="loading-overlay" style="display:none;">
+  <div class="loading-box"><div class="spinner"></div><div>處理中，請稍候...</div></div>
+</div>
+
+<header>
+  <h1>AOI 業務系統</h1>
+  <div><span id="current-user"></span><button onclick="logout()">登出</button></div>
+</header>
+<nav class="tabs tabs-grouped">
+  <button class="tab-btn nav-single" onclick="location.href='home.html'">首頁</button>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='products.html'">業務工具 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="products" onclick="location.href='products.html'">產品搜尋 / 詢價</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='calc.html'">選型計算</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='quote.html'">報價系統</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='cases.html'">案件與客戶 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="cases" onclick="location.href='cases.html'">案件管理</button>
+      <button class="tab-btn" data-block="casebank" onclick="location.href='casebank.html'">案例分享</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='customers.html'">客戶管理</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='namecards.html'">名片客戶專區</button>
+      <button class="tab-btn" data-block="prospects" onclick="location.href='prospects.html'">開發名單庫</button>
+      <button class="tab-btn" data-block="customers products" onclick="location.href='cloud.html'">雲端工作</button>
+      <button class="tab-btn" data-block="cases customers" onclick="location.href='schedule.html'">業務行事曆</button>
+    </div>
+  </div>
+  <div class="nav-group active-group">
+    <button class="nav-group-btn" onclick="location.href='evalreport.html'">檔案製作 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html'">評估報告（自由製作）</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='marketing.html'">行銷宣傳製作</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html?altplan=last'">客戶替代方案建議</button>
+      <button class="tab-btn" data-block="copy" onclick="location.href='copy.html'">文案製作</button>
+      <button class="tab-btn active" data-block="posts" onclick="location.href='posts.html'">發文管理</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" data-block="bot" onclick="location.href='bot.html'">BOT 設定 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="bot" data-bot-tab="overview" onclick="location.href='bot.html#overview'">總覽</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="cs" onclick="location.href='bot.html#cs'">客服設定</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="kb" onclick="location.href='bot.html#kb'">知識庫</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="web" onclick="location.href='bot.html#web'">網站客服視窗</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="talk" onclick="location.href='bot.html#talk'">對話與小編接手</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="leads" onclick="location.href='bot.html#leads'">聯繫名單</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="traffic" onclick="location.href='bot.html#traffic'">網站流量</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="test" onclick="location.href='bot.html#test'">測試聊天</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="staff" onclick="location.href='bot.html#staff'">員工助理</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="ai" onclick="location.href='bot.html#ai'">AI 模型</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="conn" onclick="location.href='bot.html#conn'">連線與設定</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='devices.html'">系統 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
+      <button class="tab-btn" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
+      <button class="tab-btn" onclick="location.href='manual.html'">📘 操作手冊</button>
+      <button class="tab-btn" onclick="location.href='api.html'">🔌 API 手冊</button>
+      <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
+      <button class="tab-btn admin-only" onclick="location.href='users.html'">帳號管理</button>
+    </div>
+  </div>
+</nav>
+
+<section class="tab-content wide">
+  <h2>發文管理</h2>
+  <div class="calc-hint">每個帳號各自的：發文網站按鈕、預計主題、未發文草稿、已排定與已發文都只有你自己看得到。另一個 AI 可以用你的 <a href="profile.html">API 金鑰</a> 讀取「給 AI 的提示詞」，寫好後再用 API 把文章傳回來。</div>
+
+  <div class="home-card" style="margin-top:12px;">
+    <h3>🌐 我的發文網站 <button class="btn-mini" onclick="toggleSiteEditor()">管理網站</button></h3>
+    <div id="ps-site-btns" class="pst-site-btns"><span class="calc-hint">還沒有網站按鈕，按「管理網站」新增（例如 Threads、Facebook 粉專、部落格後台）。</span></div>
+    <div id="ps-site-editor" style="display:none;margin-top:10px;">
+      <div class="pst-row">
+        <input id="ps-site-name" placeholder="按鈕名稱，例如 Threads" style="max-width:180px;" />
+        <input id="ps-site-url" placeholder="網址，例如 https://www.threads.net/" style="flex:1;" />
+        <button onclick="saveSite()">新增</button>
+      </div>
+      <div id="ps-site-list" style="margin-top:6px;"></div>
+    </div>
+  </div>
+
+  <div class="home-card" style="margin-top:12px;">
+    <div class="pst-row" style="justify-content:space-between;">
+      <div id="ps-tabs" class="pst-tabs"></div>
+      <div><button onclick="openPost(0)">＋ 新增</button></div>
+    </div>
+    <input id="ps-q" placeholder="搜尋主題 / 標題 / 內文 / 關鍵字" oninput="renderPosts()" style="width:100%;margin-top:8px;" />
+    <div id="ps-list" style="margin-top:8px;"></div>
+  </div>
+
+  <details class="home-card" style="margin-top:12px;">
+    <summary><b>🧩 每篇共同設定（共同內容、結尾詞、SEO / GEO / AEO 規則）</b> <span class="calc-hint">AI 讀提示詞時會照這些寫</span></summary>
+    <div class="pst-cfg">
+      <label>每篇共同內容（例如公司簡介、聯絡方式）<textarea id="pc-common" rows="3"></textarea></label>
+      <label>結尾詞<textarea id="pc-ending" rows="2"></textarea></label>
+      <label>固定標籤（hashtag）<input id="pc-hashtags" placeholder="#AOI #機器視覺 #鑫堡" /></label>
+      <label>SEO 規則（搜尋引擎）<textarea id="pc-seo" rows="2"></textarea></label>
+      <label>GEO 規則（讓 ChatGPT、Gemini 等 AI 搜尋容易引用）<textarea id="pc-geo" rows="2"></textarea></label>
+      <label>AEO 規則（讓問答型搜尋直接拿到答案，例如 FAQ）<textarea id="pc-aeo" rows="2"></textarea></label>
+      <label>給 AI 的其他要求（語氣、字數、禁止事項）<textarea id="pc-ai" rows="2"></textarea></label>
+      <button onclick="saveCfg()">儲存共同設定</button>
+    </div>
+  </details>
+
+  <details class="home-card" style="margin-top:12px;">
+    <summary><b>🤖 給 AI 的提示詞</b> <span class="calc-hint">複製給另一個 AI，或讓它用 API 讀 <code>postBrief</code></span></summary>
+    <div style="margin-top:8px;">
+      <button onclick="loadBrief()">產生 / 更新提示詞</button>
+      <button class="btn-mini" onclick="copyText('ps-brief')">📋 複製</button>
+      <textarea id="ps-brief" rows="14" style="width:100%;margin-top:6px;" readonly></textarea>
+      <div class="calc-hint">AI 寫好後的回傳方式：POST <code>{"action":"postSaveMany","apiKey":"你的金鑰","posts":[...]}</code>（格式寫在提示詞最後）。用你的金鑰傳進來的文章，只會出現在你的發文管理。</div>
+    </div>
+  </details>
+
+  <div id="ps-modal" class="modal-overlay" style="display:none;">
+    <div class="modal-box" style="max-width:820px;">
+      <div class="modal-header"><h3 style="margin:0;" id="pe-title">文章</h3><button type="button" onclick="closePost()">關閉</button></div>
+      <div class="pst-grid">
+        <label>主題<input id="pe-topic" placeholder="例如：FAU 光纖端面檢測怎麼做" /></label>
+        <label>狀態
+          <select id="pe-status">
+            <option value="idea">預計主題（還沒有內容）</option>
+            <option value="draft">未發文草稿</option>
+            <option value="scheduled">已排定發文時間</option>
+            <option value="posted">已發文</option>
+          </select>
+        </label>
+        <label>標題<input id="pe-ttl" /></label>
+        <label>預計發文時間<input id="pe-plan" type="datetime-local" /></label>
+      </div>
+      <div class="pst-row" style="margin-top:6px;"><b>發到：</b><span id="pe-sites"></span></div>
+      <label style="display:block;margin-top:6px;">內文
+        <textarea id="pe-content" rows="12" style="width:100%;"></textarea>
+      </label>
+      <div class="pst-row">
+        <button class="btn-mini" onclick="applyCommon()">＋ 加上共同內容與結尾詞</button>
+        <button class="btn-mini" onclick="copyText('pe-content')">📋 複製內文</button>
+        <span id="pe-count" class="calc-hint"></span>
+      </div>
+      <details style="margin-top:8px;" open>
+        <summary><b>SEO / GEO / AEO</b></summary>
+        <div class="pst-grid">
+          <label>關鍵字（逗號分隔）<input id="pe-keywords" /></label>
+          <label>網址代稱 slug<input id="pe-slug" placeholder="fau-endface-inspection" /></label>
+          <label>SEO 標題<input id="pe-metatitle" /></label>
+          <label>Meta 描述<input id="pe-metadesc" /></label>
+        </div>
+        <label style="display:block;">GEO 重點（摘要、引用來源、品牌／型號）<textarea id="pe-geo" rows="2" style="width:100%;"></textarea></label>
+        <label style="display:block;">AEO 常見問答（一行一題：問題｜答案）<textarea id="pe-faq" rows="4" style="width:100%;" placeholder="FAU 端面可以用 AOI 檢測嗎？｜可以，用同軸光拍端面…"></textarea></label>
+      </details>
+      <div class="pst-grid" style="margin-top:6px;">
+        <label>發文網址（發出後貼上）<input id="pe-posturl" placeholder="https://…" /></label>
+        <label>備註<input id="pe-notes" /></label>
+      </div>
+      <div style="margin-top:10px;" class="pst-row">
+        <button onclick="savePost()">儲存</button>
+        <button class="btn-mini" style="background:#27ae60;" onclick="markPosted()">✅ 標記已發文</button>
+        <button class="btn-mini" style="background:#c0392b;" id="pe-del" onclick="deletePost()">刪除</button>
+        <span id="pe-msg" class="calc-hint"></span>
+      </div>
+    </div>
+  </div>
+</section>
+
+<style>
+.pst-site-btns { display:flex; flex-wrap:wrap; gap:8px; margin-top:6px; }
+.pst-site-btns a { padding:8px 14px; border-radius:8px; background:#2c5aa0; color:#fff; text-decoration:none; font-weight:600; }
+.pst-row { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.pst-tabs button { margin-right:4px; background:rgba(127,140,160,.18); color:inherit; border:none; padding:6px 10px; border-radius:6px; cursor:pointer; }
+.pst-tabs button.on { background:#2c5aa0; color:#fff; }
+.pst-item { border:1px solid rgba(127,140,160,.35); border-radius:8px; padding:8px 10px; margin-bottom:8px; }
+.pst-item .meta { font-size:12px; opacity:.75; }
+.pst-item .chip { display:inline-block; font-size:12px; padding:1px 6px; border-radius:10px; background:rgba(44,90,160,.22); color:inherit; margin-right:4px; }
+.pst-grid { display:grid; grid-template-columns:1fr 1fr; gap:6px 12px; }
+.pst-grid label, .pst-cfg label { display:block; }
+.pst-grid input, .pst-grid select, .pst-cfg input, .pst-cfg textarea { width:100%; box-sizing:border-box; }
+@media (max-width: 700px) { .pst-grid { grid-template-columns:1fr; } }
+</style>
+
+<script src="config.js?v=20261217a"></script>
+<script src="demo.js?v=20261217a"></script>
+<script src="common.js?v=20261217a"></script>
+<script src="assistant.js?v=20261109b"></script>
+<script src="alerts.js?v=20261112d"></script>
+<script src="posts.js?v=20261217a"></script>
+</body>
+</html>

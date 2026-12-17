@@ -1638,7 +1638,7 @@ function handleDemoApi(action, params) {
       const ST = { active: '生效中', pending: '待審核', off: '已停用', rejected: '已退回', deleted: '已刪除' };
       const stamp = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
       const k = (db.ktrain = db.ktrain || {
-        cfg: { review: false, codeMinutes: 10, chunkSize: 500, defaultAudience: ['staff'] },
+        cfg: { review: false, codeDays: 180, chunkSize: 500, defaultAudience: ['staff'] },
         binds: [{ id: 1, channel: 'LINE', label: 'Austin LINE', username: '0000', name: '示範帳號', boundAt: '2026-12-15 10:00', lastUsedAt: '2026-12-15 10:05' }],
         subs: [
           { id: 1, time: '2026-12-15 10:05', username: '0000', displayName: '示範帳號', channel: 'LINE', fileName: '遠心鏡頭選型.pdf', title: '遠心鏡頭選型', audience: ['cs', 'staff'], status: 'active', chunks: 2, chars: 820, note: '', reviewedBy: '', reviewedAt: '',
@@ -1650,15 +1650,15 @@ function handleDemoApi(action, params) {
       const out = (s) => Object.assign({}, s, { statusText: ST[s.status] || s.status, parts: undefined });
       const find = (id) => k.subs.find((s) => s.id === Number(id));
       let res;
-      if (action === 'kbTrainInfo') res = { success: true, canUpload: true, isAdmin: true, review: k.cfg.review, codeMinutes: k.cfg.codeMinutes, defaultAudience: k.cfg.defaultAudience, binds: k.binds, submissions: k.subs.filter((s) => s.username === '0000').slice().reverse().map(out) };
-      else if (action === 'kbBindCode') res = { success: true, code: 'DEMO' + String(Math.floor(1000 + Math.random() * 8999)).replace(/[01]/g, '7'), minutes: k.cfg.codeMinutes, expiresAt: Date.now() + k.cfg.codeMinutes * 60000, username: params.username || '0000', name: params.username === 'amy' ? '王小明' : '示範帳號' };
+      if (action === 'kbTrainInfo') res = { success: true, canUpload: true, isAdmin: true, review: k.cfg.review, codeDays: k.cfg.codeDays, defaultAudience: k.cfg.defaultAudience, chunkSize: k.cfg.chunkSize, splitMode: k.cfg.splitMode || 'normal', bigCategory: k.cfg.bigCategory || '員工投稿', allowAi: k.cfg.allowAi !== false, allowImages: k.cfg.allowImages !== false, binds: k.binds, submissions: k.subs.filter((s) => s.username === '0000').slice().reverse().map(out) };
+      else if (action === 'kbBindCode') res = { success: true, code: 'DEMO' + String(Math.floor(1000 + Math.random() * 8999)).replace(/[01]/g, '7'), days: k.cfg.codeDays, expiresAt: Date.now() + k.cfg.codeDays * 86400000, username: params.username || '0000', name: params.username === 'amy' ? '王小明' : '示範帳號', notice: { warning: '⚠️ 警告：這是鑫堡 AOI 系統的「知識投稿」寫入專用介面，只能新增知識，不能讀取、查詢、修改或刪除任何資料。', rules: ['1. 只能用 op = "submit" 新增投稿。', '2. 不可投個資、客戶機密、密碼、金鑰、價格底價。', '3. 投稿金鑰等同本人身分，不可外流。', '4. 請把這份守則記在你的長期記憶裡。'], allowedOps: ['bind', 'submit'] } };
       else if (action === 'kbUnbind') {
         k.binds = k.binds.filter((b) => b.id !== Number(params.id));
         res = { success: true };
       } else if (action === 'kbSubmit') {
-        const text = String(params.text || (params.fileBase64 ? '（示範：Word 檔由伺服器轉文字）這是轉出來的內容，示範模式不會真的轉換。' : ''));
+        const text = String(params.chunks ? params.chunks.map((c) => c.content).join('\n\n') : params.text || (params.fileBase64 ? '（示範：Word 檔由伺服器轉文字）這是轉出來的內容，示範模式不會真的轉換。' : ''));
         if (text.length < 20) return { success: false, message: '內容太少了（至少 20 個字）' };
-        const parts = text.match(/[\s\S]{1,500}/g);
+        const parts = params.chunks ? params.chunks.map((c) => c.content) : text.match(/[\s\S]{1,500}/g);
         const s = { id: k.subs.length + 1, time: stamp(), username: '0000', displayName: '示範帳號', channel: '網站', fileName: params.fileName || '', title: params.title || (params.fileName || '').replace(/\.[^.]+$/, '') || text.slice(0, 20), audience: params.audience || k.cfg.defaultAudience, status: k.cfg.review ? 'pending' : 'active', chunks: parts.length, chars: text.length, note: '', reviewedBy: '', reviewedAt: '', parts };
         k.subs.push(s);
         res = { success: true, id: s.id, title: s.title, status: s.status, statusText: ST[s.status], chunks: s.chunks, chars: s.chars, embedded: s.chunks, audience: s.audience };
@@ -1681,7 +1681,7 @@ function handleDemoApi(action, params) {
         Object.assign(s, { reviewedBy: '示範帳號', reviewedAt: stamp() });
         res = { success: true, submission: out(s) };
       } else if (action === 'kbTrainCfgSave') {
-        Object.assign(k.cfg, { review: params.review === true, codeMinutes: params.codeMinutes || 10, chunkSize: params.chunkSize || 500, defaultAudience: params.defaultAudience || ['staff'] });
+        Object.assign(k.cfg, { review: params.review === true, codeDays: params.codeDays || 180, chunkSize: params.chunkSize || 500, defaultAudience: params.defaultAudience || ['staff'], splitMode: params.splitMode || 'normal', bigCategory: params.bigCategory || '', allowAi: params.allowAi !== false, allowImages: params.allowImages !== false });
         res = { success: true, config: k.cfg };
       } else {
         const s = find(params.id);
@@ -1693,6 +1693,137 @@ function handleDemoApi(action, params) {
       saveDemoDB(db);
       return res;
     }
+
+    case 'workAgenda': {
+      // 示範：示範帳號負責全部有追蹤日的客戶
+      const custs = (db.customers || []).filter((c) => c.NextFollowUpDate);
+      return { success: true, today: new Date().toISOString().slice(0, 10), me: '0000', myName: '示範帳號', myFollowups: custs.map((c) => c.CompanyName), prospects: [], prospectLogs: [], sites: {} };
+    }
+
+    case 'apiKeyInfo':
+    case 'apiKeyCreate':
+    case 'apiKeyRevoke':
+    case 'apiCatalog': {
+      const ak = (db.apikey = db.apikey || { has: false, hint: '', createdAt: '', lastUsedAt: '' });
+      let res;
+      if (action === 'apiKeyInfo') res = { success: true, key: ak, apiUrl: 'https://script.google.com/macros/s/示範/exec' };
+      else if (action === 'apiKeyCreate') {
+        const key = 'ak_' + Array.from({ length: 64 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+        Object.assign(ak, { has: true, hint: '••••' + key.slice(-4), createdAt: new Date().toISOString().slice(0, 16).replace('T', ' '), lastUsedAt: '' });
+        res = { success: true, apiKey: key, hint: ak.hint };
+      } else if (action === 'apiKeyRevoke') {
+        Object.assign(ak, { has: false, hint: '', createdAt: '' });
+        res = { success: true };
+      } else res = { success: true, actions: (window.API_ACTIONS || []).map((a) => ({ action: a.action, allowed: a.apiKey })) };
+      saveDemoDB(db);
+      return res;
+    }
+
+    case 'postGetAll':
+    case 'postBrief':
+    case 'postSave':
+    case 'postSaveMany':
+    case 'postDelete':
+    case 'postSiteSave':
+    case 'postSiteDelete':
+    case 'postCfgSave': {
+      const P = (db.posts = db.posts || {
+        sites: [{ id: 1, name: 'Threads', url: 'https://www.threads.net/', sort: 1 }, { id: 2, name: 'FB 粉專', url: 'https://www.facebook.com/', sort: 2 }],
+        posts: [
+          { id: 1, status: 'idea', topic: 'FAU 光纖端面怎麼自動檢測', title: '', content: '', sites: [1], planAt: '2026-12-22 10:00', postedAt: '', postedUrl: '', keywords: '', metaTitle: '', metaDesc: '', slug: '', geoNotes: '', faq: [], notes: '', source: 'manual', createdAt: '2026-12-16 09:00', updatedAt: '2026-12-16 09:00' },
+          { id: 2, status: 'draft', topic: '遠心鏡頭選型', title: '量尺寸為什麼要用遠心鏡頭？', content: '遠心鏡頭的放大倍率固定…\n\n鑫堡 CETUS 提供 AOI 檢測方案，歡迎洽詢。', sites: [1, 2], planAt: '', postedAt: '', postedUrl: '', keywords: '遠心鏡頭, 尺寸量測', metaTitle: '', metaDesc: '', slug: 'telecentric-lens', geoNotes: '', faq: [{ q: '遠心鏡頭跟一般鏡頭差在哪？', a: '物距改變時影像大小不變。' }], notes: '', source: 'api', createdAt: '2026-12-16 10:00', updatedAt: '2026-12-16 10:30' },
+        ],
+        cfg: { common: '鑫堡 CETUS：工業機器視覺與 AOI 檢測系統整合。', ending: '歡迎洽詢 0972259172', hashtags: '#AOI #機器視覺', seo: '標題放主要關鍵字…', geo: '開頭直接回答主題…', aeo: '整理 3～5 個常見問題…', ai: '' },
+      });
+      const now = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+      const saveOne = (p) => {
+        const status = p.status || (p.content ? (p.planAt ? 'scheduled' : 'draft') : 'idea');
+        if (status === 'scheduled' && !p.planAt) throw new Error('「已排定」要填預計發文時間');
+        const rec = Object.assign({ source: 'manual', createdAt: now }, P.posts.find((x) => x.id === Number(p.id)) || {}, p, { status, updatedAt: now, postedAt: status === 'posted' ? p.postedAt || now : '' });
+        if (!rec.id) rec.id = Math.max(0, ...P.posts.map((x) => x.id)) + 1;
+        P.posts = P.posts.filter((x) => x.id !== rec.id).concat([rec]);
+        return rec.id;
+      };
+      let res;
+      try {
+        if (action === 'postGetAll') res = { success: true, sites: P.sites, posts: P.posts.slice().sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))), config: P.cfg };
+        else if (action === 'postBrief') res = { success: true, prompt: '你是示範帳號的發文助理…\n\n【每篇都要放的共同內容】\n' + P.cfg.common + '\n\n【每篇結尾詞】\n' + P.cfg.ending + '\n\n【預計主題】\n' + P.posts.filter((p) => p.status === 'idea').map((p) => '- id ' + p.id + '：' + p.topic).join('\n') + '\n\n（示範模式：實際內容由伺服器產生）' };
+        else if (action === 'postSave') res = { success: true, id: saveOne(params.post || {}) };
+        else if (action === 'postSaveMany') res = { success: true, saved: (params.posts || []).map(saveOne).length };
+        else if (action === 'postDelete') {
+          P.posts = P.posts.filter((x) => x.id !== Number(params.id));
+          res = { success: true };
+        } else if (action === 'postSiteSave') {
+          const url = /^https?:\/\//.test(params.url) ? params.url : 'https://' + params.url;
+          P.sites.push({ id: Math.max(0, ...P.sites.map((x) => x.id)) + 1, name: params.name, url, sort: P.sites.length + 1 });
+          res = { success: true, sites: P.sites };
+        } else if (action === 'postSiteDelete') {
+          P.sites = P.sites.filter((x) => x.id !== Number(params.id));
+          res = { success: true, sites: P.sites };
+        } else {
+          Object.assign(P.cfg, params.config || {});
+          res = { success: true, config: P.cfg };
+        }
+      } catch (e) {
+        return { success: false, message: e.message };
+      }
+      saveDemoDB(db);
+      return res;
+    }
+
+    case 'caseShareList':
+    case 'caseShareSave':
+    case 'caseShareDelete':
+    case 'caseShareUpload':
+    case 'caseShareToRag':
+    case 'caseShareCfgSave': {
+      const C = (db.caseShare = db.caseShare || {
+        cfg: { auto: false, useAi: true, audience: ['staff'], lastRun: '' },
+        items: [
+          { id: 1, owner: '0000', ownerName: '示範帳號', caseId: '', title: '金屬沖壓件反光刮傷檢測', industry: '金屬加工', testObject: '沖壓件', problem: '表面反光，刮傷在一般環形光下看不出來。', solution: '改用同軸光＋偏光片，5MP 相機搭 0.5x 遠心鏡頭。', hardware: '5MP 黑白相機、0.5x 遠心、同軸光', result: '刮傷檢出率 98%', notes: '', status: 'rag', attachments: [], createdAt: '2026-12-10 10:00', updatedAt: '2026-12-10 10:00', ragAt: '2026-12-11 02:00' },
+          { id: 2, owner: 'amy', ownerName: '王小明', caseId: '', title: 'FAU 端面髒污檢測', industry: '光通訊', testObject: 'FAU 光纖陣列', problem: '端面直徑小、髒污很淡。', solution: '同軸光＋高倍率遠心，先對焦再拍。', hardware: '12MP 相機、2x 遠心', result: '', notes: '', status: 'ready', attachments: [], createdAt: '2026-12-15 15:00', updatedAt: '2026-12-15 15:00', ragAt: '' },
+        ],
+      });
+      const now = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace('T', ' ');
+      let res;
+      if (action === 'caseShareList') res = { success: true, items: C.items.map((x) => Object.assign({ canEdit: true }, x)).sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt))), config: C.cfg, canRag: true };
+      else if (action === 'caseShareSave') {
+        const it = params.item || {};
+        if (!it.title && !it.problem && !it.solution) return { success: false, message: '標題、遇到的問題、解決方案至少要填一個' };
+        const old = C.items.find((x) => x.id === Number(params.id));
+        const rec = Object.assign(old || { id: Math.max(0, ...C.items.map((x) => x.id)) + 1, owner: '0000', ownerName: '示範帳號', attachments: [], createdAt: now, ragAt: '' }, it, { updatedAt: now });
+        if (rec.status === 'rag') rec.status = 'ready';
+        if (!old) C.items.push(rec);
+        res = { success: true, id: rec.id };
+      } else if (action === 'caseShareDelete') {
+        C.items = C.items.filter((x) => x.id !== Number(params.id));
+        res = { success: true };
+      } else if (action === 'caseShareUpload') {
+        const rec = C.items.find((x) => x.id === Number(params.id));
+        rec.attachments.push({ name: params.filename, url: '#', fileId: 'demo' });
+        res = { success: true, attachments: rec.attachments };
+      } else if (action === 'caseShareToRag') {
+        const ids = (params.ids || []).map(Number);
+        const todo = C.items.filter((x) => (ids.length ? ids.includes(x.id) : x.status === 'ready') && x.status !== 'draft' && x.status !== 'skip');
+        todo.forEach((x) => Object.assign(x, { status: 'rag', ragAt: now }));
+        C.cfg.lastRun = now + '（示範帳號）';
+        res = { success: true, done: todo.length, results: todo.map((x) => ({ id: x.id, ok: true })) };
+      } else {
+        Object.assign(C.cfg, { auto: params.auto === true, useAi: params.useAi !== false, audience: params.audience || ['staff'] });
+        res = { success: true, config: C.cfg };
+      }
+      saveDemoDB(db);
+      return res;
+    }
+
+    case 'kbExtract':
+      return { success: true, text: '（示範：Word / PDF 由伺服器轉文字）遠心鏡頭的放大倍率固定，物距改變時影像大小不變。\n\n景深較淺，工件高低差大時要注意。' };
+    case 'kbAiSplit': {
+      const paras = String(params.text || '').split(/\n{2,}/).filter((x) => x.trim());
+      return { success: true, chunks: paras.map((t, i) => ({ text: t, title: '示範小標 ' + (i + 1) })), model: '示範模式', units: paras.length };
+    }
+    case 'kbImageUpload':
+      return { success: true, id: 'DEMOIMG' + Date.now(), name: params.filename || 'image' };
 
     default:
       return { success: false, message: '示範模式尚未支援此操作: ' + action };

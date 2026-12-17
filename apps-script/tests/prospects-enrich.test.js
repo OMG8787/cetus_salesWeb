@@ -213,7 +213,7 @@ ok(call('handleProspectStatus', {}).enrich.limit === 0, '每日上限設 0 = 不
 r = call('handleProspectEnrich', { items: [{ key: 'R:不存在', row: 3, name: '幽靈' }] });
 ok(r.results[0].status === 'error' && /找不到這筆名單/.test(r.results[0].note), '名單被刪 / 列號變了 → 該筆回報錯誤，不會寫到別家公司');
 ok(call('handleProspectEnrich', { items: [] }).success === false, '沒有要查的 → 拒絕');
-ok(ctx.permFor_('prospectEnrich')[1] === 'w' && ctx.permFor_('prospectEnrichPlan')[0] === 'customers', '權限：需要客戶區塊的編輯權');
+ok(ctx.permFor_('prospectEnrich')[1] === 'w' && ctx.permFor_('prospectEnrichPlan')[0] === 'prospects', '權限：需要開發名單區塊的編輯權');
 plan = call('handleProspectEnrichPlan', { keys: [q0.rows[0].Key, 'R:A1'], onlyNew: false });
 ok(plan.items.length === 1 && plan.items[0].name === '琮允五金行', '勾選模式（keys）：略過拒絕聯絡者');
 ok(call('handleProspectEnrichPlan', { filter: {}, limit: 99999 }).items.length <= 500, '一次規劃最多 500 家');

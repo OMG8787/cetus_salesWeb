@@ -92,7 +92,7 @@ ok(!r.success && /太少/.test(r.message), '內容太短擋下');
 
 // ---- 綁定碼 → LINE 綁定 → LINE 投稿 ----
 r = call('handleKbBindCode', {}, 'amy');
-ok(r.success && /^[A-Z2-9]{8}$/.test(r.code) && r.minutes === 10, '產生 8 碼綁定碼，預設 10 分鐘');
+ok(r.success && /^[A-Z2-9]{8}$/.test(r.code) && r.days === 180 && r.expiresAt - Date.now() > 179 * 86400000, '產生 8 碼綁定碼，預設 180 天');
 const code1 = r.code;
 ok(bot(csKey, 'kbStatus', LINE).data.bound === false, '還沒綁定');
 r = bot(stKey, 'kbSubmit', LINE, { text: TEXT });
@@ -126,12 +126,27 @@ const code3 = call('handleKbBindCode', {}, 'amy').code;
 r = bot(stKey, 'kbBind', LINE2, { code: code3 });
 ok(!r.success && /太多次/.test(r.message), '同一個編號一小時錯 10 次就鎖住（連正確的也擋）');
 
+// ---- 綁定碼存在指令碼屬性（快取只能存 6 小時）：重新產生舊的作廢、過期擋下 ----
+const codeOld = call('handleKbBindCode', {}, 'amy').code;
+const codeNew = call('handleKbBindCode', {}, 'amy').code;
+ok(!bot(stKey, 'kbBind', 'U' + 'e'.repeat(32), { code: codeOld }).success, '同一個人重新產生，舊的綁定碼作廢');
+const P = ctx.PropertiesService.getScriptProperties();
+const codes = JSON.parse(P.getProperty('KT_CODES'));
+ok(Object.keys(codes).length >= 1 && !JSON.stringify(codes).includes(codeNew), '指令碼屬性只存雜湊值，不存綁定碼本身');
+Object.keys(codes).forEach((h) => (codes[h].exp = Date.now() - 1000));
+P.setProperty('KT_CODES', JSON.stringify(codes));
+r = bot(stKey, 'kbBind', 'U' + 'e'.repeat(32), { code: codeNew });
+ok(!r.success && /錯誤或已過期/.test(r.message), '過期的綁定碼擋下');
+ok(call('handleKbTrainCfgSave', { codeDays: 30 }, 'admin1').success && call('handleKbBindCode', {}, 'amy').days === 30, '管理員可以改有效天數');
+call('handleKbTrainCfgSave', { codeDays: 180 }, 'admin1');
+
 // ---- 管理員代產生綁定碼 ----
 ok(!call('handleKbBindCode', { username: 'admin1' }, 'amy').success, '一般人不能幫別人產生');
 r = call('handleKbBindCode', { username: 'bob' });
 ok(!r.success && /可投稿/.test(r.message), '對方沒有投稿權限就不能代產生');
 r = call('handleKbBindCode', { username: 'amy' });
 ok(r.success && r.name === 'amy名', '系統管理員可以代產生');
+ok(r.notice && /警告/.test(r.notice.warning) && r.notice.rules.length >= 5, '產生綁定碼時附上 API 使用守則（前端組提示詞用）');
 
 // ---- API（員工自己的 agent）----
 r = ctx.handleKbApi({ op: 'bind', code: r.code, label: 'Amy 的 Muse' });
@@ -141,8 +156,14 @@ ok(!ctx.sheetToObjects('KbBinds').rows.some((b) => String(b.TokenHash).indexOf(t
 ok(!ctx.handleKbApi({ op: 'submit', token: 'kt_wrong', text: TEXT }).success, '金鑰錯誤擋下');
 r = ctx.handleKbApi({ op: 'submit', token: tok, text: TEXT + '\n\nAPI 投稿內容。', title: 'API 投稿' });
 ok(r.success && r.status === 'active' && JSON.stringify(r.audience) === '["staff"]', 'API 投稿成功，沒指定對象用預設（只給員工助理）');
-ok(ctx.handleKbApi({ op: 'list', token: tok }).submissions.some((s) => s.title === 'API 投稿' && s.channel === 'API'), 'API 可以查自己的投稿');
-ok(ctx.handleKbApi({ op: 'status', token: tok }).name === 'amy名', 'API 查綁定狀態');
+ok(r.notice && /警告/.test(r.notice.warning) && r.notice.rules.length >= 5 && JSON.stringify(r.notice.allowedOps) === '["bind","submit"]', 'API 成功回應附警告與使用守則');
+['list', 'status', 'update', 'delete', ''].forEach((op) => {
+  const x = ctx.handleKbApi({ op, token: tok });
+  ok(!x.success && x.code === 'KB_WRITE_ONLY' && !x.submissions && x.notice, 'API 只能新增：' + (op || '空白') + ' 被拒絕且附守則');
+});
+const wrong = ctx.handleKbApi({ op: 'submit', token: 'kt_wrong', text: TEXT });
+ok(!wrong.success && wrong.notice, '金鑰錯誤的回應也附守則');
+ok(ctx.handleKbApi({ op: 'bind', code: 'XXXXXXXX' }).notice, '綁定失敗也附守則');
 const apiBind = call('handleKbTrainInfo', {}, 'amy').binds.find((b) => b.channel === 'API');
 ok(apiBind && call('handleKbUnbind', { id: apiBind.id }).success, '系統管理員可以解除任何人的 API 金鑰');
 ok(!ctx.handleKbApi({ op: 'submit', token: tok, text: TEXT }).success, '解除後金鑰立刻失效');

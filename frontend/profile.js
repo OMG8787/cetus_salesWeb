@@ -80,4 +80,44 @@ window.addEventListener('DOMContentLoaded', async () => {
   applyAdminOnlyVisibility();
   await loadProfile();
   if (sessionStorage.getItem('mustChange') === '1') showForceMode();
+  else loadApiKey();
 });
+
+
+// ---- 我的 API 金鑰 ----
+async function loadApiKey() {
+  const r = await callApi('apiKeyInfo', {}, { silent: true });
+  const box = document.getElementById('ak-state');
+  if (!r || !r.success) {
+    box.textContent = (r && r.message) || '讀取失敗';
+    return;
+  }
+  const k = r.key || {};
+  box.innerHTML = k.has
+    ? `目前有一把金鑰（${htmlEsc(k.hint)}），${htmlEsc(k.createdAt)} 產生，最後使用：${htmlEsc(k.lastUsedAt || '還沒用過')}`
+    : '目前沒有 API 金鑰。';
+  if (r.apiUrl) box.innerHTML += `<br />API 網址：<code>${htmlEsc(r.apiUrl)}</code>`;
+}
+
+async function createApiKey() {
+  if (!confirm('產生新的 API 金鑰？如果已經有一把，舊的會立刻失效（用舊金鑰的 AI／程式要換新的）。')) return;
+  const r = await callApi('apiKeyCreate', {});
+  if (!r.success) return alert(r.message);
+  document.getElementById('ak-key').textContent = r.apiKey;
+  document.getElementById('ak-new').style.display = '';
+  loadApiKey();
+}
+
+function copyApiKey() {
+  const t = document.getElementById('ak-key').textContent;
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => alert('已複製'), () => prompt('請手動複製：', t));
+  else prompt('請手動複製：', t);
+}
+
+async function revokeApiKey() {
+  if (!confirm('停用 API 金鑰？用這把金鑰的 AI／程式會立刻無法呼叫。')) return;
+  const r = await callApi('apiKeyRevoke', {});
+  if (!r.success) return alert(r.message);
+  document.getElementById('ak-new').style.display = 'none';
+  loadApiKey();
+}

@@ -6,6 +6,24 @@
  * 客戶資料與案件資料跟「案件管理」共用同一份暫存（casesPageData），追蹤進度都記在客戶身上。
  */
 let schCustomers = [];
+// 「只看我負責的」：客戶追蹤看追蹤行程的擁有者，案件看業務 / FAE（2026-12-17：新帳號不該看到別人的追蹤）
+let schMine = null; // { follow: Set(公司名), names: [帳號, 顯示名稱] }；還沒載入是 null
+
+function schWho() {
+  const el = document.getElementById('sch-who');
+  return el ? el.value : 'all';
+}
+
+function schMyCustomer(c) {
+  if (schWho() === 'all') return true;
+  return !!schMine && schMine.follow.has(c.CompanyName);
+}
+
+function schMyCase(c) {
+  if (schWho() === 'all') return true;
+  if (!schMine) return false;
+  return schMine.names.some((n) => n && (String(c.Salesperson || '').trim() === n || String(c.FAE || '').trim() === n)) || schMine.follow.has(c.CustomerName);
+}
 let schCases = [];
 let schData = null; // 最近一次的 getCasesPageData 結果（存回暫存用）
 
@@ -158,6 +176,7 @@ function renderSchedule() {
   // ② 需要追蹤、但還沒有任何案件的客戶
   const noCase = schCustomers
     .filter((c) => {
+      if (!schMyCustomer(c)) return false;
       const d = daysUntil(c.NextFollowUpDate);
       if (d == null || d > limit) return false;
       if ((casesByCustomer[c.CompanyName] || []).length) return false;
@@ -174,13 +193,14 @@ function renderSchedule() {
       return Object.assign({}, c, { Urgency: c.Urgency || cust.Urgency || '中', NextFollowUpDate: cust.NextFollowUpDate || '', NextFollowUpTime: cust.NextFollowUpTime || '', _cust: cust });
     })
     .filter((c) => {
+      if (!schMyCase(c)) return false;
       if (urgencyFilter && c.Urgency !== urgencyFilter) return false;
       return matchKeyword([c.CaseID, c.CustomerName, c.Salesperson, c.FAE, c.ProductApplication]);
     })
     .sort(schSort);
 
   // 摘要
-  const allDue = schCustomers.filter((c) => daysUntil(c.NextFollowUpDate) != null);
+  const allDue = schCustomers.filter((c) => schMyCustomer(c) && daysUntil(c.NextFollowUpDate) != null);
   const overdue = allDue.filter((c) => daysUntil(c.NextFollowUpDate) < 0).length;
   const today = allDue.filter((c) => daysUntil(c.NextFollowUpDate) === 0).length;
   const soon = allDue.filter((c) => daysUntil(c.NextFollowUpDate) > 0 && daysUntil(c.NextFollowUpDate) <= 3).length;
@@ -534,7 +554,7 @@ window.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('rep-date').value = localTodayStr();
   document.getElementById('rep-date').addEventListener('change', loadDailyReport);
   document.getElementById('rep-mine').addEventListener('change', renderDailyReport);
-  ['sch-urgency', 'sch-sort'].forEach((id) => document.getElementById(id).addEventListener('change', renderSchedule));
+  ['sch-urgency', 'sch-sort', 'sch-who'].forEach((id) => document.getElementById(id).addEventListener('change', renderSchedule));
   document.getElementById('sch-range').addEventListener('change', () => {
     renderSchedule();
     loadAgenda();
@@ -622,6 +642,7 @@ async function loadAgenda() {
     callApi('calGetEvents', { from: today, to, scope: 'all' }, { silent: true }),
   ]);
   agProspects = a && a.success ? a.prospects || [] : [];
+  if (a && a.success) schMine = { follow: new Set(a.myFollowups || []), names: [a.me, a.myName].filter(Boolean) };
   agSites = a && a.success ? a.sites || {} : {};
   agTodos = t && t.success ? t.todos || [] : [];
   agEvents = ev && ev.success ? ev.events || [] : [];
@@ -675,6 +696,7 @@ function renderAgenda() {
       })
     );
   schCustomers.forEach((c) => {
+    if (!schMyCustomer(c)) return;
     const d = daysUntil(c.NextFollowUpDate);
     if (d == null || d > lim) return;
     const name = argAttr(c.CompanyName);

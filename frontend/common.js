@@ -232,14 +232,14 @@ function renderHeaderUser() {
 // 這裡只負責「畫面引導」：隱藏沒權限的選單、刪除按鈕、顯示唯讀提示；真正的檢查在伺服器，直接送請求也會被擋。
 // ------------------------------------------------------------
 const ROLE_LABELS = { admin: '系統管理員', editor: '編輯者', viewer: '查看', limited: '特定', sales: '業務（舊角色）', fae: '工程（舊角色）' };
-const ACCESS_BLOCKS = ['products', 'cases', 'customers', 'files', 'copy', 'bot'];
-const BLOCK_LABELS = { products: '產品與詢價', cases: '案件管理', customers: '客戶與行事曆', files: '檔案製作', copy: '文案製作', bot: 'BOT 設定' };
+const ACCESS_BLOCKS = ['products', 'cases', 'customers', 'files', 'copy', 'bot', 'prospects', 'casebank', 'posts'];
+const BLOCK_LABELS = { products: '產品與詢價', cases: '案件管理', customers: '客戶與行事曆', files: '檔案製作', copy: '文案製作', bot: 'BOT 設定', prospects: '開發名單', casebank: '案例分享', posts: '發文管理' };
 
 /** 沒有伺服器給的權限資料時（舊的登入階段），依角色推算。 */
 function accessFromRole(role) {
   const blocks = {};
   ACCESS_BLOCKS.forEach((b) => {
-    blocks[b] = role === 'admin' || role === 'editor' ? 'edit' : role === 'viewer' ? 'view' : role === 'sales' || role === 'fae' ? (b === 'bot' || b === 'copy' ? 'none' : 'edit') : 'none';
+    blocks[b] = role === 'admin' || role === 'editor' ? 'edit' : role === 'viewer' ? 'view' : role === 'sales' || role === 'fae' ? (b === 'bot' || b === 'copy' || b === 'posts' ? 'none' : 'edit') : 'none';
   });
   return { role, roleLabel: ROLE_LABELS[role] || role, blocks, canDelete: role === 'admin' || role === 'sales', isAdmin: role === 'admin' };
 }

@@ -16,11 +16,15 @@ let roleLabels = ROLE_LABELS;
 
 // 「特定」角色的快速套用範本
 const PERM_TEMPLATES = [
-  { name: '業務助理', perms: { products: 'view', cases: 'edit', customers: 'edit', files: 'edit' } },
+  { name: '業務', perms: { products: 'view', cases: 'edit', customers: 'edit', prospects: 'edit', casebank: 'edit', files: 'edit', posts: 'edit' } },
+  { name: '業務助理', perms: { products: 'view', cases: 'edit', customers: 'edit', prospects: 'view', casebank: 'view', files: 'edit' } },
+  { name: 'FAE', perms: { products: 'edit', cases: 'edit', customers: 'view', casebank: 'edit', files: 'edit' } },
   { name: '報價專員', perms: { products: 'edit', customers: 'view', cases: 'view', files: 'edit' } },
   { name: '客服小編', perms: { bot: 'edit', customers: 'view' } },
-  { name: '文案小編', perms: { copy: 'edit', files: 'view' } },
-  { name: '全部只查看', perms: { products: 'view', cases: 'view', customers: 'view', files: 'view', copy: 'view', bot: 'view' } },
+  { name: '文案小編', perms: { copy: 'edit', posts: 'edit', files: 'view' } },
+  { name: 'AI 助理帳號', perms: { posts: 'edit' } },
+  { name: '全部只查看', perms: { products: 'view', cases: 'view', customers: 'view', prospects: 'view', casebank: 'view', files: 'view', copy: 'view', posts: 'view', bot: 'view' } },
+  { name: '全部不開放', perms: {} },
 ];
 
 async function loadUsers() {
@@ -47,7 +51,7 @@ async function loadUsers() {
 function fillNewRoleSelect() {
   const sel = document.getElementById('user-role');
   if (sel.options.length) return;
-  sel.innerHTML = allRoles.map((r) => `<option value="${htmlEsc(r)}"${r === 'editor' ? ' selected' : ''}>${htmlEsc(roleLabels[r] || r)}</option>`).join('');
+  sel.innerHTML = allRoles.map((r) => `<option value="${htmlEsc(r)}"${r === 'limited' ? ' selected' : ''}>${htmlEsc(roleLabels[r] || r)}</option>`).join('');
   onNewRoleChange();
 }
 
@@ -55,9 +59,9 @@ function fillNewRoleSelect() {
 function permsEditorHtml(idPrefix, perms) {
   const rows = permBlocks
     .map((b) => {
-      const v = perms[b.key] || '';
+      const v = perms[b.key] === 'view' || perms[b.key] === 'edit' ? perms[b.key] : 'none';
       const radio = (val, label) => `<label class="u-perm-opt"><input type="radio" name="${idPrefix}-${b.key}" value="${val}" ${v === val ? 'checked' : ''} /> ${label}</label>`;
-      return `<div class="u-perm-row"><span class="u-perm-name">${htmlEsc(b.label)}</span>${radio('', '不開放')}${radio('view', '查看')}${radio('edit', '編輯')}</div>`;
+      return `<div class="u-perm-row"><span class="u-perm-name">${htmlEsc(b.label)}</span>${radio('none', '不開放')}${radio('view', '查看')}${radio('edit', '編輯')}</div>`;
     })
     .join('');
   const tpl = PERM_TEMPLATES.map((t, i) => `<button type="button" class="btn-mini" onclick="applyPermTemplate('${idPrefix}', ${i})">${htmlEsc(t.name)}</button>`).join(' ');
@@ -76,7 +80,7 @@ function readPermsFrom(idPrefix) {
 function applyPermTemplate(idPrefix, i) {
   const t = PERM_TEMPLATES[i];
   permBlocks.forEach((b) => {
-    const v = t.perms[b.key] || '';
+    const v = t.perms[b.key] || 'none';
     const el = document.querySelector(`input[name="${idPrefix}-${b.key}"][value="${v}"]`);
     if (el) el.checked = true;
   });
@@ -100,7 +104,7 @@ function permSummary(u) {
   if (u.Role === 'sales') return '舊角色：業務（可刪除客戶 / 案件等；不能用 BOT 設定、文案製作）';
   if (u.Role === 'fae') return '舊角色：工程（不能刪除；不能用 BOT 設定、文案製作）';
   const p = u.PermsObj || {};
-  const parts = permBlocks.filter((b) => p[b.key]).map((b) => `${b.label.replace(/（.*$/, '')}：${p[b.key] === 'edit' ? '編輯' : '查看'}`);
+  const parts = permBlocks.filter((b) => p[b.key] === 'view' || p[b.key] === 'edit').map((b) => `${b.label.replace(/（.*$/, '')}：${p[b.key] === 'edit' ? '編輯' : '查看'}`);
   return parts.length ? parts.join('、') : '<span style="color:#c0392b;">沒有開放任何功能</span>';
 }
 
@@ -116,7 +120,7 @@ function renderUsersTable() {
     const selfNote = (u.IsSelf ? ' <span class="memo-tag">你自己</span>' : '') + (u.ResetPending ? ' <span class="bot-badge warn" title="有人申請了忘記密碼、還沒處理（沒登記 Email 的要管理員重設密碼）">🔑 申請重設中</span>' : '') + (u.MustChange ? ' <span class="bot-badge" title="登入後必須先改密碼">待改密碼</span>' : '') + (u.Email ? '' : ' <span class="bot-badge" title="沒有登記 Email，忘記密碼時要由管理員處理">無 Email</span>');
     tr.innerHTML = `<td>${htmlEsc(u.Username)}${selfNote}</td><td>${htmlEsc(u.DisplayName || '')}</td>
       <td><select onchange="changeUserRole(${u.RowIndex}, this.value, ${nameArg})">${roleOptions}</select></td>
-      <td class="u-perm-sum">${permSummary(u)}${u.Role === 'limited' ? ` <button class="btn-mini" onclick="openPermModal(${u.RowIndex})">編輯權限</button>` : ''}</td>
+      <td class="u-perm-sum">${permSummary(u)}${u.Role === 'limited' ? ` <button class="btn-mini" onclick="openPermModal(${u.RowIndex})">編輯權限</button>` : ''}${u.HasApiKey ? ` <span title="這個帳號有 API 金鑰（${htmlEsc(u.ApiKeyHint || '')}），最後使用 ${htmlEsc(u.ApiLastAt || '—')}">🔑 API</span> <button class="btn-mini" onclick="revokeUserApiKey(${nameArg})">停用 API 金鑰</button>` : ''}</td>
       <td><label class="inline-check" title="可以把檔案投稿進機器人的知識庫（訓練機器人）"><input type="checkbox" ${u.Role === 'admin' || u.KbUpload === '是' ? 'checked' : ''} ${u.Role === 'admin' ? 'disabled' : ''} onchange="setKbUpload(${u.RowIndex}, this.checked, ${nameArg})" />${u.Role === 'admin' ? '（管理員）' : ''}</label></td>
       <td>
         <button onclick="resetPassword(${u.RowIndex}, ${nameArg})">重設密碼</button>
@@ -132,7 +136,7 @@ async function addUser() {
   const password = document.getElementById('user-password').value.trim();
   const role = document.getElementById('user-role').value;
   const perms = role === 'limited' ? readPermsFrom('np') : undefined;
-  if (role === 'limited' && !Object.keys(perms).length) return alert('「特定」角色至少要開放一個功能（選「查看」或「編輯」）');
+
   const result = await callApi('addUser', {
     username,
     displayName: document.getElementById('user-displayname').value.trim(),
@@ -199,7 +203,6 @@ function closePermModal() {
 
 async function savePermModal() {
   const perms = readPermsFrom('pm');
-  if (!Object.keys(perms).length) return alert('「特定」角色至少要開放一個功能（選「查看」或「編輯」）');
   const result = await callApi('updateUser', { rowIndex: permModalRow, fields: { Role: 'limited', Perms: perms } });
   if (!result.success) return alert(result.message);
   document.getElementById('perm-modal').style.display = 'none';
@@ -337,3 +340,13 @@ window.addEventListener('DOMContentLoaded', async () => {
   await loadUsers();
   bindEnterSubmit('#user-add-panel', addUser);
 });
+
+
+/** 系統管理員停用某個帳號的 API 金鑰（金鑰外流或人員離職時用）。 */
+async function revokeUserApiKey(name) {
+  if (!confirm(`停用「${name}」的 API 金鑰？用這把金鑰的 AI／程式會立刻無法呼叫。`)) return;
+  const u = allUsers.find((x) => (x.DisplayName || x.Username) === name || x.Username === name);
+  const r = await callApi('apiKeyRevoke', { username: u ? u.Username : name });
+  if (!r.success) return alert(r.message);
+  loadUsers();
+}

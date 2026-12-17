@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script src="theme.js?v=20261109b"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>操作手冊 - AOI 業務系統</title>
+<link rel="stylesheet" href="style.css?v=20261204c" />
+<link rel="stylesheet" href="dark.css?v=20261109b" />
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
+<link rel="apple-touch-icon" href="img/icon-192.png" />
+</head>
+<body>
+
+<div id="loading-overlay" class="loading-overlay" style="display:none;">
+  <div class="loading-box"><div class="spinner"></div><div>處理中，請稍候...</div></div>
+</div>
+
+<header>
+  <h1>AOI 業務系統</h1>
+  <div><span id="current-user"></span><button onclick="logout()">登出</button></div>
+</header>
+<nav class="tabs tabs-grouped">
+  <button class="tab-btn nav-single" onclick="location.href='home.html'">首頁</button>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='products.html'">業務工具 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="products" onclick="location.href='products.html'">產品搜尋 / 詢價</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='calc.html'">選型計算</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='quote.html'">報價系統</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='cases.html'">案件與客戶 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="cases" onclick="location.href='cases.html'">案件管理</button>
+      <button class="tab-btn" data-block="casebank" onclick="location.href='casebank.html'">案例分享</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='customers.html'">客戶管理</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='namecards.html'">名片客戶專區</button>
+      <button class="tab-btn" data-block="prospects" onclick="location.href='prospects.html'">開發名單庫</button>
+      <button class="tab-btn" data-block="customers products" onclick="location.href='cloud.html'">雲端工作</button>
+      <button class="tab-btn" data-block="cases customers" onclick="location.href='schedule.html'">業務行事曆</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='evalreport.html'">檔案製作 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html'">評估報告（自由製作）</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='marketing.html'">行銷宣傳製作</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html?altplan=last'">客戶替代方案建議</button>
+      <button class="tab-btn" data-block="copy" onclick="location.href='copy.html'">文案製作</button>
+      <button class="tab-btn" data-block="posts" onclick="location.href='posts.html'">發文管理</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" data-block="bot" onclick="location.href='bot.html'">BOT 設定 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="bot" data-bot-tab="overview" onclick="location.href='bot.html#overview'">總覽</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="cs" onclick="location.href='bot.html#cs'">客服設定</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="kb" onclick="location.href='bot.html#kb'">知識庫</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="web" onclick="location.href='bot.html#web'">網站客服視窗</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="talk" onclick="location.href='bot.html#talk'">對話與小編接手</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="leads" onclick="location.href='bot.html#leads'">聯繫名單</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="traffic" onclick="location.href='bot.html#traffic'">網站流量</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="test" onclick="location.href='bot.html#test'">測試聊天</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="staff" onclick="location.href='bot.html#staff'">員工助理</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="ai" onclick="location.href='bot.html#ai'">AI 模型</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="conn" onclick="location.href='bot.html#conn'">連線與設定</button>
+    </div>
+  </div>
+  <div class="nav-group active-group">
+    <button class="nav-group-btn" onclick="location.href='devices.html'">系統 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
+      <button class="tab-btn" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
+      <button class="tab-btn active" onclick="location.href='manual.html'">📘 操作手冊</button>
+      <button class="tab-btn" onclick="location.href='api.html'">🔌 API 手冊</button>
+      <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
+      <button class="tab-btn admin-only" onclick="location.href='users.html'">帳號管理</button>
+    </div>
+  </div>
+</nav>
+
+<section class="tab-content wide doc">
+  <h2>📘 網站操作手冊</h2>
+  <p class="calc-hint">AOI 業務系統每一頁的用途與操作。這頁不用登入也能看；登入後在「系統 → 📘 操作手冊」也找得到。程式呼叫請看 <a href="api.html">🔌 API 手冊</a>。</p>
+  <input id="mn-q" placeholder="搜尋手冊（例如：開發信、綁定碼、權限）" oninput="filterManual()" style="width:100%;margin:6px 0;" />
+  <nav class="doc-toc" id="mn-toc"></nav>
+
+  <div class="mn-sec" id="m-login"><h3>登入與帳號</h3>
+    <ul>
+      <li><b>登入</b>：輸入帳號密碼，勾「記住這台裝置」之後關掉網頁再開也不用重新登入。登出會一起清掉這台裝置的紀錄。</li>
+      <li><b>忘記密碼</b>：登入頁按「忘記密碼」，有登記 Email 的會收到 30 分鐘內有效的臨時密碼；沒有 Email 的會通知管理員，由管理員確認身分後重設。用臨時密碼登入後一定要先改密碼。</li>
+      <li><b>個人資料</b>（右上角名字）：改姓名、電話、Email、生日、密碼；產生自己的 <b>🔑 API 金鑰</b>（給其他 AI／程式用，見 API 手冊）。</li>
+      <li><b>新帳號</b>：系統管理員在「帳號管理」新增，預設角色是「特定」而且什麼都不開放（只能用首頁、個人行事曆、工作清單、備忘錄），要勾選開放的功能後才看得到對應的頁面與資料。</li>
+    </ul>
+  </div>
+
+  <div class="mn-sec" id="m-perm"><h3>權限：誰看得到什麼</h3>
+    <ul>
+      <li><b>系統管理員</b>：全部功能，只有他能刪除資料、管理帳號。</li>
+      <li><b>編輯者</b>：全部業務功能可新增修改，不能刪除。<b>查看</b>：全部業務功能只能看。</li>
+      <li><b>特定</b>：每個功能區塊各自選「不開放 / 查看 / 編輯」：產品與詢價、案件管理、客戶與行事曆、開發名單、案例分享、檔案製作、文案製作、發文管理、BOT 設定。沒開放的功能，選單直接隱藏、網址打進去也只會看到「沒有權限」，伺服器也會擋。</li>
+      <li>開發名單、案例分享、發文管理是 2026-12 新拆出來的區塊：舊帳號沒設定過的，分別沿用「客戶與行事曆」「案件管理」「文案製作」的等級。</li>
+      <li><b>個人資料只有自己看得到</b>：行事曆、工作清單、備忘錄（可自己選分享給誰）、發文管理、常用網站、常用型號、名片收件匣。</li>
+      <li>業務行事曆預設「只看我負責的」：客戶追蹤看是誰設定的追蹤、案件看業務 / FAE 是誰；要看全部可以切「全部同事」。</li>
+    </ul>
+  </div>
+
+  <div class="mn-sec" id="m-home"><h3>首頁</h3>
+    <ul>
+      <li>常用網站（一鍵開啟預設網站）、我的行事曆（今天 / 7 天 / 30 天）、工作清單小卡、常用型號、備忘錄（預設只有自己看，可分享給指定的人、群組或全部同事）。</li>
+      <li>右下角 🤖 智能助理：用聊天查客戶、案件、行程，交代記錄或修改（會先列出要改什麼，按確認才寫入）。</li>
+    </ul>
+  </div>
+
+  <div class="mn-sec" id="m-tools"><h3>業務工具</h3>
+    <ul>
+      <li><b>產品搜尋 / 詢價</b>：打字即時篩選；看上次報價、價格紀錄；產生詢價信（有供應商 Email 會建 Gmail 草稿）；☆ 加入常用型號；可勾選多個產品匯出或請 AI 寫上架文案（底價與供應商不會送給 AI）。</li>
+      <li><b>選型計算</b>：輸入檢測範圍、最小檢測精度（可選 ± / 只能多 / 只能少）、每特徵像素數、工作距離，系統算出所需解析度、推薦相機，再推薦 FA 或遠心鏡頭（含延伸環、實際視野、飛拍曝光時間）。可從案件的 CCD 需求帶入。</li>
+      <li><b>報價系統</b>：選產品、數量、客戶類型，自動算牌價與報價，輸出報價單（HTML / PDF / Word）。</li>
+    </ul>
+  </div>
+
+  <div class="mn-sec" id="m-cases"><h3>案件與客戶</h3>
+    <ul>
+      <li><b>案件管理</b>：建立案件（要先有客戶；軟體名稱＋待測物件＋產品應用＋客戶組成案件編號）、CCD 檢測需求、附件、需求單 / 評估單、結案（完成訂單會自動把客戶標成已交易）。點開案件有「🧭 案件進度與草稿助手」：記錄設備 / 客戶 / 軟體進度，AI 整理目前狀況，並幫你寫給設備商或客戶的 LINE / Email 草稿。</li>
+      <li><b>案例分享</b>：把案子的「問題、解法、用到的設備、成果」記成一筆案例，大家都看得到。狀態選「寫好了」的，系統會（每天凌晨或管理員手動）去掉客戶名稱、整理成知識放進機器人知識庫。只有建立的人或管理員能修改。</li>
+      <li><b>客戶管理</b>：客戶資料、多個聯絡窗口、聯繫紀錄、下次追蹤（會自動放進你自己的行事曆）、客戶分級（一般使用者 / 設備商，2～8 級）、自訂分類。</li>
+      <li><b>名片客戶專區</b>：LINE 傳名片照片給員工助理會自動辨識進收件匣；在這裡修正、登入成客戶（公司已是客戶就新增為聯絡窗口）或加入開發名單。</li>
+      <li><b>開發名單庫</b>：匯入大量潛在客戶（政府公開資料、展覽名錄、CSV），依來源 / 縣市 / 產業 / 狀態 / 類型篩選；找官網與聯絡方式；寫開發信（AI 依官網挑可配合的項目）→ 預覽後直接寄出（寄出不再跳二次確認；批次寄信仍會先顯示要寄幾封）；記聯繫紀錄與下次追蹤；一鍵轉客戶；不是客戶的可以「隱藏」，之後匯入也不會再加進來。</li>
+      <li><b>雲端工作</b>：手機也能按「雲端撈客戶」「更新價格信」，交給雲端 Claude 執行；價格信讀完會先放「待確認」，勾選確認才寫入底價。</li>
+      <li><b>業務行事曆</b>：今天要做的事（行程、客戶追蹤、陌生開發追蹤、工作）、未建案的追蹤客戶、進行中案件、工作日報（可直接複製）。上方「看誰的」預設只看我負責的。</li>
+    </ul>
+  </div>
+
+  <div class="mn-sec" id="m-files"><h3>檔案製作</h3>
+    <ul>
+      <li><b>評估報告（自由製作）</b>：區塊式編輯、帶入案件圖片、標註、匯出 PDF。<b>客戶替代方案建議</b>：同一套編輯器做替代方案。<b>行銷宣傳製作</b>：海報 / DM。</li>
+      <li><b>文案製作</b>：社群文案（Threads、IG、FB…）：選平台與主題 → 確認提示詞 → AI 產生；素材庫（人設、風格、固定結尾）；AI 會學你按喜歡的文案風格。</li>
+      <li><b>發文管理</b>（每個帳號自己的）：
+        <ol>
+          <li>「管理網站」新增常用的發文網站（Threads、粉專、部落格後台…），之後上面就有按鈕，按了開新分頁直接過去。</li>
+          <li>分頁：預計主題（還沒內容）→ 未發文草稿 → 已排定（有預計發文時間）→ 已發文。每篇可設 SEO（關鍵字、SEO 標題、Meta 描述、slug）、GEO 重點、AEO 常見問答。</li>
+          <li>「每篇共同設定」填共同內容、結尾詞、標籤與 SEO / GEO / AEO 規則；編輯文章時按「＋ 加上共同內容與結尾詞」一鍵加入。</li>
+          <li>「🤖 給 AI 的提示詞」：把共同設定＋預計主題整理成一份指示，複製給另一個 AI，或讓 AI 用你的 API 金鑰呼叫 <code>postBrief</code>；AI 寫好用 <code>postSaveMany</code> 傳回，就出現在這裡（只有你看得到）。發出後按「✅ 標記已發文」並貼上貼文網址。</li>
+        </ol>
+      </li>
+    </ul>
+  </div>
+
+  <div class="mn-sec" id="m-bot"><h3>BOT 設定（客服機器人、員工助理）</h3>
+    <ul>
+      <li><b>總覽 / 客服設定</b>：開關、歡迎詞、回覆風格、轉真人規則、服務時間、防濫用流量上限。</li>
+      <li><b>知識庫</b>：常見問答與文件（可讓 AI 切段）、每筆「給誰用」（對外客服 / 員工助理）、附圖、向量。</li>
+      <li><b>網站客服視窗 / 官網小機器人</b>：外觀、位置、選單；<b>對話與小編接手</b>：看對話、接手回覆、發表單；<b>聯繫名單</b>、<b>網站流量</b>、<b>測試聊天</b>。</li>
+      <li><b>員工助理</b>：LINE 員工成員開通與權限、長期記憶、每日早報、助理可做的事（寫入一律要本人確認）。</li>
+      <li><b>AI 模型</b>：多組 AI、多個模型與金鑰依序備援；<b>連線與設定</b>：Bot 金鑰、機器人網址、LINE 通知管理員。</li>
+    </ul>
+  </div>
+
+  <div class="mn-sec" id="m-train"><h3>知識投稿（訓練機器人）</h3>
+    <ul>
+      <li>帳號要有「可投稿」（帳號管理勾選；管理員本來就可以）。</li>
+      <li>上傳檔案（txt、md、csv、json、html、pdf、Word）或貼文字 → 選切段方式（一般 / 讓 AI 切 / 整份一段）→「👀 預覽段落」逐段修改小標、內容、刪除或合併 → 選給誰用、填分類 / 主題 / 備註、可附圖 → 送出。</li>
+      <li>綁定碼：在 LINE、網站視窗輸入「綁定 綁定碼」後就能直接傳檔投稿；自己的 agent 用綁定碼換投稿金鑰（只能新增）。綁定碼預設 180 天有效、只能用一次。「🤖 給 AI 的提示詞」可以幫同事產生完整提示詞。</li>
+      <li>管理員（BOT 設定權限）：審核開關、預設切段方式 / 字數 / 大分類 / 對象、是否開放 AI 切段與附圖；全部投稿的審核、停用、改對象、刪除。</li>
+    </ul>
+  </div>
+
+  <div class="mn-sec" id="m-sys"><h3>系統</h3>
+    <ul>
+      <li><b>登入紀錄</b>：目前登入中的裝置與歷程（管理員可強制登出）。</li>
+      <li><b>人員管理</b>（管理員）：業務 / FAE 名單、軟體名稱清單。</li>
+      <li><b>帳號管理</b>（管理員）：新增帳號、角色與功能權限（有快速套用範本：業務、業務助理、FAE、報價專員、客服小編、文案小編、AI 助理帳號…）、可投稿、重設密碼、停用某人的 API 金鑰、群組。</li>
+      <li><b>📘 操作手冊</b>（這頁）、<b>🔌 API 手冊</b>。</li>
+      <li>導覽列右邊「↻ 重撈資料」：清掉這台電腦的暫存、抓最新資料；「🗑 清空暫存」只清暫存。</li>
+    </ul>
+  </div>
+
+  <div class="mn-sec" id="m-faq"><h3>常見問題</h3>
+    <ul>
+      <li><b>改了設定但畫面沒變？</b>按「↻ 重撈資料」，或 Ctrl+F5 重新整理。新版網頁發布後第一次開也建議重新整理一次。</li>
+      <li><b>新同事看得到我的行事曆？</b>行程、工作、備忘錄預設只有自己看；業務行事曆預設只看自己負責的。新帳號預設什麼功能都不開放，管理員勾了才看得到客戶、案件等業務資料。</li>
+      <li><b>想讓 AI 幫我整理資料匯入？</b>個人資料產生 API 金鑰，把 API 手冊網址給 AI。</li>
+      <li><b>系統顯示「權限不足」？</b>請管理員到「帳號管理」幫你開對應的功能。</li>
+    </ul>
+  </div>
+</section>
+
+<style>
+.doc h3 { margin-top:22px; border-bottom:2px solid #2c5aa0; padding-bottom:4px; }
+.doc li { margin:4px 0; line-height:1.6; }
+.doc-toc a { margin-right:10px; white-space:nowrap; }
+</style>
+
+<script src="config.js?v=20261217a"></script>
+<script src="demo.js?v=20261217a"></script>
+<script src="common.js?v=20261217a"></script>
+<script src="manual.js?v=20261217a"></script>
+</body>
+</html>
