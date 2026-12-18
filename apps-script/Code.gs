@@ -16966,16 +16966,18 @@ function extRoutes_() {
   };
 }
 
-/** 新分頁、Users 的新欄位：還沒跑 setup 也會自動補（只做一次）。 */
+var EXT_SCHEMA_VER = '2'; // 2026-12-18：Users 加 ApiAccess、ApiKeyScope
+/** 新分頁、Users 的新欄位：還沒跑 setup 也會自動補（每個版本只做一次）。 */
 function extEnsure_() {
   var props = PropertiesService.getScriptProperties();
-  if (props.getProperty('EXT_SCHEMA') === '1') return;
+  // 版本號：每次新增欄位就加 1，已經部署過的也會重補一次（只設一次旗標的話，之後加的欄位永遠補不到）
+  if (props.getProperty('EXT_SCHEMA') === EXT_SCHEMA_VER) return;
   var ss = getDb_(false);
   var all = allSchemas_();
   Object.keys(extSchema_().schema).concat([SHEET_USERS]).forEach(function (n) {
     ensureSheet_(ss, n, all.schema[n], all.text[n] || [], []);
   });
-  props.setProperty('EXT_SCHEMA', '1');
+  props.setProperty('EXT_SCHEMA', EXT_SCHEMA_VER);
 }
 
 function extNextId_(sheetName) {
@@ -17173,7 +17175,9 @@ function handleApiAccessSave(body) {
   if (row < 0) return { success: false, message: '找不到這個帳號' };
   var value = body.access === null || body.access === undefined ? '' : JSON.stringify(apiAccessClean_(body.access));
   updateRowFields(SHEET_USERS, row, { ApiAccess: value });
-  return { success: true, access: apiAccessOf_(findUserRow_(target)) };
+  var saved = findUserRow_(target);
+  if (String(saved['ApiAccess'] || '') !== value) return { success: false, message: '存檔失敗：Users 分頁沒有 ApiAccess 欄位，請到 Apps Script 執行一次 setup 後再存' };
+  return { success: true, access: apiAccessOf_(saved) };
 }
 
 // ------------------------------------------------------------

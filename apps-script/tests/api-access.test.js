@@ -93,4 +93,18 @@ r = postQ({ action: 'changePassword' }, { apiKey: kq });
 ok(!r.success && /不開放用 API 金鑰/.test(r.message), '網址金鑰一樣不能做封鎖的動作');
 ok(!postQ({ action: 'getCustomers' }, {}).success && !postQ({ action: 'getCustomers' }).success, '沒帶任何金鑰照樣擋');
 
+// ---- 已部署過舊版（EXT_SCHEMA 旗標 = 1、Users 還沒有 ApiAccess 欄位）也要能存 ----
+{
+  const env2 = makeEnv({ files: [path.join(__dirname, '..', 'Code.gs')] });
+  const c2 = env2.ctx;
+  const users = c2.getSheet('Users');
+  const hdr = users.getRange(1, 1, 1, users.getLastColumn()).getValues()[0].filter((h) => h !== 'ApiAccess' && h !== 'ApiKeyScope');
+  users.rows = [hdr.slice()]; // 模擬舊版部署的 Users 分頁：沒有 ApiAccess、ApiKeyScope 兩欄
+  c2.appendObjectRow('Users', { Username: 'boss', PasswordHash: 'x', Role: 'admin' });
+  c2.appendObjectRow('Users', { Username: 'muse', PasswordHash: 'x', Role: 'limited' });
+  c2.PropertiesService.getScriptProperties().setProperty('EXT_SCHEMA', '1');
+  const sv = c2.handleApiAccessSave({ _user: { username: 'boss' }, username: 'muse', access: { on: true, level: 'write', blocks: [] } });
+  ok(sv.success && sv.access.on && sv.access.level === 'write', '舊版部署過（旗標 1）也會補欄位、存得進去');
+}
+
 console.log('api-access checks passed: ' + pass);
