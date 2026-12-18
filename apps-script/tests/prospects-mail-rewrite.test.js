@@ -7,6 +7,7 @@ const { makeEnv } = require('./gasmock');
 const SITES = {
   'https://www.a.com.tw/': '<body>甲視覺 AOI 檢測設備 sales@a.com.tw</body>',
   'https://www.b.com.tw/': '<body>乙自動化 自動化組裝設備 info@b.com.tw</body>',
+  'https://www.e.com.tw/': '<body>戊已寄 e@e.com.tw</body>',
 };
 let aiBody = '乙自動化團隊您好：\\n\\n我是鑫堡股份有限公司的 Austin，來信是希望合作。\\n\\n・運動控制\\n\\n期待合作，謝謝！';
 const prompts = [];
@@ -36,7 +37,7 @@ call('handleProspectImport', { source: 'T', rows: [
   { Name: '乙自動化股份有限公司', Website: 'https://www.b.com.tw', Email: 'info@b.com.tw', Type: '設備商' },
   { Name: '丙工業有限公司', Email: 'c@c.com.tw', Type: '一般使用者', Products: '鋁擠型' },
   { Name: '丁公司', Email: 'd@d.com.tw' },
-  { Name: '戊已寄有限公司', Email: 'e@e.com.tw', Website: 'https://www.b.com.tw' },
+  { Name: '戊已寄有限公司', Email: 'e@e.com.tw', Website: 'https://www.e.com.tw' },
 ] });
 const a = row('甲視覺');
 const b = row('乙自動化');

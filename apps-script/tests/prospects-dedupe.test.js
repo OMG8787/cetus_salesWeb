@@ -77,4 +77,17 @@ ok(w.prospects.length === 1 && w.prospects[0].IsCustomer === '老客戶精密股
 ok(ctx.psNameKey_('台灣 名稱客戶有限公司') === ctx.psNameKey_('臺灣名稱客戶(股)公司') || ctx.psNameKey_('臺灣名稱客戶有限公司') === ctx.psNameKey_('台灣名稱客戶有限公司'), '名稱比對：台 / 臺、空白、字尾');
 ok(ctx.permFor_('prospectImportCheck')[1] === 'w', '權限：需要編輯權');
 
+// ---- 用官網網域比對：同一家英文名、中文名各匯入一次（2026-12-18 小奧每日搜尋用英文名重複匯入了 4 家）----
+r = call('handleProspectImportCheck', { rows: [
+  { Name: 'GPM Corporation', Website: 'https://gpmcorp.com.tw/en/' }, // 網域相同、沒統編 → 已存在（公司名稱不同，列為差異）
+  { Name: 'FUTAIYI AUTOMATION', Website: 'http://shop.futaiyi.com' }, // 子網域也算同一家
+  { Name: 'Other GPM', TaxId: '55556666', Website: 'https://www.gpmcorp.com.tw' }, // 統編不同 → 不同公司
+  { Name: 'Facebook 粉專公司', Website: 'https://www.facebook.com/abc' }, // 社群網站不算
+] });
+ok(r.results.map((x) => x.status).join() === 'diff,diff,new,new', '網域比對：' + r.results.map((x) => x.status).join());
+const before = call('handleProspectQuery', {}).all;
+r = call('handleProspectImport', { source: '英文名', rows: [{ Name: 'GPM Corporation', Website: 'https://gpmcorp.com.tw/en/', Type: '一般客戶' }] });
+ok(r.added === 0 && call('handleProspectQuery', {}).all === before, '網域相同不會新增第二筆');
+ok(ctx.psTypeOf_('一般客戶') === '一般使用者' && ctx.psTypeOf_('設備商') === '設備商', '類型「一般客戶」認得');
+
 console.log('prospects-dedupe checks passed:', pass);

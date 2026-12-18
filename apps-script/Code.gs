@@ -12648,6 +12648,24 @@ function psMergeInto_(ex, inc, update) {
 }
 
 // ---------- 匯入 ----------
+/** 官網比對用的網域（www 與子網域都去掉，例如 chs.chienshern.com.tw → chienshern.com.tw）；社群、黃頁、電商這類共用網站不算。 */
+function psSiteKey_(v) {
+  var host = psHost_(psNormalizeSite_(v));
+  return host ? psBaseDomain_(host) : '';
+}
+
+function psSiteMapAdd_(map, website, row, tax) {
+  var d = psSiteKey_(website);
+  if (d && !map[d]) map[d] = { row: row, tax: String(tax || '') };
+}
+
+/** 統編、登記編號、名稱都對不到時，用官網網域找同一家（兩邊都有統編但不同 = 不同公司，不算）。 */
+function psSiteMatch_(map, rec) {
+  var hit = map[psSiteKey_(rec.Website)];
+  if (!hit || (rec.TaxId && hit.tax && hit.tax !== rec.TaxId)) return 0;
+  return hit.row;
+}
+
 function handleProspectImport(body) {
   var rows = body.rows;
   if (!Array.isArray(rows) || !rows.length) return { success: false, message: '沒有要匯入的資料' };
@@ -12664,11 +12682,14 @@ function handleProspectImport(body) {
     var taxCol = psColVals_(sh, psCol_('TaxId'), n);
     var regCol = psColVals_(sh, psCol_('RegNo'), n);
     var nameCol = psColVals_(sh, psCol_('Name'), n);
+    var siteCol = psColVals_(sh, psCol_('Website'), n);
     var keyMap = {};
     var taxFirst = {};
     var taxNoReg = {};
     var nameMap = {}; // 沒有統編的資料用公司名稱比對（跟匯入前檢查一致）
+    var siteMap = {}; // 官網網域比對：同一家用英文名、中文名各匯入一次時抓得到
     for (var i = 0; i < n; i++) {
+      psSiteMapAdd_(siteMap, siteCol[i], i + 2, taxCol[i]);
       keyMap[keyCol[i]] = i + 2;
       var t = taxCol[i];
       if (t) {
@@ -12694,6 +12715,7 @@ function handleProspectImport(body) {
       var target = keyMap[rec.Key];
       if (!target && rec.TaxId) target = rec.RegNo ? taxNoReg[rec.TaxId] : taxFirst[rec.TaxId];
       if (!target && !rec.TaxId && !rec.RegNo) target = nameMap[psNameKey_(rec.Name)];
+      if (!target) target = psSiteMatch_(siteMap, rec);
       if (target) {
         steps.push({ row: target, rec: rec, isNew: false, forceUpdate: !!(o && o._update), unhide: !!(o && o._unhide) });
         return;
@@ -12702,6 +12724,7 @@ function handleProspectImport(body) {
       keyMap[rec.Key] = row;
       var nk1 = psNameKey_(rec.Name);
       if (nk1 && !nameMap[nk1]) nameMap[nk1] = row;
+      psSiteMapAdd_(siteMap, rec.Website, row, rec.TaxId);
       if (rec.TaxId) {
         if (!taxFirst[rec.TaxId]) taxFirst[rec.TaxId] = row;
         if (!rec.RegNo && !taxNoReg[rec.TaxId]) taxNoReg[rec.TaxId] = row;
@@ -14735,13 +14758,15 @@ function handleProspectImportCheck(body) {
   if (rows.length > PS_IMPORT_MAX) return { success: false, message: '一次最多檢查 ' + PS_IMPORT_MAX + ' 筆' };
   var sh = psSheet_(false);
   var n = sh ? Math.max(0, sh.getLastRow() - 1) : 0;
-  var keyMap = {}, taxFirst = {}, taxNoReg = {}, nameMap = {};
+  var keyMap = {}, taxFirst = {}, taxNoReg = {}, nameMap = {}, siteMap = {};
   if (n) {
     var keyCol = psColVals_(sh, 1, n);
     var taxCol = psColVals_(sh, psCol_('TaxId'), n);
     var regCol = psColVals_(sh, psCol_('RegNo'), n);
     var nameCol = psColVals_(sh, psCol_('Name'), n);
+    var siteCol = psColVals_(sh, psCol_('Website'), n);
     for (var i = 0; i < n; i++) {
+      psSiteMapAdd_(siteMap, siteCol[i], i + 2, taxCol[i]);
       keyMap[keyCol[i]] = i + 2;
       var t = taxCol[i];
       if (t) {
@@ -14772,6 +14797,7 @@ function handleProspectImportCheck(body) {
     var target = keyMap[rec.Key];
     if (!target && rec.TaxId) target = rec.RegNo ? taxNoReg[rec.TaxId] : taxFirst[rec.TaxId];
     if (!target && !rec.TaxId && !rec.RegNo) target = nameMap[psNameKey_(rec.Name)];
+    if (!target) target = psSiteMatch_(siteMap, rec);
     if (target) {
       plan.push({ i: idx, status: 'exist', row: target, rec: rec });
       need.push(target);
@@ -15143,7 +15169,7 @@ function psTypeOf_(v) {
   var s = String(v == null ? '' : v).trim();
   if (!s) return '';
   if (/設備|machine|maker|oem/i.test(s)) return '設備商';
-  if (/使用者|終端|用戶|end\s*user|user|工廠/i.test(s)) return '一般使用者';
+  if (/使用者|終端|用戶|客戶|end\s*user|user|工廠/i.test(s)) return '一般使用者';
   return '';
 }
 
