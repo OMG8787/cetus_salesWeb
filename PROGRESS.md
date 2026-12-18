@@ -236,3 +236,12 @@
 - 已做：API 手冊「📋 複製提示詞」；登入連錯 10 次暫停 15 分鐘（handleLogin＋login-throttle.test.js）；沒登入的手冊不顯示導覽列與動作一覽（common.js initPublicPage）；Users.ApiAccess／ApiKeyScope、apiAccessOf_／apiDeny_、apiAccessSave（帳號管理「API 權限」欄＋視窗）、個人資料選金鑰範圍；api-access.test.js 24 項。後端 50 個測試檔、工具 2 個全過；無頭 Edge 看過帳號管理與個人資料（Chrome 正在更新開不起來，9333 埠被佔）。
 - 改到既有行為：一般帳號 API 預設「不開放」（之前所有人都能產生金鑰）、已經有金鑰的非管理員帳號要管理員開放後才能用；管理員預設不含「🔐 帳號與系統管理」（之前金鑰可以呼叫 getUsers 等）。
 - 狀態：使用者已部署 Code.gs，已 commit＋push。待使用者實測：帳號管理「API 權限」、個人資料金鑰範圍、手冊未登入畫面。拆大檔待辦照舊。
+
+## 2026-12-18 API 權限修正、網域查重複、Claude 系統帳號
+- 修正：帳號「API 權限」存不進去。原因是 extEnsure_ 只補一次欄位，Users 一直沒有 ApiAccess / ApiKeyScope 欄位。現在改用版本號 EXT_SCHEMA_VER，並在存檔後讀回確認（424c781）。
+- 網址參數帶金鑰 `?apiKey=`（13b7d85，同事 Muse 要的）。
+- 開發名單匯入和匯入前檢查加上官網網域比對（英文名、中文名的同一家不會再匯入兩筆）；類型寫「一般客戶」會認成一般使用者（347eecf）。
+- Muse 用英文名匯入了 20 家（來源「小奧每日搜尋_20261218」）：其中 4 家重複（東佑達、錡鋒、鑫野、弘塑）已設成隱藏；10 家補上類型「一般使用者」；其餘 16 家和客戶比對過，沒有重複。
+- 使用者幫 Claude 開了系統帳號 `claude`，API 金鑰在 `.claude/aoi-api-key.txt`（已 gitignore）。
+- Code.gs 已部署，線上測試通過，全部已 push（d6e7bee）。
+- 待辦：9 個前端檔超過 800 行，要拆檔（需使用者同意，建議從 evalreport.js 開始）；calc.js 的黑角風險；Duet 方案 A；專案盤點索引要更新。
