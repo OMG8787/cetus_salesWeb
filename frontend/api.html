@@ -108,6 +108,7 @@
 
   <h3 id="format">2. 呼叫格式</h3>
   <p>一律 <b>POST</b>，內容是 JSON，帶 <code>action</code>（動作名稱）、<code>apiKey</code>（金鑰），其他參數直接放同一層。回應一定有 <code>success</code>；失敗時 <code>message</code> 是原因。</p>
+  <p class="calc-hint">AI 工具只能把金鑰放在網址或標頭時：後端讀不到 HTTP 標頭，請改放網址參數 <code>?apiKey=ak_…</code>（內容裡沒帶金鑰時才會用網址上的）。網址可能留在工具的紀錄裡，這種用法建議在個人資料把金鑰範圍選「只能讀取」，或請管理員把這個帳號的 API 權限開到最小需要；金鑰外流就馬上換新。</p>
   <pre class="doc-pre">curl -L -X POST "API網址" \
   -H "Content-Type: text/plain;charset=utf-8" \
   -d '{"action":"getCustomers","apiKey":"ak_你的金鑰"}'</pre>

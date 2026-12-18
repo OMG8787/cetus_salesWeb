@@ -80,4 +80,17 @@ ok(denied, '一般帳號不能設定 API 權限');
 const gu = ctx.handleGetUsers({ _user: { username: 'boss' } });
 ok(gu.apiBlocks.some((b) => b.key === 'admin') && gu.apiLevels.delete, '帳號管理拿得到功能區與等級清單');
 
+// ---- 金鑰放在網址參數（Apps Script 讀不到 HTTP 標頭，有些 AI 工具只能這樣帶）----
+setAcc('ed', { on: true, level: 'write', blocks: ['customers'] });
+const kq = key('ed');
+const postQ = (body, q) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) }, parameter: q }).s);
+ok(postQ({ action: 'getCustomers' }, { apiKey: kq }).success, '網址參數的金鑰可以用');
+r = postQ({ action: 'addCustomer', companyName: 'Q公司' }, { apiKey: kq });
+ok(r.success, '網址金鑰一樣照帳號 API 權限（讀寫可以新增）');
+r = postQ({ action: 'getCustomers', apiKey: 'ak_' + 'b'.repeat(64) }, { apiKey: kq });
+ok(!r.success && /錯誤或已停用/.test(r.message), '內容裡有金鑰時以內容為準，不會被網址蓋掉');
+r = postQ({ action: 'changePassword' }, { apiKey: kq });
+ok(!r.success && /不開放用 API 金鑰/.test(r.message), '網址金鑰一樣不能做封鎖的動作');
+ok(!postQ({ action: 'getCustomers' }, {}).success && !postQ({ action: 'getCustomers' }).success, '沒帶任何金鑰照樣擋');
+
 console.log('api-access checks passed: ' + pass);

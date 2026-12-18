@@ -242,6 +242,9 @@ function doPost(e) {
   var result;
   try {
     var body = JSON.parse(e.postData.contents);
+    // 有些 AI 工具只能把金鑰放在網址（?apiKey=…），Apps Script 又讀不到 HTTP 標頭：內容裡沒帶登入 token 或金鑰時才用網址上的金鑰
+    var qKey = e.parameter && e.parameter.apiKey;
+    if (!body.token && !body.apiKey && qKey) body.apiKey = String(qKey);
     var route = getRoute_(body.action);
 
     if (!route) {

@@ -462,6 +462,7 @@ cd linebot && npm run typecheck && npm test   # 機器人伺服器：檢索 / �
 
 - 「個人資料 → 🔑 我的 API 金鑰」產生 `ak_…`（只顯示一次，系統只存雜湊）。呼叫：`POST` Apps Script 網址，`{ "action": "動作", "apiKey": "ak_…", ...參數 }`，權限＝這個帳號本人（跟登入網站一樣，伺服器照 `ACTION_PERM` 檢查）。
 - **每個帳號的 API 權限**（2026-12-17，參考瘋菓）：「帳號管理」每列的「API 權限 → 設定」，只有系統管理員能改（`apiAccessSave`，金鑰不能呼叫）。`Users.ApiAccess` = JSON `{ on, level, blocks }`：開放（關掉＝不能產生金鑰、已有金鑰立刻失效）、等級 `read`／`write`／`delete`、功能區（`PERM_BLOCKS` 九區＋`admin`＝🔐 帳號與系統管理；個人功能不用勾）。沒設定過：系統管理員開放、讀寫刪、不含 admin 區；其他帳號不開放。金鑰範圍 `Users.ApiKeyScope`（`all` 照帳號 API 權限／`read` 只能讀取），產生金鑰時在個人資料選。一次呼叫三關：`requirePermission_`（網站權限）→ `apiDeny_`（帳號 API 權限＋金鑰範圍）；`apiCatalog` 的 allowed 也照三關算。
+- 金鑰也可以放網址參數 `?apiKey=`（Apps Script 讀不到 HTTP 標頭；`doPost` 只在內容沒帶 token／apiKey 時採用，2026-12-18 同事的 Muse 要求）。
 - 不開放用金鑰呼叫：改密碼、登出、帳號管理、產生／停用金鑰、設定 API 權限、Bot 金鑰、雲端觸發設定（`API_BLOCKED`）。每帳號每分鐘 120 次、每小時 3,000 次。管理員可在「帳號管理」停用別人的金鑰。
 - 用某個帳號的金鑰寫進來的個人資料（發文管理、備忘錄、行事曆、工作清單）只有那個帳號看得到；要讓 AI 只碰特定功能，開一個「特定」角色的帳號給它。
 - 手冊：網站「系統 → 🔌 API 手冊」（`frontend/api.html`，不用登入也能看；沒登入不顯示導覽列與動作一覽，登入後的一覽由 apiCatalog 照帳號權限過濾；操作手冊同樣用 common.js `initPublicPage()`）；動作一覽由 `node tools/gen-api-doc.js` 從 Code.gs 產生（`frontend/api-actions.js`、`docs/API-actions.md`；說明文字在 `tools/api-desc.js`），新增後端動作後要重跑。
