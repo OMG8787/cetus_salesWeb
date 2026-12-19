@@ -254,4 +254,15 @@
   - 前端：apilog.html／apilog.js（導覽「系統 → 📜 API 紀錄」，用 sync-nav.py 補到 24 頁）；demo.js 加示範資料；README 檔案結構有登記；API 手冊動作一覽已重產。
 - 驗證：api-log.test.js 31 項；後端 51 個測試檔、工具 2 個全部通過；無頭 Chrome 在示範模式截圖看過頁面。
 - 改到既有行為：每次 API 呼叫多寫一列試算表（約多 0.1～0.3 秒）；網站本身（登入 token）的操作不受影響。
-- 狀態：等使用者貼 Code.gs、發新版本後實測，再 commit＋push。待辦照舊（拆大檔需同意、黑角風險、Duet A、盤點索引）。
+- 狀態（12-19 晚）：使用者已部署 Code.gs。用 claude 帳號實測：apiCatalog 記成「成功、回傳 234 筆、約 31 秒」；searchProducts 記成「被擋下：沒有開放產品與詢價」；非管理員只看到自己的紀錄，統計正確。已 commit 5518047 並 push。
+- 沒實測：「API 不能呼叫 clearApiLogs」沒有實際打（被本機安全檢查擋下）；有本機測試涵蓋。
+- 備註：claude 帳號目前 API 權限沒有「產品與詢價」，要讓它查產品，請使用者到「帳號管理 → API 權限」勾選。
+
+## 下次接手（2026-12-19 交接）
+- 目前沒有未完成的改動；工作目錄裡沒追蹤的 `Mail檔案(寄信用)/`、`kb-source/` 不可 commit；個資檔與金鑰檔（.claude/*.txt）也不可 commit。
+- 待辦（都要使用者同意才開始）：
+  1. 拆超過 800 行的前端檔，共 9 支（prospects.js 1913、demo.js 1891、evalreport.js 1726、bot.js 1570、common.js 1442 等）。建議從 evalreport.js 開始，一次拆一支，每支都跑測試、截圖比對畫面。
+  2. calc.js 黑角風險。
+  3. Duet 選項 A。
+  4. 重跑盤點索引（docs/PROJECT-INVENTORY.md），上次盤點之後已改過 100 多個檔。
+- 可以改進的地方（沒排進待辦）：apiCatalog 一次要 30 秒左右，原因是每個動作都逐一檢查權限，之後可以改成只讀一次帳號資料。
