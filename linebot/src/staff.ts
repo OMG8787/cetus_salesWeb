@@ -74,12 +74,32 @@ export function resetStaffKnowledgeCache(): void {
   kbCache = null;
 }
 
+/** 依 BOT 設定的搜尋流程查知識庫，回傳給 AI 看的參考資料（沒找到是空字串）。search_knowledge 工具與每句話的自動查詢共用。 */
+async function searchStaffKnowledge(uid: string, info: StaffInfo, query: string): Promise<string> {
+  const index = await staffKnowledge(uid, info.kbVer);
+  const search = { ...DEFAULT_SEARCH, ...info.search };
+  const result = await searchKnowledge(index, query, search, info.embedAi ? async (q) => (await embed(info.embedAi!, [q], "query"))[0] : undefined);
+  return formatHits(result.hits);
+}
+
+/** 每句話先自動查一次知識庫（記在助理紀錄）；查詢失敗不擋回覆，AI 照「沒有參考資料」處理 */
+async function autoKnowledge(uid: string, info: StaffInfo, text: string): Promise<string> {
+  try {
+    const [refs] = await Promise.all([searchStaffKnowledge(uid, info, text), gas.staffAudit(uid, "read", `自動搜尋知識庫：${text.slice(0, 80)}`)]);
+    return clip(refs);
+  } catch (error) {
+    console.warn("員工助理自動查知識庫失敗", (error as Error).message);
+    return "";
+  }
+}
+
 const clip = (text: string) => (text.length > MAX_RESULT_CHARS ? text.slice(0, MAX_RESULT_CHARS) + "…（資料太多，已截斷；請用更精確的條件再查）" : text);
 
 // ------------------------------------------------------------
 // 提示詞
 // ------------------------------------------------------------
-export function staffSystemPrompt(info: StaffInfo): string {
+/** refs：這句話自動查到的知識庫參考資料（空字串 = 沒找到；undefined = 不附這段） */
+export function staffSystemPrompt(info: StaffInfo, refs?: string): string {
   const t = nowLocal();
   const blocks = Object.entries(info.blocks ?? {})
     .filter(([k]) => BLOCK_NAMES[k])
@@ -94,7 +114,9 @@ export function staffSystemPrompt(info: StaffInfo): string {
     blocks ? `這位同事的權限：${blocks}。` : "",
     "",
     "【規則】",
-    "0. 公司知識庫（客服機器人回答客人用的常見問答、文件、公司資訊）用 search_knowledge 查；之前對話裡你自己說過的知識庫內容不算數（資料可能已經更新或刪除），每次都重新查；客服只看得到知識庫，同事除了知識庫還能查客戶、案件、產品等（依權限）。",
+    "0. 公司知識庫（客服機器人回答客人用的常見問答、文件、公司資訊）：系統已經先用同事這句話自動查過一次，結果在最後的【知識庫參考資料】；不夠時可以再用 search_knowledge 換關鍵字查。之前對話裡你自己說過的知識庫內容不算數（資料可能已經更新或刪除），只看這次查到的；客服只看得到知識庫，同事除了知識庫還能查客戶、案件、產品等（依權限）。",
+    "0-1. 知識庫優先：【知識庫參考資料】裡有跟問題相關的內容，就照它回答，並說明是「根據系統資料庫」；參考資料裡跟問題無關的段落當作沒有。知識庫沒有相關資料時，才用你自己的知識回答，並說明「知識庫沒有這項資料，以下是 AI 自己的判斷」（公司自己的資料照規則 1-1，不可自己補）。",
+    "0-2. 知識庫的答案跟你自己的知識或計算不一致時，不要自己選邊、不要只講其中一個，兩個都講清楚，例如：「根據系統資料庫，答案是 789；但 AI 計算是 579，請確認資料庫是否需要更正。」",
     "1. 客戶、案件、產品、行程等資料一律用工具查，不要憑印象回答，也不要編造任何客戶資料、電話、金額、規格、日期；工具查不到就老實說查不到。",
     "1-1. 公司自己的資料（地址、電話、統一編號、成立時間、人數、代理品牌、服務項目…）只能照 search_knowledge 這次查到的內容回答；沒查到就回答「知識庫裡沒有這項資料」，請同事補進知識庫，絕對不要憑你自己的記憶補數字。沒有真的呼叫過工具，就不能說「查了一下官網 / 資料庫」。",
     w.some((x) => x.startsWith("delete"))
@@ -122,6 +144,7 @@ export function staffSystemPrompt(info: StaffInfo): string {
     info.prompt ? `\n【公司規則（管理員設定，優先遵守）】\n${info.prompt}` : "",
     info.pending ? `\n【目前有等待同事確認的修改】\n${info.pending}\n（同事回覆「確認」或按確認鈕才會寫入；如果他想改內容，請重新提出修改，舊的會被取代。）` : "",
     memLines ? `\n【你記得的事（長期記憶）】\n${memLines}` : "",
+    refs === undefined ? "" : `\n【知識庫參考資料（系統用同事這句話自動查到的）】\n${refs || "（知識庫裡沒有找到相關資料）"}`,
   ]
     .filter((x) => x !== "")
     .join("\n");
@@ -169,10 +192,7 @@ function readTools(uid: string, info: StaffInfo): Tool[] {
       handler: async (a) => {
         try {
           await gas.staffAudit(uid, "read", `搜尋知識庫：${String(a.query ?? "").slice(0, 80)}`);
-          const index = await staffKnowledge(uid, info.kbVer);
-          const search = { ...DEFAULT_SEARCH, ...info.search };
-          const result = await searchKnowledge(index, String(a.query ?? ""), search, info.embedAi ? async (q) => (await embed(info.embedAi!, [q], "query"))[0] : undefined);
-          return clip(formatHits(result.hits) || "知識庫裡沒有找到相關資料");
+          return clip((await searchStaffKnowledge(uid, info, String(a.query ?? ""))) || "知識庫裡沒有找到相關資料");
         } catch (error) {
           if (error instanceof GasError) return `查詢失敗：${error.message}`;
           throw error;
@@ -748,9 +768,10 @@ export async function staffConverse(uid: string, input: StaffInput, opts: { chan
   const tools: Tool[] = [...readTools(uid, info), ...writeTools(uid, info, staging), choicesTool(choices, "同名的客戶有好幾間、「幫我改狀態」沒說哪個案件")];
   const turns: Turn[] = [...(info.history ?? []).map((h) => ({ isUser: h.u, text: h.t })), { isUser: true, text }];
 
+  const refs = await autoKnowledge(uid, info, text);
   let reply: string;
   try {
-    reply = cleanReply(await generate({ ai: info.ai, fallback: info.aiFallback, system: staffSystemPrompt(info), turns, tools }));
+    reply = cleanReply(await generate({ ai: info.ai, fallback: info.aiFallback, system: staffSystemPrompt(info, refs), turns, tools }));
     if (!reply) reply = staging.pending ? "已整理好了，請確認：" : "我不太確定怎麼處理這件事，可以換個方式說說看嗎？";
   } catch (error) {
     console.error("員工助理 AI 回覆失敗", error);

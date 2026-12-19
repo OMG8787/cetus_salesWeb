@@ -143,7 +143,7 @@ test("群組裡不回應（避免洩漏資料）", async () => {
 test("查詢：AI 呼叫 search_customers → 管理系統查詢 → 用結果回答；沒有權限的區塊沒有工具", async () => {
   state.ai = (round) => (round === 0 ? toolCall("search_customers", { keyword: "甲" }) : text("甲公司，電話 0912"));
   await handleStaffEvent(evMsg("甲公司的電話"));
-  const call = gasOps("call")[0];
+  const call = gasOps("call").find((g) => g.call !== "kbChunks" && g.call !== "kbVectors")!; // 每句話會先自動查知識庫
   assert.equal(call.call, "customers");
   assert.deepEqual(call.params, { keyword: "甲" });
   assert.equal(replyOf(), "甲公司，電話 0912");
@@ -493,6 +493,41 @@ test("沒有向量也能查知識庫（退回關鍵字）；提示詞說明知�
   assert.match(JSON.stringify(state.aiCalls[1].contents.at(-1)), /公司簡介內容/);
   assert.match(staffSystemPrompt(baseInfo()), /search_knowledge/);
   assert.match(staffSystemPrompt(baseInfo()), /客服只看得到知識庫/);
+});
+
+const systemOf = (i = 0) => JSON.stringify(state.aiCalls[i].systemInstruction ?? state.aiCalls[i]);
+
+test("每句話先自動查知識庫：AI 沒叫 search_knowledge 也拿得到參考資料，並記在助理紀錄", async () => {
+  state.info = {};
+  await handleStaffEvent(evMsg("公司簡介是什麼"));
+  assert.match(systemOf(), /【知識庫參考資料[^】]*】[\s\S]*公司簡介內容/);
+  assert.ok(gasOps("audit").some((g) => /自動搜尋知識庫：公司簡介是什麼/.test(JSON.stringify(g))), "自動查詢也要記在助理紀錄");
+});
+
+test("自動查知識庫沒找到：提示詞標明沒有資料（AI 才用自己的知識）", async () => {
+  state.info = {};
+  await handleStaffEvent(evMsg("zzz"));
+  assert.match(systemOf(), /知識庫裡沒有找到相關資料/);
+});
+
+test("自動查知識庫失敗不擋回覆", async () => {
+  state.info = {};
+  const realFetch2 = globalThis.fetch;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : {};
+    if (String(input) === process.env.GAS_URL && body.call === "kbChunks") return new Response(JSON.stringify({ success: false, message: "壞掉" }));
+    return realFetch2(input, init);
+  }) as typeof fetch;
+  await handleStaffEvent(evMsg("公司簡介是什麼"));
+  globalThis.fetch = realFetch2;
+  assert.equal(replyOf(), "好的");
+});
+
+test("提示詞：知識庫優先，跟 AI 自己的答案不一致時兩個都講", () => {
+  const p = staffSystemPrompt(baseInfo(), "");
+  assert.match(p, /知識庫優先/);
+  assert.match(p, /根據系統資料庫，答案是 789；但 AI 計算是 579/);
+  assert.doesNotMatch(staffSystemPrompt(baseInfo()), /【知識庫參考資料（系統/, "沒給 refs 不附這段");
 });
 
 const delWritable = ["deleteCustomer", "deleteContact", "deleteCase", "deleteProduct", "deletePriceRecord", "deleteCopyPost", "deleteEvent", "deleteTodo", "deleteMemo"];
