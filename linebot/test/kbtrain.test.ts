@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import * as chat from "../api/widget/chat.js";
-import * as kbApi from "../api/widget/kb.js";
 import { knowledgeRefs, resetKnowledgeCache } from "../src/cs.js";
 import { BIND_RE, kbCommand, kbResultText, kbSubmitFile } from "../src/kbtrain.js";
 import { resetWidgetCache, visitorUserId } from "../src/web.js";
@@ -139,7 +138,7 @@ test("網站視窗：綁定回 kb=bound；重新整理換了訪客編號，帶 k
 });
 
 test("網站視窗 📎：沒綁定提示、綁定後投稿、超過 3MB 擋下", async () => {
-  const send = (body: Record<string, unknown>) => kbApi.POST(new Request("https://bot.example/api/widget/kb", { method: "POST", headers, body: JSON.stringify(body) }));
+  const send = (body: Record<string, unknown>) => chat.POST(new Request("https://bot.example/api/widget/chat", { method: "POST", headers, body: JSON.stringify(body) }));
   const data = Buffer.from("PDF 內容").toString("base64");
   let r = (await (await send({ visitorId: vid(5), fileBase64: data, fileName: "spec.pdf" })).json()) as { reply: string };
   assert.match(r.reply, /想把檔案投稿/);
@@ -147,7 +146,7 @@ test("網站視窗 📎：沒綁定提示、綁定後投稿、超過 3MB 擋下"
   r = (await (await send({ visitorId: vid(5), fileBase64: "data:application/pdf;base64," + data, fileName: "spec.pdf" })).json()) as { reply: string };
   assert.match(r.reply, /已投稿「spec.pdf」/);
   assert.equal(calls.filter((c) => c.op === "kbSubmit").at(-1)!.fileBase64, data, "data URL 前綴要去掉");
-  const big = await send({ visitorId: vid(5), fileBase64: "A".repeat(Math.ceil((kbApi.MAX_KB_FILE_BYTES * 4) / 3) + 8), fileName: "big.pdf" });
+  const big = await send({ visitorId: vid(5), fileBase64: "A".repeat(Math.ceil((chat.MAX_KB_FILE_BYTES * 4) / 3) + 8), fileName: "big.pdf" });
   assert.equal(big.status, 413);
   const bad = await send({ visitorId: "x", fileBase64: data, fileName: "a.pdf" });
   assert.equal(bad.status, 400);

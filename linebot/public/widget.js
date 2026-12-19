@@ -559,7 +559,7 @@
     setBusy(true);
     var t = typing();
     new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result).replace(/^data:[^,]*,/, "")); }; r.onerror = function () { rej(new Error("讀不到這個檔案")); }; r.readAsDataURL(f); })
-      .then(function (b64) { return api("/kb", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visitorId: kbVisitor() || visitor, fileBase64: b64, fileName: f.name }) }); })
+      .then(function (b64) { return api("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visitorId: kbVisitor() || visitor, fileBase64: b64, fileName: f.name }) }); })
       .then(function (d) { t.remove(); add("ai", d.reply || "已收到", { noHand: true }); })
       .catch(function (e) { t.remove(); add("err", e.message || "投稿失敗，請稍後再試"); })
       .then(function () { setBusy(false); });
