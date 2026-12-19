@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<script src="theme.js?v=20261109b"></script>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>API 紀錄 - AOI 業務系統</title>
+<link rel="stylesheet" href="style.css?v=20261204c" />
+<link rel="stylesheet" href="dark.css?v=20261109b" />
+<link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png" />
+<link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
+<link rel="apple-touch-icon" href="img/icon-192.png" />
+</head>
+<body>
+
+<div id="loading-overlay" class="loading-overlay" style="display:none;">
+  <div class="loading-box"><div class="spinner"></div><div>處理中，請稍候...</div></div>
+</div>
+
+<header>
+  <h1>AOI 業務系統</h1>
+  <div><span id="current-user"></span><button onclick="logout()">登出</button></div>
+</header>
+<nav class="tabs tabs-grouped">
+  <button class="tab-btn nav-single" onclick="location.href='home.html'">首頁</button>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='products.html'">業務工具 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="products" onclick="location.href='products.html'">產品搜尋 / 詢價</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='calc.html'">選型計算</button>
+      <button class="tab-btn" data-block="products" onclick="location.href='quote.html'">報價系統</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='cases.html'">案件與客戶 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="cases" onclick="location.href='cases.html'">案件管理</button>
+      <button class="tab-btn" data-block="casebank" onclick="location.href='casebank.html'">案例分享</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='customers.html'">客戶管理</button>
+      <button class="tab-btn" data-block="customers" onclick="location.href='namecards.html'">名片客戶專區</button>
+      <button class="tab-btn" data-block="prospects" onclick="location.href='prospects.html'">開發名單庫</button>
+      <button class="tab-btn" data-block="cases customers" onclick="location.href='schedule.html'">業務行事曆</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" onclick="location.href='evalreport.html'">檔案製作 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html'">評估報告（自由製作）</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='marketing.html'">行銷宣傳製作</button>
+      <button class="tab-btn" data-block="files" onclick="location.href='evalreport.html?altplan=last'">客戶替代方案建議</button>
+      <button class="tab-btn" data-block="copy" onclick="location.href='copy.html'">文案製作</button>
+      <button class="tab-btn" data-block="posts" onclick="location.href='posts.html'">發文管理</button>
+    </div>
+  </div>
+  <div class="nav-group">
+    <button class="nav-group-btn" data-block="bot" onclick="location.href='bot.html'">BOT 設定 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" data-block="bot" data-bot-tab="overview" onclick="location.href='bot.html#overview'">總覽</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="cs" onclick="location.href='bot.html#cs'">客服設定</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="kb" onclick="location.href='bot.html#kb'">知識庫</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="web" onclick="location.href='bot.html#web'">網站客服視窗</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="talk" onclick="location.href='bot.html#talk'">對話與小編接手</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="leads" onclick="location.href='bot.html#leads'">聯繫名單</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="traffic" onclick="location.href='bot.html#traffic'">網站流量</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="test" onclick="location.href='bot.html#test'">測試聊天</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="staff" onclick="location.href='bot.html#staff'">員工助理</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="ai" onclick="location.href='bot.html#ai'">AI 模型</button>
+      <button class="tab-btn" data-block="bot" data-bot-tab="conn" onclick="location.href='bot.html#conn'">連線與設定</button>
+    </div>
+  </div>
+  <div class="nav-group active-group">
+    <button class="nav-group-btn" onclick="location.href='devices.html'">系統 ▾</button>
+    <div class="nav-dropdown">
+      <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
+      <button class="tab-btn" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
+      <button class="tab-btn" onclick="location.href='manual.html'">📘 操作手冊</button>
+      <button class="tab-btn" onclick="location.href='api.html'">🔌 API 手冊</button>
+      <button class="tab-btn active" onclick="location.href='apilog.html'">📜 API 紀錄</button>
+      <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
+      <button class="tab-btn admin-only" onclick="location.href='users.html'">帳號管理</button>
+    </div>
+  </div>
+</nav>
+
+<section class="tab-content wide">
+  <div class="home-card">
+    <h2 style="margin:0 0 6px;">API 紀錄</h2>
+    <div class="calc-hint">每一次用 <b>API 金鑰</b>（其他 AI 或程式）呼叫系統都會記一筆：<b>誰</b>、<b>什麼時間</b>、<b>做了什麼</b>、帶了哪些資料、結果與筆數。被權限擋下、金鑰錯誤的也會記。自己登入網站操作的不算 API，不會記在這裡。<span id="al-who"></span></div>
+  </div>
+
+  <div class="home-card" style="margin-top:14px;">
+    <div class="toolbar">
+      <label>起日 <input id="al-from" type="date" style="display:inline-block;width:auto;margin:0;" /></label>
+      <label>迄日 <input id="al-to" type="date" style="display:inline-block;width:auto;margin:0;" /></label>
+      <select id="al-user" style="display:none;"><option value="">全部帳號</option></select>
+      <select id="al-level"><option value="">全部動作</option><option value="讀取">只看讀取</option><option value="新增修改">只看新增修改</option><option value="刪除">只看刪除</option></select>
+      <select id="al-result"><option value="">全部結果</option><option value="成功">成功</option><option value="被擋下">被擋下</option><option value="失敗">失敗</option><option value="金鑰錯誤">金鑰錯誤</option></select>
+      <input id="al-keyword" placeholder="動作 / 公司名 / 內容關鍵字" style="display:inline-block;width:220px;margin:0;" />
+      <button onclick="loadLogs()">查詢</button>
+      <button class="btn-secondary" onclick="setRange('today')">今天</button>
+      <button class="btn-secondary" onclick="setRange('week')">近 7 天</button>
+      <button class="btn-secondary" onclick="setRange('month')">本月</button>
+    </div>
+  </div>
+
+  <div class="home-card" style="margin-top:14px;">
+    <h3>各帳號使用次數（查詢區間）</h3>
+    <table id="al-summary-table">
+      <thead><tr><th>姓名</th><th>帳號</th><th>呼叫次數</th><th>新增修改／刪除（成功）</th><th>被擋下或失敗</th><th>最近一次</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="home-card" style="margin-top:14px;">
+    <h3>紀錄明細 <span id="al-count" class="calc-hint"></span></h3>
+    <table id="al-logs-table">
+      <thead><tr><th>時間</th><th>誰</th><th>做了什麼</th><th>帶的資料</th><th>結果</th><th>筆數</th><th>耗時</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <div class="home-card admin-only" style="margin-top:14px;">
+    <h3>紀錄保留（只有系統管理員）</h3>
+    <div class="toolbar">
+      最多保留最近
+      <input id="al-keep" type="number" min="100" max="50000" style="width:110px;display:inline-block;margin:0;" />
+      筆
+      <button onclick="saveKeep()">儲存並清理</button>
+      <span id="al-keep-info" class="calc-hint"></span>
+    </div>
+    <div class="toolbar" style="margin-top:8px;">
+      清除
+      <input id="al-before" type="date" style="display:inline-block;width:auto;margin:0;" />
+      以前的紀錄
+      <button class="btn-outline-danger" onclick="clearLogs(true)">清除</button>
+      <button class="btn-danger" onclick="clearLogs(false)">一鍵全部清除</button>
+    </div>
+    <div class="calc-hint">超過保留筆數時會自動刪掉最舊的。清除紀錄與保留設定不能用 API 呼叫，避免 AI 清掉自己的操作痕跡。</div>
+  </div>
+</section>
+
+<script src="config.js?v=20261217a"></script>
+<script src="demo.js?v=20261217a"></script>
+<script src="common.js?v=20261217a"></script>
+<script src="assistant.js?v=20261109b"></script>
+<script src="alerts.js?v=20261112d"></script>
+<script src="apilog.js?v=20261219a"></script>
+</body>
+</html>

@@ -42,6 +42,7 @@ frontend/
 ├── quote.html           報價系統頁
 ├── customers.html        客戶管理頁
 ├── devices.html             登入紀錄頁（僅 admin）
+├── apilog.html              API 紀錄頁（每次用 API 金鑰呼叫：誰、時間、做了什麼、結果；管理員看全部，其他人只看自己）
 ├── profile.html             個人資料頁（修改密碼、姓名/電話/信箱/生日）
 ├── staff.html               人員管理頁（業務/FAE 清單，僅 admin）
 ├── users.html               帳號管理頁（登入帳號、四種角色與功能權限、群組、Google 日曆同步開關，僅系統管理員）
@@ -72,7 +73,7 @@ frontend/
 ├── casenotes.js                   案件進度與草稿助手（cases.html 的案件詳情：三格更新紀錄、AI 整理目前狀況、給設備商／客戶的草稿）
 ├── quote.js                        只有 quote.html 用
 ├── customers.js                     只有 customers.html 用
-├── devices.js / staff.js / users.js   各自對應的管理頁用
+├── devices.js / apilog.js / staff.js / users.js   各自對應的管理頁用
 ```
 
 每個分頁都是**真的獨立的網頁**（點分頁按鈕會整頁跳轉，不是單頁應用程式），登入狀態存在瀏覽器的 sessionStorage，所以切換分頁不用重新登入。以後要改某個分頁的功能，只需要看那個分頁對應的 `.html` + `.js` 兩個檔案，不用打開整個系統的程式碼。

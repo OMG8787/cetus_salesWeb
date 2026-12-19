@@ -245,3 +245,13 @@
 - 使用者幫 Claude 開了系統帳號 `claude`，API 金鑰在 `.claude/aoi-api-key.txt`（已 gitignore）。
 - Code.gs 已部署，線上測試通過，全部已 push（d6e7bee）。
 - 待辦：9 個前端檔超過 800 行，要拆檔（需使用者同意，建議從 evalreport.js 開始）；calc.js 的黑角風險；Duet 方案 A；專案盤點索引要更新。
+
+## 2026-12-19 API 紀錄（APILOG）（已部署、實測、push）
+- 使用者原話：「增加一個功能APILOG，要記錄所有使用API的」「他做了甚麼、誰做的，時間等」「要可以查看LOG」。
+- 已做：
+  - 後端：新分頁 ApiLogs（Time、Username、DisplayName、Action、Block、Level、Result、Message、Params、Count、Ms、Via）；doPost 只要是用 API 金鑰呼叫（內容或網址）就記一筆，成功、被擋下、失敗、金鑰錯誤都記；金鑰、密碼、token 不記。
+  - 新增三個動作：getApiLogs（管理員看全部、其他人只看自己）、clearApiLogs、setApiLogKeep。後兩個只有管理員能用，也不開放 API 呼叫（加進 API_BLOCKED）。紀錄預設保留 5000 筆，超過保留＋200 筆時自動刪最舊的。EXT_SCHEMA_VER 升到 3，舊部署會自動補建分頁。
+  - 前端：apilog.html／apilog.js（導覽「系統 → 📜 API 紀錄」，用 sync-nav.py 補到 24 頁）；demo.js 加示範資料；README 檔案結構有登記；API 手冊動作一覽已重產。
+- 驗證：api-log.test.js 31 項；後端 51 個測試檔、工具 2 個全部通過；無頭 Chrome 在示範模式截圖看過頁面。
+- 改到既有行為：每次 API 呼叫多寫一列試算表（約多 0.1～0.3 秒）；網站本身（登入 token）的操作不受影響。
+- 狀態：等使用者貼 Code.gs、發新版本後實測，再 commit＋push。待辦照舊（拆大檔需同意、黑角風險、Duet A、盤點索引）。

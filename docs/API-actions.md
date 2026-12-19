@@ -1,6 +1,6 @@
 # API 動作一覽（自動產生）
 
-由 `node tools/gen-api-doc.js` 從 `apps-script/Code.gs` 產生，共 231 個動作。用法、範例與安全規則見網站「系統 → 🔌 API 手冊」（frontend/api.html）。
+由 `node tools/gen-api-doc.js` 從 `apps-script/Code.gs` 產生，共 234 個動作。用法、範例與安全規則見網站「系統 → 🔌 API 手冊」（frontend/api.html）。
 
 
 ## 核心：登入、產品、價格、案件、客戶、聯繫紀錄、帳號、個人工作區
@@ -154,14 +154,14 @@
 | `cardToCustomer` | 客戶與行事曆・新增 / 修改 | `id` `company` `category` `customerType` `fromProspect` | 登入成客戶：公司還不是客戶 → 新增客戶；已經是客戶 → 新增為聯絡窗口。回傳這次做了什麼，前端據此提示。 |
 | `cardToProspect` | 開發名單・新增 / 修改 | `id` `company` `customerType` `unhide` | 名片加入開發名單（陌生開發）：來源標「名片」，負責業務是自己；公司在隱藏名單裡要使用者確認（unhide = true）才恢復。 |
 | `cardDelete` | 客戶與行事曆・新增 / 修改 | `id` | 刪除一張自己的名片：id |
-| `botGetStaff` | BOT 設定・查看 | — | ------------------------------------------------------------ BOT 設定頁（員工助理） ------------------------------------------------------------  |
+| `botGetStaff` | BOT 設定・查看 | — | ------------------------------------------------------------ BOT 設定頁（員工助理） ------------------------------------------------------------ |
 | `botSaveStaff` | BOT 設定・新增 / 修改 | `config` | 儲存員工助理設定 |
 | `botMemberSave` | BOT 設定・新增 / 修改 | `lineUserId` `status` `role` `perms` `linkedUsername` `note` `pushDaily` | 儲存成員設定：{ lineUserId, status, role, perms, linkedUsername, note, pushDaily }（沒帶的欄位不改）。 |
 | `botMemberRemove` | BOT 設定・刪除 | `lineUserId` | 移除員工助理成員（刪除權限） |
 | `botMemorySave` | BOT 設定・新增 / 修改 | `data` | 新增 / 修改員工助理的長期記憶 |
 | `botMemoryDelete` | BOT 設定・刪除 | `ids` | 刪除員工助理的長期記憶（刪除權限） |
 | `botPushNow` | BOT 設定・新增 / 修改 | — | 按「立即推播一次」：馬上請機器人伺服器推播早報給勾選的成員（測試用）。 |
-| `botAssistInfo` | 登入就能用（個人）・查看 | — | ------------------------------------------------------------ 網站智能助理（右下角）：同一個機器人，用登入帳號本人的權限 網站 → 這裡驗證登入、記下「W 編號 → 帳號」10 分鐘 → 轉給機器人伺服器 /api/web；機器人拿不到登入權杖， 只能用 W 編號回頭查詢（權限 = 這個網站帳號）。 ------------------------------------------------------------  |
+| `botAssistInfo` | 登入就能用（個人）・查看 | — | ------------------------------------------------------------ 網站智能助理（右下角）：同一個機器人，用登入帳號本人的權限 網站 → 這裡驗證登入、記下「W 編號 → 帳號」10 分鐘 → 轉給機器人伺服器 /api/web；機器人拿不到登入權杖， 只能用 W 編號回頭查詢（權限 = 這個網站帳號）。 ------------------------------------------------------------ |
 | `botAssist` | 登入就能用（個人）・新增 / 修改 | `text` `confirm` `reset` | 跟網站智能助理對話：text |
 
 ## 文案製作
@@ -177,7 +177,7 @@
 | `copyToggleLib` | 文案製作・新增 / 修改 | `id` `enabled` | 啟用 / 停用素材 |
 | `copyDeleteLib` | 文案製作・刪除 | `id` | 刪除素材（刪除權限） |
 | `copyImport` | 文案製作・新增 / 修改 | `json` | 匯入發文助手的檔案：settings.json（prompts / styles / endings）或 data.json（文案陣列） |
-| `copySaveStyle` | 文案製作・新增 / 修改 | `profile` `enabled` | ------------------------------------------------------------ AI 學習風格 / AI 模型 ------------------------------------------------------------  |
+| `copySaveStyle` | 文案製作・新增 / 修改 | `profile` `enabled` | ------------------------------------------------------------ AI 學習風格 / AI 模型 ------------------------------------------------------------ |
 | `copySaveModels` | 文案製作・新增 / 修改 | `models` | 文案專用 AI 模型 |
 | `copyTestModel` | 文案製作・新增 / 修改 | `index` | 測試文案專用的第 index 組（每個模型 × 每支金鑰）；沒有文案專用的組就測 BOT 設定那份的第 index 個。 |
 
@@ -185,7 +185,7 @@
 
 | 動作 | 權限 | 參數（body 欄位） | 說明 |
 |---|---|---|---|
-| `prospectStatus` | 開發名單・查看 | — | ---------- 查詢 / 狀態 ----------  |
+| `prospectStatus` | 開發名單・查看 | — | ---------- 查詢 / 狀態 ---------- |
 | `prospectQuery` | 開發名單・查看 | `size` `page` | 查開發名單：q、sources、cities、cats、stages、tags、has、assigned、follow、page、size |
 | `prospectExport` | 開發名單・查看 | — | 匯出符合篩選的開發名單（最多 5000 筆） |
 | `prospectUpdate` | 開發名單・新增 / 修改 | `fields` `key` `row` | 修改一筆開發名單：key、row、fields（Stage、Notes、Website、Phone、Email、Contact、Contacts、Tags、NextFollowUp、Type…） |
@@ -245,7 +245,7 @@
 | `kbUnbind` | 登入就能用（個人）・新增 / 修改（不開放 API 金鑰） | `id` | 解除綁定：自己的，或系統管理員解除任何人的。 |
 | `kbSubmit` | 登入就能用（個人）・新增 / 修改 | — | 投稿：text 或 fileBase64 + fileName，或 chunks = [{ title, content }]；title、audience（["staff","cs"]）、tags、bigCategory、topic、notes、images |
 | `kbSubChunks` | 登入就能用（個人）・查看 | `id` | 看一份投稿切成哪些段、各段被對外客服引用過幾次與最近的問答。投稿人本人或有 BOT 設定查看權限的人可以看。 |
-| `kbSubAdmin` | BOT 設定・查看 | — | ---------- 管理（BOT 設定權限）----------  |
+| `kbSubAdmin` | BOT 設定・查看 | — | ---------- 管理（BOT 設定權限）---------- |
 | `kbSubReview` | BOT 設定・新增 / 修改 | `act` `id` `note` `audience` | act：approve 通過 / on 重新啟用 / off 停用 / reject 退回（段落刪掉）/ audience 改給誰用（audience: ['cs','staff']）。 |
 | `kbTrainCfgSave` | BOT 設定・新增 / 修改 | `review` `codeDays` `chunkSize` `splitMode` `bigCategory` `allowAi` `allowImages` `defaultAudience` | 投稿頁預設（BOT 設定權限）：review、codeDays、chunkSize、splitMode、bigCategory、allowAi、allowImages、defaultAudience |
 | `kbSubDelete` | BOT 設定・刪除 | `id` | 整份刪除（連段落與向量）：只有系統管理員。投稿紀錄留著標「已刪除」，看得到誰投的、誰刪的。 |
@@ -273,3 +273,6 @@
 | `caseShareUpload` | 案例分享・新增 / 修改 | `id` `base64` `filename` `mimeType` | 案例附件：id、base64、filename、mimeType |
 | `caseShareToRag` | BOT 設定・新增 / 修改 | `ids` | 把待整理的案例整理進知識庫（BOT 設定編輯權）：ids 空白 = 全部待整理 |
 | `caseShareCfgSave` | BOT 設定・新增 / 修改 | `auto` `useAi` `audience` | 案例整理設定：auto（每天自動）、useAi、audience |
+| `getApiLogs` | 登入就能用（個人）・查看 | `from` `to` `keyword` `limit` `username` `result` `level` | API 紀錄：誰、什麼時間、用 API 做了什麼、帶了哪些資料、結果（系統管理員看全部帳號，其他人只看自己；可用 from/to/username/level/result/keyword 篩選） |
+| `clearApiLogs` | 只有系統管理員・刪除（不開放 API 金鑰） | `before` | 清除 API 紀錄（系統管理員；before＝只清這天以前；不開放 API 金鑰呼叫） |
+| `setApiLogKeep` | 只有系統管理員・新增 / 修改（不開放 API 金鑰） | `keep` | API 紀錄最多保留幾筆（系統管理員；不開放 API 金鑰呼叫） |

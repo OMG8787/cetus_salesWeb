@@ -703,6 +703,30 @@ function handleDemoApi(action, params) {
     case 'getLoginLogs':
       return { success: true, logs: [], summary: [] };
 
+    case 'getApiLogs': {
+      // API 紀錄的示範資料（不會真的記錄，示範模式沒有 API 金鑰呼叫）
+      const t = new Date().toISOString().slice(0, 10);
+      const logs = [
+        { Time: t + ' 10:32', Username: 'muse', DisplayName: '小奧（同事的 AI）', Action: 'prospectImport', Block: 'prospects', Level: '新增修改', Result: '成功', Message: '', Params: 'rows：5 筆（示範精密 等）；source=小奧每日搜尋', Count: '新增 4、略過 1', Ms: 2310, Via: '內容' },
+        { Time: t + ' 10:30', Username: 'muse', DisplayName: '小奧（同事的 AI）', Action: 'prospectImportCheck', Block: 'prospects', Level: '讀取', Result: '成功', Message: '', Params: 'rows：5 筆（示範精密 等）', Count: '回傳 5 筆', Ms: 1180, Via: '網址' },
+        { Time: t + ' 10:28', Username: 'muse', DisplayName: '小奧（同事的 AI）', Action: 'searchProducts', Block: 'products', Level: '讀取', Result: '被擋下', Message: '🔐 這個帳號的 API 權限沒有開放「產品搜尋」', Params: 'keyword=線掃相機', Count: '', Ms: 95, Via: '內容' },
+        { Time: t + ' 09:05', Username: '', DisplayName: '', Action: 'getCustomers', Block: 'customers', Level: '讀取', Result: '金鑰錯誤', Message: 'API 金鑰錯誤或已停用（請到網站「個人資料」重新產生）', Params: '', Count: '', Ms: 40, Via: '內容' },
+      ];
+      const shown = logs.filter((l) => (!params.result || l.Result === params.result) && (!params.level || l.Level === params.level) && (!params.username || l.Username === params.username) && (!params.keyword || JSON.stringify(l).toLowerCase().includes(String(params.keyword).toLowerCase())));
+      const sum = {};
+      shown.forEach((l) => {
+        const s = sum[l.Username] || (sum[l.Username] = { Username: l.Username, DisplayName: l.DisplayName, Calls: 0, Writes: 0, Fails: 0, Last: l.Time });
+        s.Calls++;
+        if (l.Result === '成功' && l.Level !== '讀取') s.Writes++;
+        if (l.Result !== '成功') s.Fails++;
+      });
+      return { success: true, isAdmin: true, logs: shown, summary: Object.values(sum), total: logs.length, keep: 5000, truncated: false };
+    }
+
+    case 'clearApiLogs':
+    case 'setApiLogKeep':
+      return { success: true, deleted: 0, keep: params.keep || 5000 };
+
     case 'forceLogout':
     case 'clearLoginLogs':
     case 'setLoginKeep':

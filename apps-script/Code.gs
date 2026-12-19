@@ -240,11 +240,18 @@ var WS_ACTOR_ = ''; // 這一次執行是誰在操作（客戶「下次追蹤」
 
 function doPost(e) {
   var result;
+  var t0 = Date.now();
+  var body = null;
+  var apiVia = ''; // 用 API 金鑰呼叫才記 API 紀錄：內容 / 網址（帶登入 token 的是網站本身，不記）
   try {
-    var body = JSON.parse(e.postData.contents);
+    body = JSON.parse(e.postData.contents);
     // 有些 AI 工具只能把金鑰放在網址（?apiKey=…），Apps Script 又讀不到 HTTP 標頭：內容裡沒帶登入 token 或金鑰時才用網址上的金鑰
     var qKey = e.parameter && e.parameter.apiKey;
-    if (!body.token && !body.apiKey && qKey) body.apiKey = String(qKey);
+    if (!body.token && body.apiKey) apiVia = '內容';
+    if (!body.token && !body.apiKey && qKey) {
+      body.apiKey = String(qKey);
+      apiVia = '網址';
+    }
     var route = getRoute_(body.action);
 
     if (!route) {
@@ -267,6 +274,7 @@ function doPost(e) {
   } catch (err) {
     result = { success: false, message: err.message };
   }
+  if (apiVia) apiLogWrite_(body, result, Date.now() - t0, apiVia);
   return jsonOutput(result);
 }
 
@@ -16935,10 +16943,11 @@ var SHEET_POST_SITES = 'PostSites';
 var SHEET_POSTS = 'Posts';
 var SHEET_POST_CFG = 'PostConfig';
 var SHEET_CASE_SHARES = 'CaseShares';
+var SHEET_API_LOGS = 'ApiLogs';
 var API_KEY_RE = /^ak_[0-9a-f]{64}$/;
 // 這些動作不開放用 API 金鑰呼叫（帳號、密碼、金鑰管理只能本人登入網站操作，避免金鑰外流後被拿來接管帳號）
 // updateProfile：改 Email 後可走忘記密碼接管帳號；kbBindCode / kbUnbind：綁定後金鑰停用仍有效；後面幾個是外流時的大量破壞面
-var API_BLOCKED = ['changePassword', 'updateProfile', 'logoutDevice', 'apiKeyCreate', 'apiKeyRevoke', 'addUser', 'updateUser', 'deleteUser', 'resetUserPassword', 'migrateRoles', 'forceLogout', 'saveResetSettings', 'botGenKey', 'botRevealKey', 'cloudCfgSave', 'kbBindCode', 'kbUnbind', 'clearLoginLogs', 'setLoginKeep', 'dbTrim', 'prospectClear', 'apiAccessSave'];
+var API_BLOCKED = ['changePassword', 'updateProfile', 'logoutDevice', 'apiKeyCreate', 'apiKeyRevoke', 'addUser', 'updateUser', 'deleteUser', 'resetUserPassword', 'migrateRoles', 'forceLogout', 'saveResetSettings', 'botGenKey', 'botRevealKey', 'cloudCfgSave', 'kbBindCode', 'kbUnbind', 'clearLoginLogs', 'setLoginKeep', 'dbTrim', 'prospectClear', 'apiAccessSave', 'clearApiLogs', 'setApiLogKeep'];
 var API_PER_MIN = 120;
 var API_PER_HOUR = 3000;
 var POST_STATUS = { idea: '預計主題（還沒有內容）', draft: '未發文草稿', scheduled: '已排定發文時間', posted: '已發文' };
@@ -16955,6 +16964,8 @@ function extSchema_() {
   text[SHEET_POSTS] = ['ID', 'Owner', 'PlanAt', 'PostedAt', 'CreatedAt', 'UpdatedAt'];
   text[SHEET_POST_CFG] = ['Owner', 'UpdatedAt'];
   text[SHEET_CASE_SHARES] = ['ID', 'Owner', 'CaseID', 'CreatedAt', 'UpdatedAt', 'RagAt'];
+  schema[SHEET_API_LOGS] = API_LOG_COLS;
+  text[SHEET_API_LOGS] = ['Time', 'Username', 'Action', 'Params'];
   return { schema: schema, text: text };
 }
 
@@ -16965,6 +16976,7 @@ function extPerms_() {
     postSiteSave: ['posts', 'w'], postSiteDelete: ['posts', 'w'], postCfgSave: ['posts', 'w'],
     caseShareList: ['casebank', 'r'], caseShareSave: ['casebank', 'w'], caseShareDelete: ['casebank', 'w'], caseShareUpload: ['casebank', 'w'],
     caseShareToRag: ['bot', 'w'], caseShareCfgSave: ['bot', 'w'],
+    getApiLogs: ['*', 'r'], clearApiLogs: ['admin', 'd'], setApiLogKeep: ['admin', 'w'],
   };
 }
 
@@ -16989,10 +17001,13 @@ function extRoutes_() {
     caseShareUpload: { auth: true, fn: handleCaseShareUpload },
     caseShareToRag: { auth: true, fn: handleCaseShareToRag },
     caseShareCfgSave: { auth: true, fn: handleCaseShareCfgSave },
+    getApiLogs: { auth: true, fn: handleGetApiLogs },
+    clearApiLogs: { auth: true, fn: handleClearApiLogs },
+    setApiLogKeep: { auth: true, fn: handleSetApiLogKeep },
   };
 }
 
-var EXT_SCHEMA_VER = '2'; // 2026-12-18：Users 加 ApiAccess、ApiKeyScope
+var EXT_SCHEMA_VER = '3'; // 2026-12-18：Users 加 ApiAccess、ApiKeyScope；2026-12-19：新增 ApiLogs（API 紀錄）
 /** 新分頁、Users 的新欄位：還沒跑 setup 也會自動補（每個版本只做一次）。 */
 function extEnsure_() {
   var props = PropertiesService.getScriptProperties();
@@ -17119,6 +17134,172 @@ function apiDeny_(action, access, scope) {
     return '🔐 這個帳號的 API 權限沒有開放「' + (b ? b.label.replace(/（.*$/, '') : perm[0]) + '」';
   }
   return '';
+}
+
+// ------------------------------------------------------------
+// API 紀錄（ApiLogs）：每一次用 API 金鑰呼叫都記一筆——誰、什麼時間、做了什麼、帶了哪些資料、結果
+//   網站本身（帶登入 token）的操作不記；金鑰錯、被權限擋下也記（Username 空白 = 金鑰不對，認不出是誰）
+//   保留最近 ApiLogKeep 筆（預設 5000），超過時自動刪最舊的；清除與保留設定只有系統管理員能在網站上做，API 不能呼叫
+// ------------------------------------------------------------
+var API_LOG_COLS = ['Time', 'Username', 'DisplayName', 'Action', 'Block', 'Level', 'Result', 'Message', 'Params', 'Count', 'Ms', 'Via'];
+var API_LOG_KEEP_DEFAULT = 5000;
+var API_LOG_SECRET_RE = /^(apikey|token|password|newpassword|oldpassword|pass|pwd|secret|key|botkey)$/i;
+
+function apiLogKeep_() {
+  var v = Number(getConfig('ApiLogKeep'));
+  return v >= 100 ? Math.min(v, 50000) : API_LOG_KEEP_DEFAULT;
+}
+
+/** 帶了哪些資料（給人看「他做了什麼」）：短的文字照寫、長的只寫字數、清單寫幾筆；金鑰、密碼一律不記。 */
+function apiLogParams_(body) {
+  var parts = [];
+  Object.keys(body || {}).forEach(function (k) {
+    if (k === 'action' || k.charAt(0) === '_' || API_LOG_SECRET_RE.test(k)) return;
+    var v = body[k];
+    if (v === null || v === undefined || v === '') return;
+    if (Array.isArray(v)) {
+      var first = v[0] && typeof v[0] === 'object' ? v[0].Name || v[0].name || v[0].CompanyName || v[0].companyName || v[0].Key || v[0].key || '' : v[0];
+      parts.push(k + '：' + v.length + ' 筆' + (first !== '' && first !== undefined ? '（' + String(first).slice(0, 30) + (v.length > 1 ? ' 等' : '') + '）' : ''));
+    } else if (typeof v === 'object') {
+      parts.push(k + '：{' + Object.keys(v).slice(0, 8).join('、') + '}');
+    } else {
+      var s = String(v).replace(/\s+/g, ' ');
+      parts.push(k + '=' + (s.length > 60 ? s.slice(0, 60) + '…（' + s.length + ' 字）' : s));
+    }
+  });
+  var out = parts.join('；');
+  return out.length > 800 ? out.slice(0, 800) + '…' : out;
+}
+
+/** 回傳結果裡的筆數（新增、更新、刪除、讀到幾筆），整理成一句話。 */
+function apiLogCount_(result) {
+  if (!result || typeof result !== 'object') return '';
+  var names = { added: '新增', created: '新增', inserted: '新增', updated: '更新', merged: '合併', deleted: '刪除', removed: '刪除', hidden: '隱藏', skipped: '略過', count: '筆數', total: '總數' };
+  var out = [];
+  Object.keys(names).forEach(function (k) {
+    var v = result[k];
+    if (typeof v === 'number') out.push(names[k] + ' ' + v);
+    else if (Array.isArray(v)) out.push(names[k] + ' ' + v.length);
+  });
+  if (!out.length) {
+    for (var k in result) {
+      if (Array.isArray(result[k])) {
+        out.push('回傳 ' + result[k].length + ' 筆');
+        break;
+      }
+    }
+  }
+  return out.join('、');
+}
+
+function apiLogResult_(result) {
+  if (result && result.success) return '成功';
+  var m = String((result && result.message) || '');
+  if (/金鑰錯誤|金鑰格式|已停用/.test(m)) return '金鑰錯誤';
+  if (/^🔐|權限不足|不開放用 API|太頻繁/.test(m)) return '被擋下';
+  return '失敗';
+}
+
+/** doPost 每次 API 呼叫結束時呼叫；寫不進去也不影響這次呼叫的結果。 */
+function apiLogWrite_(body, result, ms, via) {
+  try {
+    extEnsure_();
+    var u = (body && body._user) || {};
+    var perm = body && body.action ? permFor_(body.action) : null;
+    var r = result || {};
+    appendObjectRow(SHEET_API_LOGS, {
+      Time: nowStr(),
+      Username: u.username || '',
+      DisplayName: u.displayName || '',
+      Action: String((body && body.action) || '（沒有帶 action）').slice(0, 80),
+      Block: perm ? perm[0] : '',
+      Level: perm ? { r: '讀取', w: '新增修改', d: '刪除' }[perm[1]] || perm[1] : '',
+      Result: apiLogResult_(r),
+      Message: r.success ? String(r.message || '').slice(0, 200) : String(r.message || '').slice(0, 300),
+      Params: apiLogParams_(body),
+      Count: apiLogCount_(r),
+      Ms: ms,
+      Via: via,
+    });
+    apiLogTrim_();
+  } catch (e) {
+    // 紀錄寫不進去不影響 API 本身
+  }
+}
+
+/** 超過保留筆數＋200 才清一次（不用每次都刪），一次刪到剩保留筆數。 */
+function apiLogTrim_() {
+  var sh = getSheet(SHEET_API_LOGS);
+  var keep = apiLogKeep_();
+  var n = sh.getLastRow() - 1;
+  if (n > keep + 200) sh.deleteRows(2, n - keep);
+}
+
+/** 查 API 紀錄：系統管理員看全部帳號，其他人只看得到自己金鑰的紀錄。最新的在前面，最多回傳 limit 筆（預設 500）。 */
+function handleGetApiLogs(body) {
+  extEnsure_();
+  var me = findUserRow_(body._user.username);
+  var isAdmin = !!me && me['Role'] === 'admin';
+  var from = String(body.from || '0000-00-00');
+  var to = String(body.to || '9999-99-99');
+  var kw = String(body.keyword || '').toLowerCase();
+  var limit = Math.min(Math.max(Number(body.limit) || 500, 1), 5000);
+  var all = sheetToObjects(SHEET_API_LOGS).rows;
+  var logs = [];
+  var summary = {};
+  for (var i = all.length - 1; i >= 0; i--) {
+    var r = all[i];
+    var user = String(r['Username'] || '');
+    if (!isAdmin && user !== body._user.username) continue;
+    var day = String(r['Time']).slice(0, 10);
+    if (day < from || day > to) continue;
+    if (body.username && user !== String(body.username)) continue;
+    if (body.result && r['Result'] !== body.result) continue;
+    if (body.level && r['Level'] !== body.level) continue;
+    if (kw && [user, r['DisplayName'], r['Action'], r['Params'], r['Message']].join(' ').toLowerCase().indexOf(kw) < 0) continue;
+    var s = summary[user] || (summary[user] = { Username: user, DisplayName: '', Calls: 0, Writes: 0, Fails: 0, Last: '' });
+    if (r['DisplayName']) s.DisplayName = String(r['DisplayName']);
+    s.Calls++;
+    if (r['Result'] === '成功' && (r['Level'] === '新增修改' || r['Level'] === '刪除')) s.Writes++;
+    if (r['Result'] !== '成功') s.Fails++;
+    if (!s.Last) s.Last = String(r['Time']);
+    if (logs.length < limit) {
+      var o = {};
+      API_LOG_COLS.forEach(function (c) { o[c] = r[c]; });
+      logs.push(o);
+    }
+  }
+  var list = Object.keys(summary).map(function (k) { return summary[k]; });
+  list.sort(function (a, b) { return b.Calls - a.Calls; });
+  return { success: true, isAdmin: isAdmin, logs: logs, summary: list, total: all.length, keep: apiLogKeep_(), truncated: logs.length >= limit };
+}
+
+/** 一鍵清除 API 紀錄（只有系統管理員，且不能用 API 呼叫：免得被清掉自己的操作痕跡）。before = 只清這天以前的。 */
+function handleClearApiLogs(body) {
+  extEnsure_();
+  var sh = getSheet(SHEET_API_LOGS);
+  var n = sh.getLastRow() - 1;
+  if (n < 1) return { success: true, deleted: 0 };
+  var before = String(body.before || '');
+  if (!before) {
+    sh.deleteRows(2, n);
+    return { success: true, deleted: n };
+  }
+  var rows = sheetToObjects(SHEET_API_LOGS).rows;
+  var cut = 0;
+  while (cut < rows.length && String(rows[cut]['Time']).slice(0, 10) < before) cut++; // 紀錄依時間往下加，最舊的在最上面
+  if (cut) sh.deleteRows(2, cut);
+  return { success: true, deleted: cut };
+}
+
+function handleSetApiLogKeep(body) {
+  var keep = Math.min(Math.max(Math.floor(Number(body.keep)) || API_LOG_KEEP_DEFAULT, 100), 50000);
+  setConfig('ApiLogKeep', keep);
+  extEnsure_();
+  var sh = getSheet(SHEET_API_LOGS);
+  var n = sh.getLastRow() - 1;
+  if (n > keep) sh.deleteRows(2, n - keep);
+  return { success: true, keep: keep };
 }
 
 function apiKeyState_(u) {

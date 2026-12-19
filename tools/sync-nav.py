@@ -8,6 +8,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent / 'frontend'
 ADDS = [
     ("location.href='cases.html'\">案件管理</button>", '<button class="tab-btn" data-block="casebank" onclick="location.href=\'casebank.html\'">案例分享</button>', "casebank.html"),
     ("location.href='copy.html'\">文案製作</button>", '<button class="tab-btn" data-block="posts" onclick="location.href=\'posts.html\'">發文管理</button>', "posts.html"),
+    ("location.href='api.html'\">🔌 API 手冊</button>", '<button class="tab-btn" onclick="location.href=\'apilog.html\'">📜 API 紀錄</button>', "apilog.html'\">"),
     ("location.href='train.html'\">知識投稿（訓練機器人）</button>", '<button class="tab-btn" onclick="location.href=\'manual.html\'">📘 操作手冊</button>\n      <button class="tab-btn" onclick="location.href=\'api.html\'">🔌 API 手冊</button>', "manual.html"),
 ]
 changed = []
