@@ -343,7 +343,7 @@ export const gas = {
   kbUnbind(lineUserId: string, as: KbAs): Promise<{ unbound: number }> {
     return post({ op: "kbUnbind", lineUserId, _as: as });
   },
-  kbSubmit(lineUserId: string, input: { text?: string; fileBase64?: string; fileName?: string; mimeType?: string; title?: string }, as: KbAs): Promise<KbSubmitResult> {
+  kbSubmit(lineUserId: string, input: { text?: string; fileBase64?: string; fileName?: string; mimeType?: string; title?: string; audience?: string[] }, as: KbAs): Promise<KbSubmitResult> {
     return post<KbSubmitResult>({ op: "kbSubmit", lineUserId, ...input, _as: as }, false); // 投稿不重試，避免重複投稿
   },
   csForget(lineUserId: string): Promise<boolean> {

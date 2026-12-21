@@ -1882,10 +1882,10 @@ const DEMO_API_BLOCKS = [
 ];
 function demoApiClean(a) {
   const keys = DEMO_API_BLOCKS.map((b) => b.key);
-  return { on: a.on === true, level: DEMO_API_LEVELS[a.level] ? a.level : 'read', blocks: [...new Set((a.blocks || []).filter((k) => keys.includes(k)))] };
+  return { on: a.on === true, level: DEMO_API_LEVELS[a.level] ? a.level : 'read', blocks: [...new Set((a.blocks || []).filter((k) => keys.includes(k)))], bind: a.bind === true };
 }
 function demoApiAccessOf(u) {
   if (u.ApiAccess) return Object.assign(demoApiClean(JSON.parse(u.ApiAccess)), { isDefault: false });
-  if (u.Role === 'admin') return { on: true, level: 'delete', blocks: DEMO_API_BLOCKS.filter((b) => b.key !== 'admin').map((b) => b.key), isDefault: true };
-  return { on: false, level: 'read', blocks: [], isDefault: true };
+  if (u.Role === 'admin') return { on: true, level: 'delete', blocks: DEMO_API_BLOCKS.filter((b) => b.key !== 'admin').map((b) => b.key), bind: false, isDefault: true };
+  return { on: false, level: 'read', blocks: [], bind: false, isDefault: true };
 }

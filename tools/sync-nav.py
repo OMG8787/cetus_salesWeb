@@ -19,6 +19,10 @@ for f in sorted(ROOT.glob('*.html')):
     o = s
     # 開發名單庫改用自己的權限區塊（沒設定過的帳號沿用客戶區塊）
     s = s.replace('data-block="customers" onclick="location.href=\'prospects.html\'"', 'data-block="prospects" onclick="location.href=\'prospects.html\'"')
+    # 只給能用的人看（common.js 的 canNeed）：知識投稿 = 可投稿或有 BOT 設定（審核）；API 手冊、API 紀錄 = 有開放 API
+    s = s.replace('<button class="tab-btn" onclick="location.href=\'train.html\'">', '<button class="tab-btn" data-need="kbUpload bot" onclick="location.href=\'train.html\'">')
+    s = s.replace('<button class="tab-btn" onclick="location.href=\'api.html\'">', '<button class="tab-btn" data-need="api" onclick="location.href=\'api.html\'">')
+    s = s.replace('<button class="tab-btn" onclick="location.href=\'apilog.html\'">', '<button class="tab-btn" data-need="api" onclick="location.href=\'apilog.html\'">')
     for anchor, btn, done in ADDS:
         if done in s:
             continue

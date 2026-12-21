@@ -1,7 +1,8 @@
 /**
  * train.js - 知識投稿（訓練機器人）頁
  *   一般同事：投稿（檔案或貼文字）、產生綁定碼（LINE／網站視窗／自己的 agent）、看自己的投稿與每段被引用的情形。
- *   有 BOT 設定權限：審核設定、全部投稿的審核／停用／改對象／刪除（刪除只有系統管理員）、目前的綁定。
+ *   有 BOT 設定權限：投稿設定、全部投稿的退回／停用、目前的綁定。
+ *   核准、重新啟用、改對象、刪除只有系統管理員（2026-12-21：投稿一律要系統管理員同意才正式進知識庫）。
  * 讀檔共用 filetext.js；後端在 Code.gs 的「知識投稿（開放訓練）」。
  */
 
@@ -32,7 +33,7 @@ async function loadKt() {
   } else {
     $k('kt-off').style.display = 'none';
     $k('kt-main').style.display = '';
-    $k('kt-review-hint').textContent = r.review ? '目前設定：投稿要經過管理員審核才會生效。' : '目前設定：投稿後直接生效（管理員之後可以停用或刪除）。';
+    $k('kt-review-hint').textContent = '投稿後要等系統管理員核准才會生效（系統管理員自己投的直接生效）。';
     if (!ktInfo.touched) {
       $k('kt-aud-staff').checked = r.defaultAudience.includes('staff');
       $k('kt-aud-cs').checked = r.defaultAudience.includes('cs');
@@ -447,7 +448,8 @@ async function loadAdmin() {
   ktAdmin = r;
   $k('kt-admin').style.display = '';
   const c = r.config;
-  $k('kc-review').checked = c.review;
+  $k('kc-review').checked = true; // 一律要系統管理員核准，不能關
+  $k('kc-review').disabled = true;
   $k('kc-days').value = c.codeDays;
   $k('kc-chunk').value = c.chunkSize;
   $k('kc-split').value = c.splitMode || 'normal';
@@ -478,10 +480,12 @@ function renderAdmin() {
           const done = ['deleted', 'rejected', 'error'].includes(s.status);
           const btns = [`<button type="button" class="btn-mini" onclick="viewChunks(${s.id})">看段落</button>`];
           if (edit && !done) {
-            if (s.status === 'pending') btns.push(`<button type="button" class="btn-mini" onclick="reviewKt(${s.id},'approve')">✔ 通過</button>`, `<button type="button" class="btn-mini" onclick="reviewKt(${s.id},'reject')">✖ 退回</button>`);
+            // 核准／重新啟用／改對象：只有系統管理員（後端也擋）；退回、停用 BOT 編輯者可以做
+            if (s.status === 'pending' && del) btns.push(`<button type="button" class="btn-mini" onclick="reviewKt(${s.id},'approve')">✔ 核准</button>`);
+            if (s.status === 'pending') btns.push(`<button type="button" class="btn-mini" onclick="reviewKt(${s.id},'reject')">✖ 退回</button>`);
             if (s.status === 'active') btns.push(`<button type="button" class="btn-mini" onclick="reviewKt(${s.id},'off')">停用</button>`);
-            if (s.status === 'off') btns.push(`<button type="button" class="btn-mini" onclick="reviewKt(${s.id},'on')">啟用</button>`);
-            btns.push(`<button type="button" class="btn-mini" onclick="changeAud(${s.id})">改對象</button>`);
+            if (s.status === 'off' && del) btns.push(`<button type="button" class="btn-mini" onclick="reviewKt(${s.id},'on')">啟用</button>`);
+            if (del) btns.push(`<button type="button" class="btn-mini" onclick="changeAud(${s.id})">改對象</button>`);
           }
           if (del && s.status !== 'deleted') btns.push(`<button type="button" class="btn-mini" style="color:#c0392b;" onclick="removeKt(${s.id})">🗑 刪除</button>`);
           return `<tr><td>${htmlEsc(s.time)}</td><td>${htmlEsc(s.displayName)}</td><td>${htmlEsc(s.title)}${s.fileName ? `<div class="calc-hint">${htmlEsc(s.fileName)}</div>` : ''}</td><td>${htmlEsc(s.channel)}</td><td>${htmlEsc(audText(s.audience))}</td><td>${s.chunks}</td><td>${stBadge(s)}${s.reviewedBy ? `<div class="calc-hint">${htmlEsc(s.reviewedBy)} ${htmlEsc(s.reviewedAt)}</div>` : ''}${s.note ? `<div class="calc-hint">${htmlEsc(s.note)}</div>` : ''}</td><td class="ka-actions">${btns.join('')}</td></tr>`;

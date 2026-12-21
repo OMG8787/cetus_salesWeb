@@ -293,11 +293,35 @@ function applyAdminOnlyVisibility() {
   document.querySelectorAll('nav [data-block]').forEach((el) => {
     if (!canRead(el.dataset.block)) el.style.display = 'none';
   });
+  // 頁面上任何地方的 data-need（選單、首頁卡片、個人資料的區塊…）：條件都不符合就隱藏
+  document.querySelectorAll('[data-need]').forEach((el) => {
+    if (!canNeed(el.dataset.need)) el.style.display = 'none';
+  });
   document.querySelectorAll('nav .nav-group').forEach((g) => {
     const items = [...g.querySelectorAll('.nav-dropdown .tab-btn')];
     if (items.length && items.every((i) => i.style.display === 'none')) g.style.display = 'none';
   });
   applyPagePermission();
+  refreshAccessInBackground();
+}
+
+// 權限是登入時存進瀏覽器的；管理員之後改了權限，要讓已登入的人換頁就看到（伺服器本來就會擋，這裡是讓選單與頁面跟著變）。
+// 每頁載入時（最多每 30 秒一次）背景向後端取最新權限；有變就更新並重新套用：被拿掉的功能馬上隱藏／擋頁，新開放的功能下一頁出現。
+// 不重新整理頁面，避免清掉正在填的表單。
+const ACCESS_CHECK_MS = 30 * 1000;
+function refreshAccessInBackground() {
+  if (!sessionStorage.getItem('token')) return;
+  const last = Number(sessionStorage.getItem('accessCheckedAt') || 0);
+  if (Date.now() - last < ACCESS_CHECK_MS) return;
+  sessionStorage.setItem('accessCheckedAt', String(Date.now()));
+  callApi('getProfile', {}, { silent: true })
+    .then((r) => {
+      if (!r || !r.success || !r.access) return; // 示範模式、舊版後端沒回權限：照舊
+      const before = JSON.stringify(getAccess());
+      storeAccess(r.access, currentRole);
+      if (JSON.stringify(currentAccess) !== before) applyAdminOnlyVisibility();
+    })
+    .catch(() => {});
 }
 
 /**
@@ -334,7 +358,31 @@ function hideDeleteButtons(root) {
 }
 
 /** 頁面最上方提示：這頁只能查看；沒有權限的頁面直接請對方回首頁。 */
+/**
+ * data-need 的條件：空白分開的幾個條件「符合其中一個」就算可以用；系統管理員一律可以。
+ *   功能區名稱（products、bot…）= 至少能查看；kbUpload = 可投稿；api = 有開放 API。
+ *   後端舊版沒回傳 kbUpload / api 時當作可以（不要因為資料不完整把功能藏起來；伺服器本來就會擋）。
+ */
+function canNeed(expr) {
+  const a = getAccess();
+  if (a.isAdmin) return true;
+  return String(expr || '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .some((k) => (k in (a.blocks || {}) ? canRead(k) : a[k] !== false));
+}
+
+const NEED_LABELS = { kbUpload: '可投稿', api: 'API' };
+
 function applyPagePermission() {
+  const need = document.body && document.body.dataset.need;
+  if (need && !canNeed(need)) {
+    document.body.innerHTML = `<div style="max-width:520px;margin:15vh auto;padding:24px;background:#fff;border-radius:8px;text-align:center;box-shadow:0 2px 10px rgba(0,0,0,.08);">
+      <h3 style="margin-top:0;">你沒有這個功能的權限</h3>
+      <p>這一頁需要「${need.split(/\s+/).map((k) => NEED_LABELS[k] || BLOCK_LABELS[k] || k).join('」或「')}」權限。需要的話請系統管理員到「帳號管理」調整。</p>
+      <button onclick="location.href='home.html'" style="padding:8px 16px;background:#2c5aa0;color:#fff;border:none;border-radius:4px;cursor:pointer;">回首頁</button></div>`;
+    return;
+  }
   const block = document.body && document.body.dataset.block;
   if (!block) return;
   const level = blockLevel(block);

@@ -361,7 +361,7 @@ function apiSummary(u) {
   const a = u.ApiAccessObj || {};
   if (!a.on) return '<span style="color:#888;">不開放</span>' + (a.isDefault ? '（預設）' : '');
   const names = apiBlocks.filter((b) => (a.blocks || []).includes(b.key)).map((b) => b.label.replace(/（.*$/, ''));
-  return `<b>${htmlEsc(apiLevels[a.level] || a.level)}</b>：${htmlEsc(names.join('、') || '只有個人功能')}${a.isDefault ? '（預設）' : ''}${u.HasApiKey && u.ApiKeyScope === 'read' ? '；金鑰只能讀取' : ''}`;
+  return `<b>${htmlEsc(apiLevels[a.level] || a.level)}</b>：${htmlEsc(names.join('、') || '只有個人功能')}${a.isDefault ? '（預設）' : ''}${u.HasApiKey && u.ApiKeyScope === 'read' ? '；金鑰只能讀取' : ''}${a.bind ? '<br><span class="calc-hint">🔗 綁定帳號權限（不會超過網站權限）</span>' : ''}`;
 }
 
 let apiModalUser = '';
@@ -369,9 +369,10 @@ function openApiModal(rowIndex) {
   const u = allUsers.find((x) => x.RowIndex === rowIndex);
   if (!u) return;
   apiModalUser = u.Username;
-  const a = u.ApiAccessObj || { on: false, level: 'read', blocks: [] };
+  const a = u.ApiAccessObj || { on: false, level: 'read', blocks: [], bind: false };
   document.getElementById('api-modal-user').textContent = `${u.Username}${u.DisplayName ? '（' + u.DisplayName + '）' : ''}`;
   document.getElementById('api-on').checked = !!a.on;
+  document.getElementById('api-bind').checked = !!a.bind;
   document.getElementById('api-levels').innerHTML = Object.keys(apiLevels).map((k) => `<label class="inline-check"><input type="radio" name="api-level" value="${k}" ${a.level === k ? 'checked' : ''} /> ${htmlEsc(apiLevels[k])}</label>`).join(' ');
   document.getElementById('api-blocks').innerHTML = apiBlocks.map((b) => `<label class="inline-check" style="display:block;"><input type="checkbox" class="api-block" value="${htmlEsc(b.key)}" ${(a.blocks || []).includes(b.key) ? 'checked' : ''} /> ${htmlEsc(b.label)}</label>`).join('');
   document.getElementById('api-modal').style.display = 'flex';
@@ -383,7 +384,7 @@ function closeApiModal() {
 
 async function saveApiModal() {
   const lv = document.querySelector('input[name="api-level"]:checked');
-  const access = { on: document.getElementById('api-on').checked, level: lv ? lv.value : 'read', blocks: [...document.querySelectorAll('.api-block:checked')].map((x) => x.value) };
+  const access = { on: document.getElementById('api-on').checked, level: lv ? lv.value : 'read', blocks: [...document.querySelectorAll('.api-block:checked')].map((x) => x.value), bind: document.getElementById('api-bind').checked };
   if (access.on && access.blocks.includes('admin') && !confirm('勾了「🔐 帳號與系統管理」：這個帳號的金鑰可以讀帳號清單、登入紀錄等（改密碼、帳號增刪、金鑰管理仍然永遠不開放給 API）。確定？')) return;
   const r = await callApi('apiAccessSave', { username: apiModalUser, access });
   if (!r.success) return alert(r.message);
@@ -392,7 +393,7 @@ async function saveApiModal() {
 }
 
 async function resetApiModal() {
-  if (!confirm('回到預設？（系統管理員：開放；其他帳號：不開放）')) return;
+  if (!confirm('回到預設？（系統管理員：開放；其他帳號：不開放；都不綁定帳號權限）')) return;
   const r = await callApi('apiAccessSave', { username: apiModalUser, access: null });
   if (!r.success) return alert(r.message);
   closeApiModal();

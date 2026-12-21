@@ -261,7 +261,9 @@ function doPost(e) {
         body._user = requireAuth(body); // handler 需要知道是誰在操作時用 body._user
         WS_ACTOR_ = body._user.username;
         if (body._user.viaApi && API_BLOCKED.indexOf(body.action) > -1) throw new Error('這個動作不開放用 API 金鑰呼叫（帳號、密碼、金鑰管理請本人登入網站操作）');
-        requirePermission_(body.action, body._user); // 第 1 關：依目前(即時查詢)的角色檢查這個動作能不能做
+        // 第 1 關：網站登入照帳號權限；API 金鑰預設不綁帳號權限（只檢查帳號還在、不是臨時密碼），管理員勾了「綁定帳號權限」才照帳號權限
+        if (body._user.viaApi && !apiBound_(body._user.apiAccess)) requireAccount_(body.action, body._user);
+        else requirePermission_(body.action, body._user);
         if (body._user.viaApi) {
           // 第 2、3 關：這個帳號的 API 權限（系統管理員在「帳號管理」設定）、這把金鑰的範圍
           var apiWhy = apiDeny_(body.action, body._user.apiAccess, body._user.apiScope);
@@ -483,7 +485,7 @@ function permFor_(action) {
   return null;
 }
 
-/** 這個帳號各功能區塊的等級：{ products: 'edit'|'view'|'none', ... }，以及能不能刪除。給畫面隱藏選單 / 按鈕用（真正的檢查在伺服器）。 */
+/** 這個帳號各功能區塊的等級：{ products: 'edit'|'view'|'none', ... }，以及能不能刪除、可不可以投稿（kbUpload）、有沒有開放 API（api）。給畫面隱藏選單 / 按鈕用（真正的檢查在伺服器）。 */
 function accessOf_(dbUser) {
   var role = (dbUser && dbUser['Role']) || '';
   var blocks = {};
@@ -500,7 +502,9 @@ function accessOf_(dbUser) {
     blocks[b.key] = lv;
   });
   if (role === 'admin' || role === 'sales') canDelete = true; // 舊角色 sales 沿用原本的刪除權限
-  return { role: role, roleLabel: ROLE_LABELS[role] || role, blocks: blocks, canDelete: canDelete, isAdmin: role === 'admin' };
+  var kbUpload = role === 'admin' || String((dbUser && dbUser['KbUpload']) || '') === '是';
+  var api = !!(dbUser && dbUser['Username'] && apiAccessOf_(dbUser).on);
+  return { role: role, roleLabel: ROLE_LABELS[role] || role, blocks: blocks, canDelete: canDelete, isAdmin: role === 'admin', kbUpload: kbUpload, api: api };
 }
 
 function parsePerms_(raw) {
@@ -514,16 +518,21 @@ function parsePerms_(raw) {
   }
 }
 
-/** 檢查目前使用者能不能做這個動作：即時查 Users 分頁目前的角色與權限（不是登入當下快取的），改權限、改角色下一次操作就生效。 */
-function requirePermission_(action, user) {
+/** 不管哪種權限都要先過的：帳號還在、不是臨時密碼（改好密碼之前伺服器端擋掉其他所有動作，不只是畫面導向）。回傳帳號資料列。 */
+function requireAccount_(action, user) {
   var dbUser = findUserRow_(user.username);
-  var role = (dbUser && dbUser['Role']) || '';
   if (!dbUser) throw new Error('帳號已不存在，請重新登入');
-  var perm = permFor_(action);
-  // 使用臨時密碼（或管理員重設）登入的帳號：改好密碼之前，伺服器端擋掉其他所有動作（不只是畫面導向）
   if (String(dbUser['MustChange']) === '是' && MUST_CHANGE_ALLOWED.indexOf(action) < 0) {
     throw new Error('請先更新密碼：你目前使用的是臨時密碼，到「個人資料」設定新密碼後才能繼續使用');
   }
+  return dbUser;
+}
+
+/** 檢查目前使用者能不能做這個動作：即時查 Users 分頁目前的角色與權限（不是登入當下快取的），改權限、改角色下一次操作就生效。 */
+function requirePermission_(action, user) {
+  var dbUser = requireAccount_(action, user);
+  var role = dbUser['Role'] || '';
+  var perm = permFor_(action);
   var denied = function (why) {
     throw new Error('權限不足：' + (why || '你的角色（' + (ROLE_LABELS[role] || role || '未設定') + '）不能執行這個操作'));
   };
@@ -5391,7 +5400,7 @@ function handleSaveShortcuts(body) {
 function handleGetMemos(body) {
   var me = body._user.username;
   var rows = [];
-  var access = accessOf_(findUserRow_(me));
+  var access = accessFor_(body);
   var ctx = wsShareCtx_(me);
   sheetToObjects(SHEET_MEMOS).rows.forEach(function (r, i) {
     var mine = r['Owner'] === me;
@@ -5448,7 +5457,7 @@ function checkMemoOwner_(body) {
   var user = findUserRow_(body._user.username);
   var isAdmin = user && user['Role'] === 'admin';
   var need = String(memo['NeedBlock'] || '');
-  var canManageSystem = !!need && accessOf_(user).blocks[need] === 'edit'; // 機器人通知：有「BOT 設定」編輯權限的人可以處理
+  var canManageSystem = !!need && accessFor_(body).blocks[need] === 'edit'; // 機器人通知：有「BOT 設定」編輯權限的人可以處理
   if (memo['LinkType'] === 'staffAudit' && !isAdmin) throw new Error('助理紀錄是稽核用的，只有系統管理員可以修改或刪除');
   if (memo['Owner'] !== body._user.username && !isAdmin && !canManageSystem) throw new Error('只有備忘錄的建立者可以修改或刪除');
   return rowNum;
@@ -9214,6 +9223,11 @@ function botKbAudStore_(arr) {
 function handleBotKbSetAudience(body) {
   var ids = (Array.isArray(body.ids) ? body.ids : []).map(Number).filter(function (n) { return n > 0; });
   if (!ids.length) return { success: false, message: '沒有選任何項目' };
+  try {
+    ktPendingGuard_(body, botKbDocKeysOf_(ids));
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
   var value = botKbAudStore_(body.audience || []);
   botKbBump_();
   return withLock_(function () {
@@ -9346,6 +9360,13 @@ function handleBotKbSave(body) {
   if (type === 'qa' && !question) return { success: false, message: '請填問題' };
   if (!content) return { success: false, message: '請填內容 / 答案' };
   if (content.length > 20000) return { success: false, message: '內容太長了（上限 20000 字），長文件請用「文件」匯入，會自動切成小段' };
+  if (body.rowIndex) {
+    try {
+      ktPendingGuard_(body, botKbDocKeysOf_([body.id]));
+    } catch (e) {
+      return { success: false, message: e.message };
+    }
+  }
   return withLock_(function () {
     var fields = { Type: type, Title: title || (type === 'qa' ? question.slice(0, 40) : content.slice(0, 20)), Question: type === 'qa' ? question : '', Content: content, Tags: String(body.tags || '').trim(), Source: String(body.source || ''), IsActive: body.isActive === false ? false : true, UpdatedAt: botNow_(), BigCategory: botClip_(body.bigCategory, 40), Topic: botClip_(body.topic, 60), Notes: String(body.notes || '').trim().slice(0, 1000) };
     if (body.audience !== undefined) fields.Audience = botKbAudStore_(body.audience); // 沒帶 = 修改時不動、新增時都開放
@@ -9387,6 +9408,11 @@ function handleBotKbSave(body) {
 function handleBotKbDocSave(body) {
   var title = String(body.title || '').trim().slice(0, 100);
   if (!title) return { success: false, message: '請填文件名稱' };
+  try {
+    ktPendingGuard_(body, [body.key]);
+  } catch (e) {
+    return { success: false, message: e.message };
+  }
   var chunks = (Array.isArray(body.chunks) ? body.chunks : []).map(function (c) {
     return { content: String((c && c.content) || '').trim().slice(0, 20000), overlap: Math.max(0, Number(c && c.overlap) || 0), title: botClip_(c && c.title, 40) };
   }).filter(function (c) { return c.content; });
@@ -9839,7 +9865,7 @@ function botAckChat_(id, who) {
 }
 
 function botAlertCanAck_(body) {
-  var a = accessOf_(findUserRow_(body._user.username));
+  var a = accessFor_(body);
   return !!(a.isAdmin || a.blocks.bot === 'edit');
 }
 
@@ -14655,7 +14681,7 @@ function handleWorkAgenda(body) {
   var dueBy = body.days === 'all' ? '9999-12-31' : addDaysStr(today, Math.max(0, Math.min(366, Math.floor(Number(body.days)) || 0)));
   var prospects = [];
   var meRow = findUserRow_(me);
-  var canProspects = !meRow || accessOf_(meRow).blocks.prospects !== 'none'; // 沒開放開發名單的帳號不回傳開發名單（找不到帳號 = 內部呼叫，正式請求一定先過權限檢查）
+  var canProspects = !meRow || accessFor_(body).blocks.prospects !== 'none'; // 沒開放開發名單的帳號不回傳開發名單（找不到帳號 = 內部呼叫，正式請求一定先過權限檢查）
   var sh = canProspects ? psSheet_(false) : null;
   if (sh && sh.getLastRow() >= 2 && !body.logsOnly) {
     var res = psMatch_(sh, { _user: body._user, follow: 'due', assigned: 'me', dueBy: dueBy });
@@ -16329,7 +16355,8 @@ function ktCfg_() {
   var c = botCfg_('train', {}) || {};
   var aud = botKbAudList_(botKbAudStore_(c.defaultAudience || ['staff']));
   return {
-    review: c.review === true,
+    // 2026-12-21 起一律要系統管理員核准才生效（使用者：「可以選擇內外客服，但是都要經過系統管理員同意才會正式進入」），不再有開關
+    review: true,
     codeDays: botInt_(c.codeDays, 1, 365, KT_CODE_DAYS),
     chunkSize: botInt_(c.chunkSize, 200, 2000, 500),
     defaultAudience: aud.length ? aud : ['staff'],
@@ -16580,7 +16607,7 @@ function ktSubmit_(u, channel, input) {
   if (!audience.length) throw new Error('請選擇要給「對外客服」還是「員工助理」用（至少一個）');
   var title = botClip_(input.title, 80) || botClip_(fileName.replace(/\.[^.]+$/, ''), 80) || botClip_(text, 20);
   var tags = botClip_(input.tags, 200);
-  var status = cfg.review ? 'pending' : 'active';
+  var status = u.isAdmin ? 'active' : 'pending'; // 系統管理員自己投的＝已經同意；其他人一律待審核
   var sub = withLock_(function () {
     var id = ktNextId_(ktSubRows_());
     var row = { ID: id, Time: nowStr(), Username: u.username, DisplayName: u.displayName, Channel: channel, FileName: fileName, Title: title, Audience: audience.join(','), Status: status, Chunks: 0, Chars: text.length, DocKey: 'kbsub-' + id, Tags: tags, Note: '' };
@@ -16606,7 +16633,7 @@ function ktSubmit_(u, channel, input) {
     appendObjectRow(SHEET_MEMOS, {
       Owner: 'SYSTEM', OwnerName: '知識投稿',
       Title: '📥 新的知識投稿待審核：' + title + '（' + u.displayName + '）',
-      Content: '投稿人：' + u.displayName + '（' + channel + '）\n內容：' + r.count + ' 段、' + text.length + ' 字\n給誰用：' + audience.map(function (a) { return a === 'cs' ? '對外客服' : '員工助理'; }).join('、') + '\n\n請到「知識投稿」頁審核。',
+      Content: '投稿人：' + u.displayName + '（' + channel + '）\n內容：' + r.count + ' 段、' + text.length + ' 字\n給誰用：' + audience.map(function (a) { return a === 'cs' ? '對外客服' : '員工助理'; }).join('、') + '\n\n要系統管理員到「知識投稿」頁核准後才會生效。',
       Shared: '是', CreatedDate: today, LastUpdated: today, LinkType: 'kbSub', LinkId: String(sub.ID), NeedBlock: 'bot',
     });
   }
@@ -16736,7 +16763,7 @@ function handleKbSubChunks(body) {
   var me = ktUser_(body._user.username);
   var s = ktFindSub_(body.id);
   if (!s) return { success: false, message: '找不到這份投稿' };
-  var canBot = accessOf_(findUserRow_(me.username)).blocks.bot !== 'none';
+  var canBot = accessFor_(body).blocks.bot !== 'none';
   if (s.username !== me.username && !canBot) return { success: false, message: '只能看自己的投稿' };
   var chunks = ktChunkRows_(s.docKey).map(function (r) { return { id: r.ID, title: r.Title, content: r.Content, active: r.IsActive, hits: 0 }; });
   var byRef = {};
@@ -16783,13 +16810,40 @@ function handleKbSubAdmin(body) {
   return { success: true, config: ktCfg_(), submissions: all.slice().reverse().slice(0, 300).map(ktSubOut_), binds: binds, uploaders: uploaders, count: count, isAdmin: accessOf_(findUserRow_(body._user.username)).isAdmin };
 }
 
-/** act：approve 通過 / on 重新啟用 / off 停用 / reject 退回（段落刪掉）/ audience 改給誰用（audience: ['cs','staff']）。 */
+var KT_ADMIN_ACTS = ['approve', 'on', 'audience'];
+var KT_ACT_LABEL = { approve: '通過', on: '重新啟用', audience: '改給誰用', off: '停用', reject: '退回' };
+
+/**
+ * 還沒核准（待審核）的投稿段落，只有系統管理員能在「BOT 設定 → 知識庫」修改、啟用、改對象（不然等於繞過審核）。
+ * docKeys = 段落的 FileName（投稿的段落是 kbsub-編號）。投稿流程自己寫入時沒有 _user，不檢查。
+ */
+function ktPendingGuard_(body, docKeys) {
+  if (!body || !body._user || accessFor_(body).isAdmin) return;
+  var keys = docKeys.filter(function (k) { return /^kbsub-/.test(String(k || '')); });
+  if (!keys.length) return;
+  var pending = {};
+  ktSubRows_().forEach(function (x) { if (x.status === 'pending') pending[x.docKey] = true; });
+  keys.forEach(function (k) {
+    if (pending[k]) throw new Error('🔐 這段是還沒核准的知識投稿，要等系統管理員到「知識投稿」頁核准後才能修改或啟用');
+  });
+}
+
+/** 知識庫段落編號 → 所屬文件代號（FileName） */
+function botKbDocKeysOf_(ids) {
+  var want = {};
+  ids.forEach(function (i) { want[Number(i)] = true; });
+  return botKbRows_().filter(function (r) { return want[r.ID]; }).map(function (r) { return r.FileName; });
+}
+
+/** act：approve 通過 / on 重新啟用 / off 停用 / reject 退回（段落刪掉）/ audience 改給誰用（audience: ['cs','staff']）。通過、重新啟用、改對象只有系統管理員。 */
 function handleKbSubReview(body) {
   var act = String(body.act || '');
   if (['approve', 'on', 'off', 'reject', 'audience'].indexOf(act) < 0) return { success: false, message: '不認得的動作' };
   var s = ktFindSub_(body.id);
   if (!s) return { success: false, message: '找不到這份投稿' };
   if (s.status === 'deleted' || s.status === 'rejected' || s.status === 'error') return { success: false, message: '這份投稿已經「' + KT_STATUS[s.status] + '」，不能再改' };
+  // 讓內容上線的（通過、重新啟用、改給誰用）只有系統管理員；退回、停用（讓內容下線）有 BOT 設定編輯權限就可以
+  if (KT_ADMIN_ACTS.indexOf(act) > -1 && !accessFor_(body).isAdmin) return { success: false, message: '🔐 知識投稿要系統管理員核准：「' + KT_ACT_LABEL[act] + '」只有系統管理員可以做' };
   var fields = { ReviewedBy: botAlertWho_(body), ReviewedAt: nowStr() };
   var rows = ktChunkRows_(s.docKey);
   if (act === 'reject') {
@@ -16839,7 +16893,7 @@ function handleKbSubDelete(body) {
 
 function handleKbTrainCfgSave(body) {
   var c = botCfg_('train', {}) || {};
-  if (body.review !== undefined) c.review = body.review === true;
+  // review 不再能關（一律要系統管理員核准），舊畫面送來的 review 忽略
   if (body.codeDays !== undefined) c.codeDays = botInt_(body.codeDays, 1, 365, KT_CODE_DAYS);
   if (body.chunkSize !== undefined) c.chunkSize = botInt_(body.chunkSize, 200, 2000, 500);
   if (body.splitMode !== undefined) c.splitMode = KT_SPLIT_MODES.indexOf(body.splitMode) > -1 ? body.splitMode : 'normal';
@@ -17086,8 +17140,9 @@ function apiKeyAuth_(key) {
 //   on：開不開放（關掉 = 不能產生金鑰，已有的金鑰也全部不能用）
 //   level：read 只能讀取 / write 讀取＋新增修改 / delete 讀取＋新增修改＋刪除
 //   blocks：可以用哪些功能區（PERM_BLOCKS 的區塊，加上 admin = 🔐 帳號與系統管理）；個人功能（備忘錄、行事曆…）不用勾
-//   沒設定過：系統管理員 = 開放、讀寫刪、除了「帳號與系統管理」以外全部；其他帳號 = 不開放
-//   一次呼叫要三關都過：帳號的網站權限（requirePermission_）、帳號的 API 權限、金鑰範圍（ApiKeyScope：all 照帳號 API 權限 / read 只能讀取）
+//   bind：綁定帳號權限（預設不綁）。不綁 = 帳號權限與 API 權限分開，API 能做什麼只看這裡；綁 = 也不能超過這個帳號在網站上的權限
+//   沒設定過：系統管理員 = 開放、讀寫刪、除了「帳號與系統管理」以外全部；其他帳號 = 不開放；兩者都不綁
+//   一次呼叫要過的關：①帳號（還在、不是臨時密碼；綁定時再加網站權限 requirePermission_）②帳號的 API 權限 ③金鑰範圍（ApiKeyScope：all 照帳號 API 權限 / read 只能讀取）
 // ------------------------------------------------------------
 var API_LEVELS = { read: '只能讀取', write: '讀取＋新增修改', delete: '讀取＋新增修改＋刪除' };
 var API_SCOPES = { all: '照帳號的 API 權限', read: '只能讀取' };
@@ -17104,7 +17159,29 @@ function apiAccessClean_(raw) {
     on: a.on === true,
     level: API_LEVELS[a.level] ? a.level : 'read',
     blocks: (Array.isArray(a.blocks) ? a.blocks : []).map(String).filter(function (k, i, arr) { return keys.indexOf(k) > -1 && arr.indexOf(k) === i; }),
+    bind: a.bind === true,
   };
+}
+
+/** API 有沒有綁定帳號權限（預設不綁）。 */
+function apiBound_(access) {
+  return !!(access && access.bind === true);
+}
+
+/** 不綁帳號權限的 API 呼叫，各功能區能做到哪裡（給功能內部的判斷用，格式同 accessOf_）。isAdmin 是身分，照帳號。 */
+function apiAsAccess_(acc, api, scope) {
+  var lv = !api || !api.on ? 'none' : api.level === 'read' || scope === 'read' ? 'view' : 'edit';
+  var blocks = {};
+  PERM_BLOCKS.forEach(function (b) { blocks[b.key] = lv !== 'none' && api.blocks.indexOf(b.key) > -1 ? lv : 'none'; });
+  return { role: acc.role, roleLabel: acc.roleLabel, blocks: blocks, canDelete: lv === 'edit' && api.level === 'delete', isAdmin: acc.isAdmin };
+}
+
+/** 這次呼叫實際的權限（功能內部判斷「看得到多少、能不能處理」都用這個）：API 不綁帳號權限時照 API 權限，其他照帳號權限。 */
+function accessFor_(body) {
+  var u = body && body._user;
+  var acc = accessOf_(u ? findUserRow_(u.username) : null);
+  if (u && u.viaApi && !apiBound_(u.apiAccess)) return apiAsAccess_(acc, u.apiAccess, u.apiScope);
+  return acc;
 }
 
 /** 這個帳號的 API 權限（含 isDefault = 沒設定過、用預設值）。 */
@@ -17114,8 +17191,8 @@ function apiAccessOf_(dbUser) {
     var parsed = parsePerms_(raw);
     if (Object.keys(parsed).length) return Object.assign(apiAccessClean_(parsed), { isDefault: false });
   }
-  if (dbUser && dbUser['Role'] === 'admin') return { on: true, level: 'delete', blocks: PERM_BLOCKS.map(function (b) { return b.key; }), isDefault: true };
-  return { on: false, level: 'read', blocks: [], isDefault: true };
+  if (dbUser && dbUser['Role'] === 'admin') return { on: true, level: 'delete', blocks: PERM_BLOCKS.map(function (b) { return b.key; }), bind: false, isDefault: true };
+  return { on: false, level: 'read', blocks: [], bind: false, isDefault: true };
 }
 
 function apiScopeOf_(dbUser) {
@@ -17362,7 +17439,8 @@ function handleApiCatalog(body) {
     var allowed = true;
     if (route && route.auth) {
       try {
-        requirePermission_(a, { username: me });
+        if (apiBound_(access)) requirePermission_(a, { username: me });
+        else requireAccount_(a, { username: me });
       } catch (e) {
         allowed = false;
       }
@@ -17374,7 +17452,7 @@ function handleApiCatalog(body) {
   return { success: true, username: me, count: list.length, actions: list, blocked: API_BLOCKED, access: access, scope: scope, levels: API_LEVELS };
 }
 
-/** 系統管理員設定某個帳號的 API 權限：access = { on, level, blocks }；access = null 回到預設。關掉 = 已有的金鑰馬上不能用。 */
+/** 系統管理員設定某個帳號的 API 權限：access = { on, level, blocks, bind }；access = null 回到預設。關掉 = 已有的金鑰馬上不能用。 */
 function handleApiAccessSave(body) {
   extEnsure_();
   var target = String(body.username || '');
@@ -17632,7 +17710,7 @@ function caseShareCfg_() {
 function handleCaseShareList(body) {
   extEnsure_();
   var me = body._user.username;
-  var acc = accessOf_(findUserRow_(me));
+  var acc = accessFor_(body);
   var list = sheetToObjects(SHEET_CASE_SHARES).rows.map(function (r) { return caseShareOut_(r, me, acc.isAdmin); });
   list.sort(function (a, b) { return String(b.updatedAt).localeCompare(String(a.updatedAt)); });
   return { success: true, items: list, statuses: CASE_SHARE_STATUS, config: caseShareCfg_(), canRag: acc.isAdmin || acc.blocks.bot === 'edit' };

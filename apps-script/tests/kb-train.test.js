@@ -80,12 +80,26 @@ const amyRow = ctx.findUserRowIndex_('amy');
 ok(call('handleUpdateUser', { rowIndex: amyRow, fields: { KbUpload: '是' } }).success, '帳號管理可以設定 KbUpload');
 ok(call('handleKbTrainInfo', {}, 'amy').canUpload, '開了之後就能投稿');
 
-// ---- 網站投稿（直接生效）----
+// ---- 網站投稿（2026-12-21 起一律要系統管理員核准才生效）----
 r = call('handleKbSubmit', { text: TEXT, title: '鏡頭選型說明', audience: ['staff'], fileName: '鏡頭.txt' }, 'amy');
-ok(r.success && r.status === 'active' && r.chunks >= 1 && r.embedded === r.chunks, '投稿預設直接生效，切段並算好向量');
+ok(r.success && r.status === 'pending' && r.chunks >= 1 && r.embedded === r.chunks, '投稿一律先待審核，切段並算好向量');
 const sub1 = r.id;
+const sub1Chunks = r.chunks;
+ok(!ctx.botStaffKnowledge_().some((k) => /遠心鏡頭/.test(k.text)), '核准前機器人看不到');
+// amy 是編輯者（有 BOT 設定編輯權限）：不能核准，也不能從「BOT 設定 → 知識庫」繞過
+r = call('handleKbSubReview', { id: sub1, act: 'approve' }, 'amy');
+ok(!r.success && /只有系統管理員/.test(r.message), '非系統管理員不能核准');
+ok(!call('handleKbSubReview', { id: sub1, act: 'audience', audience: ['cs'] }, 'amy').success, '非系統管理員不能改給誰用');
+const pend = call('handleBotKbList', {}).items.filter((x) => x.FileName === 'kbsub-' + sub1);
+r = call('handleBotKbSetAudience', { ids: pend.map((x) => x.ID), audience: ['cs', 'staff'] }, 'amy');
+ok(!r.success && /還沒核准/.test(r.message), '知識庫頁不能改待審段落的對象');
+r = call('handleBotKbSave', { rowIndex: pend[0].RowIndex, id: pend[0].ID, type: 'doc', content: '偷偷啟用', isActive: true }, 'amy');
+ok(!r.success && /還沒核准/.test(r.message) && ctx.ktChunkRows_('kbsub-' + sub1).every((x) => !x.IsActive), '知識庫頁不能直接啟用待審段落');
+r = call('handleBotKbDocSave', { key: 'kbsub-' + sub1, title: '鏡頭', chunks: [{ content: '偷偷整份重建' }], isActive: true }, 'amy');
+ok(!r.success && /還沒核准/.test(r.message), '知識庫頁不能整份重建待審文件');
+ok(call('handleKbSubReview', { id: sub1, act: 'approve' }).success, '系統管理員核准');
 let kb = call('handleBotKbList', {}).items.filter((x) => x.FileName === 'kbsub-' + sub1);
-ok(kb.length === r.chunks && kb.every((x) => x.IsActive && x.UploadedBy === 'amy名' && String(x.SubmitId) === String(sub1) && JSON.stringify(x.audience) === '["staff"]'), '段落記下投稿人員工名稱、投稿編號、只給員工助理');
+ok(kb.length === sub1Chunks && kb.every((x) => x.IsActive && x.UploadedBy === 'amy名' && String(x.SubmitId) === String(sub1) && JSON.stringify(x.audience) === '["staff"]'), '段落記下投稿人員工名稱、投稿編號、只給員工助理');
 ok(ctx.botStaffKnowledge_().some((k) => /遠心鏡頭/.test(k.text)) && !ctx.csKnowledge_().some((k) => /遠心鏡頭/.test(k.text)), '只給員工助理的投稿，對外客服看不到');
 r = call('handleKbSubmit', { text: '太短' }, 'amy');
 ok(!r.success && /太少/.test(r.message), '內容太短擋下');
@@ -105,8 +119,10 @@ r = bot(stKey, 'kbBind', LINE2, { code: code1 });
 ok(!r.success, '綁定碼只能用一次');
 ok(bot(csKey, 'kbStatus', LINE).data.bound === true, '客服金鑰也查得到綁定狀態（官網視窗用）');
 r = bot(stKey, 'kbSubmit', LINE, { text: TEXT + '\n\n第三段：LINE 投稿。', title: 'LINE 投稿', audience: ['cs', 'staff'] });
-ok(r.success && r.data.status === 'active', 'LINE 綁定後可以投稿');
+ok(r.success && r.data.status === 'pending', 'LINE 綁定後可以投稿（一樣待審核）');
 const subLine = r.data.id;
+ok(!ctx.csKnowledge_().some((k) => /LINE 投稿/.test(k.text)), '核准前對外客服看不到');
+ok(call('handleKbSubReview', { id: subLine, act: 'approve' }).success, '系統管理員核准 LINE 投稿');
 ok(ctx.ktFindSub_(subLine).channel === 'LINE' && ctx.ktFindSub_(subLine).displayName === 'amy名', '投稿紀錄記管道與員工名稱');
 ok(ctx.csKnowledge_().some((k) => /LINE 投稿/.test(k.text)), '給對外客服的投稿，客服看得到');
 
@@ -155,7 +171,7 @@ const tok = r.token;
 ok(!ctx.sheetToObjects('KbBinds').rows.some((b) => String(b.TokenHash).indexOf(tok) > -1) && ctx.sheetToObjects('KbBinds').rows.some((b) => b.TokenHash === ctx.sha256('kt:' + tok)), '只存金鑰的雜湊');
 ok(!ctx.handleKbApi({ op: 'submit', token: 'kt_wrong', text: TEXT }).success, '金鑰錯誤擋下');
 r = ctx.handleKbApi({ op: 'submit', token: tok, text: TEXT + '\n\nAPI 投稿內容。', title: 'API 投稿' });
-ok(r.success && r.status === 'active' && JSON.stringify(r.audience) === '["staff"]', 'API 投稿成功，沒指定對象用預設（只給員工助理）');
+ok(r.success && r.status === 'pending' && JSON.stringify(r.audience) === '["staff"]', 'API 投稿成功（待審核），沒指定對象用預設（只給員工助理）');
 ok(r.notice && /警告/.test(r.notice.warning) && r.notice.rules.length >= 5 && JSON.stringify(r.notice.allowedOps) === '["bind","submit"]', 'API 成功回應附警告與使用守則');
 ['list', 'status', 'update', 'delete', ''].forEach((op) => {
   const x = ctx.handleKbApi({ op, token: tok });
@@ -175,10 +191,12 @@ call('handleUpdateUser', { rowIndex: amyRow, fields: { KbUpload: '' } });
 ok(!bot(stKey, 'kbSubmit', LINE, { text: TEXT }).success && !ctx.handleKbApi({ op: 'submit', token: tok2, text: TEXT }).success, '帳號被拿掉投稿權限，LINE 與 API 都不能投');
 call('handleUpdateUser', { rowIndex: amyRow, fields: { KbUpload: '是' } });
 
-// ---- 需要審核 ----
-ok(call('handleKbTrainCfgSave', { review: true, defaultAudience: ['cs', 'staff'] }).config.review === true, '後台可以改成需要審核');
+// ---- 審核（一律開啟、關不掉）----
+ok(call('handleKbTrainCfgSave', { review: false, defaultAudience: ['cs', 'staff'] }).config.review === true, '審核關不掉（舊畫面送 review:false 也一樣）');
+r = call('handleKbSubmit', { text: TEXT + '\n\n系統管理員自己投的內容。', title: '管理員稿' });
+ok(r.success && r.status === 'active', '系統管理員自己投的直接生效（本人就是核准者）');
 r = call('handleKbSubmit', { text: TEXT + '\n\n待審內容。', title: '待審稿' }, 'amy');
-ok(r.success && r.status === 'pending', '開啟審核後投稿先待審');
+ok(r.success && r.status === 'pending', '一般人投稿先待審');
 const subP = r.id;
 ok(ctx.ktChunkRows_('kbsub-' + subP).every((x) => !x.IsActive) && !ctx.botStaffKnowledge_().some((k) => /待審內容/.test(k.text)), '待審的段落停用，機器人看不到');
 ok(ctx.sheetToObjects('Memos').rows.some((m) => m.LinkType === 'kbSub' && String(m.LinkId) === String(subP) && m.NeedBlock === 'bot'), '待審時通知有 BOT 設定權限的人');
@@ -190,13 +208,13 @@ const subR = r.id;
 r = call('handleKbSubReview', { id: subR, act: 'reject', note: '內容不正確' });
 ok(r.success && r.submission.status === 'rejected' && r.submission.note === '內容不正確' && !ctx.ktChunkRows_('kbsub-' + subR).length, '退回：段落刪掉、記下原因');
 ok(!call('handleKbSubReview', { id: subR, act: 'approve' }).success, '退回的不能再通過');
-call('handleKbTrainCfgSave', { review: false });
 
 // ---- 停用 / 改對象 / 刪除 ----
-r = call('handleKbSubReview', { id: sub1, act: 'off' });
+r = call('handleKbSubReview', { id: sub1, act: 'off' }, 'amy');
 ok(r.success && r.submission.status === 'off' && !ctx.botStaffKnowledge_().some((k) => /遠心鏡頭適合量測/.test(k.text) && k.id.indexOf('k') === 0 && ctx.ktChunkRows_('kbsub-' + sub1).some((c) => 'k' + c.ID === k.id)), '停用後機器人看不到');
+ok(!call('handleKbSubReview', { id: sub1, act: 'on' }, 'amy').success, '非系統管理員可以停用（讓內容下線），但不能重新啟用');
 r = call('handleKbSubReview', { id: sub1, act: 'on' });
-ok(r.success && r.submission.status === 'active', '可以重新啟用');
+ok(r.success && r.submission.status === 'active', '系統管理員可以重新啟用');
 r = call('handleKbSubReview', { id: sub1, act: 'audience', audience: ['cs'] });
 ok(r.success && ctx.ktChunkRows_('kbsub-' + sub1).every((x) => x.Audience === 'cs') && JSON.stringify(r.submission.audience) === '["cs"]', '可以改給誰用');
 const vecBefore = ctx.botVecRows_().length;
@@ -222,9 +240,9 @@ ok(!call('handleKbSubChunks', { id: subLine }, 'cal').success && call('handleKbS
 // ---- 檔案：文字檔與 Word（雲端硬碟轉換）----
 const b64 = (s) => Buffer.from(s, 'utf8').toString('base64');
 r = call('handleKbSubmit', { fileBase64: b64('﻿' + TEXT + '\n\n文字檔內容。'), fileName: '說明.md' }, 'amy');
-ok(r.success && r.title === '說明' && ctx.botStaffKnowledge_().some((k) => /文字檔內容/.test(k.text)), 'md 文字檔直接讀（去 BOM），標題用檔名');
+ok(r.success && r.title === '說明' && ctx.ktChunkRows_('kbsub-' + r.id).some((k) => /文字檔內容/.test(k.Content) && k.Content.indexOf('\ufeff') < 0), 'md 文字檔直接讀（去 BOM），標題用檔名（待審核，段落已寫入）');
 r = call('handleKbSubmit', { fileBase64: b64('PK-fake-docx'), fileName: '規格.docx' }, 'amy');
-ok(r.success && ctx.botStaffKnowledge_().some((k) => /從 Word 轉出來/.test(k.text)), 'Word 交給雲端硬碟轉成文字');
+ok(r.success && ctx.ktChunkRows_('kbsub-' + r.id).some((k) => /從 Word 轉出來/.test(k.Content)), 'Word 交給雲端硬碟轉成文字（待審核，段落已寫入）');
 const up = driveCalls.find((c) => /upload\/drive/.test(c.url));
 ok(up && up.o.headers.Authorization === 'Bearer OAUTH-TOKEN' && /multipart\/related/.test(up.o.contentType) && /ocrLanguage=zh/.test(up.url), '轉換用 OAuth、multipart 上傳、帶 OCR 語言');
 ok(driveCalls.some((c) => c.o && c.o.method === 'delete'), '轉完刪掉暫存檔');

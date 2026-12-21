@@ -84,6 +84,14 @@ test("kbCommand：一般對話回 null（不打管理系統）；說明、投稿
   assert.match((await kbCommand(U, "投稿 太短", "cs")) ?? "", /太少/);
   const r = await kbCommand(U, "投稿：線掃相機的行頻上限\n一般 8K 線掃相機行頻可到 80kHz，要看曝光時間。", "cs");
   assert.match(r ?? "", /已投稿「線掃相機的行頻上限」：切成 3 段/);
+  assert.equal(calls.filter((c) => c.op === "kbSubmit").at(-1)!.audience, undefined, "沒指定對象就不送，用後台預設");
+  for (const [word, aud] of [["對外", ["cs"]], ["內部", ["staff"]], ["內外", ["cs", "staff"]]] as const) {
+    assert.match((await kbCommand(U, `投稿 ${word} 線掃相機的行頻上限：一般 8K 線掃相機行頻可到 80kHz。`, "cs")) ?? "", /已投稿/);
+    const sub = calls.filter((c) => c.op === "kbSubmit").at(-1)!;
+    assert.deepEqual(sub.audience, aud, word);
+    assert.ok(!String(sub.text).startsWith(word), "對象字不可留在內容裡");
+  }
+  assert.match((await kbCommand(U, "投稿說明", "cs")) ?? "", /投稿 內部 內容/);
   assert.equal(await kbCommand(U, "解除綁定", "cs"), "已解除綁定，這裡不能再投稿了。");
   assert.equal(await kbCommand(U, "解除綁定", "cs"), "這裡本來就沒有綁定。");
 });
@@ -105,7 +113,7 @@ test("kbSubmitFile：對外客服沒綁定不回話；員工助理沒綁定提�
 test("kbResultText：待審核要講清楚", () => {
   const t = kbResultText({ id: 1, title: "x", status: "pending", statusText: "待審核", chunks: 2, chars: 50, audience: ["cs", "staff"] });
   assert.match(t, /對外客服、員工助理/);
-  assert.match(t, /審核通過才會生效/);
+  assert.match(t, /系統管理員核准後才會生效/);
 });
 
 test("knowledgeRefs：只留知識庫段落（k + 數字），去重、最多 12 個", () => {

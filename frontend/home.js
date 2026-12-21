@@ -219,6 +219,7 @@ async function quickAddTodo() {
 // 常用型號
 // ------------------------------------------------------------
 async function loadFavorites() {
+  if (!canRead('products')) return; // 沒有產品權限：卡片已隱藏，不用讀
   const result = await callApi('getFavorites', {});
   const box = document.getElementById('fav-list');
   box.innerHTML = '';

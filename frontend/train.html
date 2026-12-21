@@ -11,7 +11,7 @@
 <link rel="icon" type="image/png" sizes="192x192" href="img/icon-192.png" />
 <link rel="apple-touch-icon" href="img/icon-192.png" />
 </head>
-<body>
+<body data-need="kbUpload bot">
 
 <div id="loading-overlay" class="loading-overlay" style="display:none;">
   <div class="loading-box"><div class="spinner"></div><div>處理中，請稍候...</div></div>
@@ -75,8 +75,8 @@
       <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
       <button class="tab-btn active" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
       <button class="tab-btn" onclick="location.href='manual.html'">📘 操作手冊</button>
-      <button class="tab-btn" onclick="location.href='api.html'">🔌 API 手冊</button>
-      <button class="tab-btn" onclick="location.href='apilog.html'">📜 API 紀錄</button>
+      <button class="tab-btn" data-need="api" onclick="location.href='api.html'">🔌 API 手冊</button>
+      <button class="tab-btn" data-need="api" onclick="location.href='apilog.html'">📜 API 紀錄</button>
       <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
       <button class="tab-btn admin-only" onclick="location.href='users.html'">帳號管理</button>
     </div>
@@ -173,7 +173,7 @@
   <div id="kt-admin" style="display:none;margin-top:22px;">
     <h3>🛡 投稿管理（BOT 設定權限）</h3>
     <div class="kt-card">
-      <label class="kt-check"><input type="checkbox" id="kc-review" /> 需要審核（關閉 = 投稿直接生效）</label>
+      <label class="kt-check"><input type="checkbox" id="kc-review" checked disabled /> 一律要系統管理員核准（不能關）</label>
       <div class="kt-row">
         <label>綁定碼有效天數：<input id="kc-days" type="number" min="1" max="365" style="width:70px;" /></label>
         <label>每段大約字數：<input id="kc-chunk" type="number" min="200" max="2000" step="50" style="width:80px;" /></label>
@@ -249,11 +249,11 @@
 </style>
 
 <script src="config.js?v=20261217a"></script>
-<script src="demo.js?v=20261217a"></script>
-<script src="common.js?v=20261217a"></script>
+<script src="demo.js?v=20261221a"></script>
+<script src="common.js?v=20261221a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
 <script src="filetext.js?v=20261217a"></script>
-<script src="train.js?v=20261217a"></script>
+<script src="train.js?v=20261221a"></script>
 </body>
 </html>

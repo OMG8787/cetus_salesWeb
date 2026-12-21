@@ -72,10 +72,10 @@
     <button class="nav-group-btn" onclick="location.href='devices.html'">系統 ▾</button>
     <div class="nav-dropdown">
       <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
-      <button class="tab-btn" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
+      <button class="tab-btn" data-need="kbUpload bot" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
       <button class="tab-btn" onclick="location.href='manual.html'">📘 操作手冊</button>
-      <button class="tab-btn" onclick="location.href='api.html'">🔌 API 手冊</button>
-      <button class="tab-btn" onclick="location.href='apilog.html'">📜 API 紀錄</button>
+      <button class="tab-btn" data-need="api" onclick="location.href='api.html'">🔌 API 手冊</button>
+      <button class="tab-btn" data-need="api" onclick="location.href='apilog.html'">📜 API 紀錄</button>
       <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
       <button class="tab-btn admin-only" onclick="location.href='users.html'">帳號管理</button>
     </div>
@@ -112,8 +112,8 @@
       <div id="pf-message" class="calc-hint"></div>
     </div>
   </div>
-  <div class="home-card" style="margin-top:14px;">
-    <h3>🔑 我的 API 金鑰 <span class="calc-hint">給其他 AI／程式用你的身分讀寫系統（權限跟你登入網站一樣）</span></h3>
+  <div class="home-card" style="margin-top:14px;" data-need="api">
+    <h3>🔑 我的 API 金鑰 <span class="calc-hint">給其他 AI／程式用你的身分讀寫系統（能做什麼看系統管理員給你的 API 權限）</span></h3>
     <div id="ak-access" style="margin:4px 0;"></div>
     <div id="ak-state" class="calc-hint">讀取中…</div>
     <div style="margin-top:6px;">
@@ -129,7 +129,7 @@
     </div>
     <div class="calc-hint" style="margin-top:6px;">
       ・用法：POST 到 API 網址，內容 <code>{"action":"動作名稱","apiKey":"你的金鑰", ...參數}</code>，全部動作與參數見 <a href="api.html">API 手冊</a>。<br />
-      ・能做什麼要三關都過：你在網站上的權限 → 系統管理員給你帳號的 API 權限（上面那行）→ 金鑰範圍。給 AI 讀資料就好時，選「只能讀取」比較安全。<br />
+      ・能做什麼看系統管理員給你帳號的 API 權限（上面那行）＋金鑰範圍，跟你在網站上的權限分開（管理員設了「綁定帳號權限」時，也不會超過網站權限）。給 AI 讀資料就好時，選「只能讀取」比較安全。<br />
       ・不開放：改密碼、帳號管理、產生 / 停用金鑰（只能本人登入網站操作）。每分鐘最多 120 次、每小時 3,000 次。<br />
       ・你的個人資料（發文管理、備忘錄、行事曆、工作清單）用你的金鑰寫入，只有你看得到；別的帳號看不到。
     </div>
@@ -137,10 +137,10 @@
 </section>
 
 <script src="config.js?v=20261217a"></script>
-<script src="demo.js?v=20261217b"></script>
-<script src="common.js?v=20261217a"></script>
+<script src="demo.js?v=20261221a"></script>
+<script src="common.js?v=20261221a"></script>
 <script src="assistant.js?v=20261109b"></script>
 <script src="alerts.js?v=20261112d"></script>
-<script src="profile.js?v=20261217b"></script>
+<script src="profile.js?v=20261221a"></script>
 </body>
 </html>

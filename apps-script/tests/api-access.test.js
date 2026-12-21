@@ -1,4 +1,4 @@
-// 2026-12-17：每個帳號的 API 權限（開放 / 等級 / 功能區）＋金鑰範圍：一次呼叫要三關都過（網站權限、帳號 API 權限、金鑰範圍）
+// 2026-12-17：每個帳號的 API 權限（開放 / 等級 / 功能區）＋金鑰範圍。2026-12-21：預設不綁帳號權限（帳號、API 分開），勾「綁定帳號權限」才也要過網站權限
 const assert = require('assert');
 const path = require('path');
 const { makeEnv } = require('./gasmock');
@@ -43,12 +43,46 @@ setAcc('ed', { on: true, level: 'write', blocks: ['customers'] });
 ok(post({ action: 'addCustomer', apiKey: ke, companyName: 'A公司' }).success, '讀寫：新增可以（同一把金鑰，權限即時生效）');
 ok(post({ action: 'getMemos', apiKey: ke }).success, '個人功能（備忘錄）不用勾功能區');
 
-// ---- 第 1 關：網站權限還是要過（API 權限開再大也不會超過網站權限）----
+// ---- 第 1 關（2026-12-21 改）：預設不綁帳號權限，API 能做什麼只看 API 權限；管理員勾「綁定帳號權限」才不能超過網站權限 ----
+ok(ctx.apiAccessOf_(ctx.findUserRow_('lim')).bind === false && ctx.apiAccessOf_(ctx.findUserRow_('boss')).bind === false, '預設不綁（管理員、一般帳號都是）');
 setAcc('lim', { on: true, level: 'delete', blocks: ['customers', 'products'] });
 const kl = key('lim');
+ok(ctx.apiAccessOf_(ctx.findUserRow_('lim')).bind === false, '沒帶 bind 存起來就是不綁');
 r = post({ action: 'addCustomer', apiKey: kl, companyName: 'B公司' });
-ok(!r.success && /只有查看權限/.test(r.message), '網站只能查看客戶 → API 開讀寫刪也不能新增');
-ok(!post({ action: 'searchProducts', apiKey: kl }).success, '網站沒有產品權限 → API 勾了產品也不能查');
+ok(r.success, '不綁：網站只能查看客戶，API 給讀寫刪就能新增');
+ok(post({ action: 'searchProducts', apiKey: kl }).success, '不綁：網站沒有產品權限，API 勾了產品就能查');
+ok(!post({ action: 'getUsers', apiKey: kl }).success, '不綁也不能超過 API 權限（沒勾帳號與系統管理）');
+// 綁定：回到原本「不能超過網站權限」
+setAcc('lim', { on: true, level: 'delete', blocks: ['customers', 'products'], bind: true });
+ok(ctx.apiAccessOf_(ctx.findUserRow_('lim')).bind === true, '綁定存起來');
+r = post({ action: 'addCustomer', apiKey: kl, companyName: 'B2公司' });
+ok(!r.success && /只有查看權限/.test(r.message), '綁定：網站只能查看客戶 → API 開讀寫刪也不能新增');
+ok(!post({ action: 'searchProducts', apiKey: kl }).success, '綁定：網站沒有產品權限 → API 勾了產品也不能查');
+// 沒有任何功能權限的帳號（像 AntonyMuse）：不綁時照 API 權限用 BOT 設定、案例分享
+mk('none', 'limited', { Perms: JSON.stringify({}) });
+setAcc('none', { on: true, level: 'write', blocks: ['bot', 'casebank'] });
+const kn = key('none');
+ok(post({ action: 'botGetSettings', apiKey: kn }).success, '帳號沒功能權限，API 給 BOT 設定 → 可以讀 BOT 設定');
+r = post({ action: 'caseShareList', apiKey: kn });
+ok(r.success && r.canRag === true, '功能內部的判斷也照 API 權限（案例分享可整理進知識庫 = BOT 設定可編輯）');
+ok(post({ action: 'botAlerts', apiKey: kn }).canAck === true, '機器人警示能不能處理也照 API 權限');
+ok(!post({ action: 'getCustomers', apiKey: kn }).success, '沒勾的功能區照樣擋');
+r = post({ action: 'apiCatalog', apiKey: kn });
+ok(r.actions.find((x) => x.action === 'botGetSettings').allowed && !r.actions.find((x) => x.action === 'getCustomers').allowed, 'apiCatalog 照不綁的規則算');
+setAcc('none', { on: true, level: 'write', blocks: ['bot', 'casebank'], bind: true });
+ok(!post({ action: 'botGetSettings', apiKey: kn }).success, '綁定後：帳號沒有 BOT 權限就不能用');
+r = post({ action: 'apiCatalog', apiKey: kn });
+ok(!r.actions.find((x) => x.action === 'botGetSettings').allowed, 'apiCatalog 照綁定的規則算');
+// 不綁也還是要過：帳號還在、不是臨時密碼
+setAcc('none', { on: true, level: 'write', blocks: ['bot'] });
+ctx.updateRowFields('Users', ctx.findUserRowIndex_('none'), { MustChange: '是' });
+r = post({ action: 'botGetSettings', apiKey: kn });
+ok(!r.success && /請先更新密碼/.test(r.message), '不綁也擋臨時密碼帳號');
+ctx.updateRowFields('Users', ctx.findUserRowIndex_('none'), { MustChange: '' });
+// 網站登入照舊：不受 API 權限影響
+let siteDenied = false;
+try { ctx.requirePermission_('botGetSettings', { username: 'none' }); } catch (e) { siteDenied = true; }
+ok(siteDenied, '網站登入照帳號權限（API 開了也不會讓網站多出權限）');
 
 // ---- 第 3 關：金鑰範圍 ----
 const kr = key('ed', 'read');
@@ -106,5 +140,22 @@ ok(!postQ({ action: 'getCustomers' }, {}).success && !postQ({ action: 'getCustom
   const sv = c2.handleApiAccessSave({ _user: { username: 'boss' }, username: 'muse', access: { on: true, level: 'write', blocks: [] } });
   ok(sv.success && sv.access.on && sv.access.level === 'write', '舊版部署過（旗標 1）也會補欄位、存得進去');
 }
+
+// 不綁：一般帳號 API 給「讀寫刪」就能刪（網站上刪除只有系統管理員能做）；綁定時照網站規則
+setAcc('lim', { on: true, level: 'delete', blocks: ['customers'] });
+const kd = key('lim');
+ok(post({ action: 'apiCatalog', apiKey: kd }).actions.find((x) => x.action === 'deleteCustomer').allowed, '不綁 + 讀寫刪：一般帳號可以用 API 刪客戶');
+setAcc('lim', { on: true, level: 'delete', blocks: ['customers'], bind: true });
+ok(!post({ action: 'apiCatalog', apiKey: kd }).actions.find((x) => x.action === 'deleteCustomer').allowed, '綁定：照網站規則不能刪');
+
+// 畫面用的帳號權限多帶「可投稿」「有沒有開放 API」（只給該看的人看到知識投稿、API 手冊、API 紀錄）
+mk('kbu', 'limited', { KbUpload: '是' });
+let ac = ctx.accessOf_(ctx.findUserRow_('kbu'));
+ok(ac.kbUpload === true && ac.api === false, '可投稿、沒開 API');
+ac = ctx.accessOf_(ctx.findUserRow_('none'));
+ok(ac.kbUpload === false && ac.api === true, '沒投稿權、有開 API');
+ac = ctx.accessOf_(ctx.findUserRow_('boss'));
+ok(ac.kbUpload === true && ac.api === true, '系統管理員：可投稿、API 預設開放');
+ok(post({ action: 'getProfile', apiKey: kn }).access.api === true, 'getProfile 帶回新欄位（前端換頁時重抓用）');
 
 console.log('api-access checks passed: ' + pass);

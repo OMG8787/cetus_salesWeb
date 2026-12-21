@@ -73,10 +73,10 @@
     <button class="nav-group-btn" onclick="location.href='devices.html'">系統 ▾</button>
     <div class="nav-dropdown">
       <button class="tab-btn" onclick="location.href='devices.html'">登入紀錄</button>
-      <button class="tab-btn" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
+      <button class="tab-btn" data-need="kbUpload bot" onclick="location.href='train.html'">知識投稿（訓練機器人）</button>
       <button class="tab-btn" onclick="location.href='manual.html'">📘 操作手冊</button>
       <button class="tab-btn active" onclick="location.href='api.html'">🔌 API 手冊</button>
-      <button class="tab-btn" onclick="location.href='apilog.html'">📜 API 紀錄</button>
+      <button class="tab-btn" data-need="api" onclick="location.href='apilog.html'">📜 API 紀錄</button>
       <button class="tab-btn admin-only" onclick="location.href='staff.html'">人員管理</button>
       <button class="tab-btn admin-only" onclick="location.href='users.html'">帳號管理</button>
     </div>
@@ -85,10 +85,10 @@
 
 <section class="tab-content wide doc">
   <h2>🔌 API 操作手冊</h2>
-  <p class="calc-hint">給其他 AI（ChatGPT、Claude、Gemini、Muse…）或自己寫的程式使用：讀資料、整理後匯入、操作系統功能。這頁不用登入也能看，可以直接把網址給 AI 讀；最後的「全部動作一覽」要登入才顯示，而且只列你的帳號能用的。</p>
+  <p class="calc-hint">給其他 AI（ChatGPT、Claude、Gemini、Muse…）或自己寫的程式使用：讀資料、整理後匯入、操作系統功能。這頁不用登入也能看，可以直接把網址給 AI 讀。登入後，範例、提示詞與最後的「全部動作一覽」只顯示你的 API 有開放的功能。</p>
 
   <nav class="doc-toc">
-    <a href="#prompt">★ 複製給 AI 的提示詞</a> <a href="#start">1. 開始使用</a> <a href="#format">2. 呼叫格式</a> <a href="#perm">3. 權限與安全</a> <a href="#flows">4. 常用流程範例</a> <a href="#posts">5. 發文管理（給 AI）</a> <a href="#other-keys">6. 其他金鑰</a> <a href="#errors">7. 錯誤與限制</a> <a href="#list">8. 全部動作一覽</a>
+    <a href="#prompt">★ 複製給 AI 的提示詞</a> <a href="#ui">★ 簡易操作畫面</a> <a href="#start">1. 開始使用</a> <a href="#format">2. 呼叫格式</a> <a href="#perm">3. 權限與安全</a> <a href="#flows">4. 常用流程範例</a> <a href="#posts" data-actions="postBrief postSaveMany">5. 發文管理（給 AI）</a> <a href="#other-keys">6. 其他金鑰</a> <a href="#errors">7. 錯誤與限制</a> <a href="#list">8. 全部動作一覽</a>
   </nav>
 
   <h3 id="prompt">★ 直接複製給 AI 的提示詞</h3>
@@ -96,6 +96,10 @@
   <div class="doc-note">🔒 金鑰＝你本人的帳號權限：不要共用、不要貼在公開的地方、不要寫進會分享的檔案；AI 工具有「祕密／安全儲存」欄位就放那裡。懷疑外流就到個人資料按「產生 / 換新」，舊的立刻失效。</div>
   <button onclick="copyAiPrompt()">📋 複製提示詞</button> <span id="prompt-msg" class="calc-hint"></span>
   <pre class="doc-pre" id="ai-prompt"></pre>
+
+  <h3 id="ui">★ 簡易操作畫面（不會用 API 的同事用）</h3>
+  <p>勾選要用的功能，按「複製畫面提示詞」貼給你的 AI（例如 Muse）：它會照你的 API 做一個畫面讓你選「要做什麼」、照中文欄位填寫，按「送出」後<b>由 AI 用它保管的金鑰照 API 送出</b>，再把結果用表格顯示給你。畫面裡不放金鑰。沒有 AI 也可以下載「可直接用的 HTML」，打開後自己貼金鑰使用。</p>
+  <div id="ui-box"><div class="doc-note">登入後才能產生，而且只列你的帳號能用的功能。</div></div>
 
   <h3 id="start">1. 開始使用</h3>
   <ol>
@@ -127,33 +131,45 @@ r = requests.post(API_URL, data=json.dumps({"action": "prospectQuery", "apiKey":
 
   <h3 id="perm">3. 權限與安全</h3>
   <ul>
-    <li>每次呼叫要<b>三關都過</b>：①帳號在網站上的權限（每個動作需要的權限寫在最下面的一覽表，例如「客戶與行事曆・新增 / 修改」）②帳號的 API 權限（系統管理員在「帳號管理 → API 權限」設定：開不開放、等級 只能讀取／讀取＋新增修改／讀取＋新增修改＋刪除、可以用哪些功能區）③金鑰範圍（產生金鑰時選，「只能讀取」的金鑰不能寫）。API 權限開再大也不會超過網站權限。</li>
+    <li>帳號權限與 API 權限<b>預設分開</b>。每次呼叫要過：①帳號的 API 權限（系統管理員在「帳號管理 → API 權限」設定：開不開放、等級 只能讀取／讀取＋新增修改／讀取＋新增修改＋刪除、可以用哪些功能區；每個動作屬於哪個功能區、要哪個等級寫在最下面的一覽表）②金鑰範圍（產生金鑰時選，「只能讀取」的金鑰不能寫）。系統管理員勾了「綁定帳號權限」的帳號，還要再加上③帳號在網站上的權限，API 不會超過網站權限。帳號被停用、還在用臨時密碼時一律不能用。</li>
     <li>預設：系統管理員開放（讀寫刪，但「🔐 帳號與系統管理」要另外勾）；其他帳號不開放。關掉 API 權限 = 已經有的金鑰立刻不能用。</li>
     <li><b>不開放 API 金鑰</b>的動作：改密碼、改個人資料（改 Email 可能被拿來接管帳號）、登出、帳號管理（新增 / 修改 / 刪除帳號、重設密碼）、產生 / 停用 API 金鑰、Bot 金鑰、雲端觸發設定、投稿綁定碼、清除登入歷程、釋放儲存格、清空開發名單。管理員幫某人重設密碼時，那個人的 API 金鑰也會一起停用。這些只能本人登入網站操作，避免金鑰外流被拿來接管帳號。</li>
-    <li>刪除類動作只有系統管理員的帳號能用（跟網站一樣）。</li>
+    <li>刪除類動作要 API 等級「讀取＋新增修改＋刪除」；綁定帳號權限的帳號，另外跟網站一樣只有系統管理員能刪。</li>
     <li>金鑰外流：到個人資料按「停用金鑰」或「產生 / 換新」（舊的立刻失效）；系統管理員也可以在「帳號管理」停用別人的。</li>
     <li>速度限制：每個帳號每分鐘 120 次、每小時 3,000 次。</li>
   </ul>
 
   <h3 id="flows">4. 常用流程範例</h3>
+  <div class="doc-note" id="flows-none" style="display:none;">你的 API 沒有開放這些範例用到的功能。能用哪些看最下面的「全部動作一覽」。</div>
+  <div data-actions="prospectImportCheck prospectImport">
   <h4>整理資料匯入開發名單</h4>
   <pre class="doc-pre">// 1) 先檢查哪些是新的、哪些已經在名單或已是客戶（不寫入）
 {"action":"prospectImportCheck","apiKey":"…","rows":[{"Name":"甲公司","Website":"https://a.com","Phone":"02-1234-5678","Type":"設備商"}]}
 // 2) 匯入（只新增、已存在的只補空白欄位；一次最多 3000 筆）
 {"action":"prospectImport","apiKey":"…","source":"2026 自動化展","tags":"展覽","rows":[ …同上… ]}</pre>
+  </div>
+  <div data-actions="getCustomers saveFollowUp">
   <h4>查客戶、記一筆追蹤</h4>
   <pre class="doc-pre">{"action":"getCustomers","apiKey":"…"}
 {"action":"saveFollowUp","apiKey":"…","rowIndex":12,"companyName":"甲公司",
  "fields":{"NextFollowUpDate":"2026-12-24","NextFollowUpNote":"寄報價"},
  "log":{"method":"電話","summary":"確認規格，下週寄報價"}}</pre>
+  </div>
+  <div data-actions="createCase">
   <h4>建立案件</h4>
   <pre class="doc-pre">{"action":"createCase","apiKey":"…","customerName":"甲公司","softwareName":"CetusVision","testObject":"PCB","productApplication":"外觀檢測","requirementDetails":"…"}</pre>
+  </div>
+  <div data-actions="kbSubmit">
   <h4>投一份資料進機器人知識庫（需要「可投稿」）</h4>
   <pre class="doc-pre">{"action":"kbSubmit","apiKey":"…","title":"遠心鏡頭選型 FAQ","audience":["staff"],
  "chunks":[{"title":"倍率","content":"…"},{"title":"工作距離","content":"…"}]}</pre>
+  </div>
+  <div data-actions="caseShareSave">
   <h4>記一筆案例分享</h4>
   <pre class="doc-pre">{"action":"caseShareSave","apiKey":"…","item":{"title":"金屬件反光刮傷","industry":"金屬加工","problem":"…","solution":"…","hardware":"5MP 相機＋同軸光","status":"ready"}}</pre>
+  </div>
 
+  <div data-actions="postBrief postSaveMany">
   <h3 id="posts">5. 發文管理（給 AI 寫文章）</h3>
   <ol>
     <li>你在網站「發文管理」設定：發文網站按鈕、每篇共同內容、結尾詞、SEO / GEO / AEO 規則，並新增幾個「預計主題」。</li>
@@ -167,6 +183,7 @@ r = requests.post(API_URL, data=json.dumps({"action": "prospectQuery", "apiKey":
    "geoNotes":"…","faq":[{"q":"FAU 端面可以自動檢測嗎？","a":"…"}]}
 ]}</pre>
   <p class="calc-hint">status：<code>idea</code> 只有主題、<code>draft</code> 草稿、<code>scheduled</code> 已排定（要 planAt）。<code>posted</code>（已發文）只能本人發出後在網站標記，API 會拒絕。帶 <code>id</code> = 更新那一篇；不帶 = 新增。</p>
+  </div>
 
   <h3 id="other-keys">6. 其他金鑰（跟 API 金鑰不同）</h3>
   <ul>
@@ -205,8 +222,9 @@ r = requests.post(API_URL, data=json.dumps({"action": "prospectQuery", "apiKey":
 </style>
 
 <script src="config.js?v=20261217a"></script>
-<script src="demo.js?v=20261217b"></script>
-<script src="common.js?v=20261217b"></script>
-<script src="api.js?v=20261217b"></script>
+<script src="demo.js?v=20261221a"></script>
+<script src="common.js?v=20261221a"></script>
+<script src="api-ui.js?v=20261221a"></script>
+<script src="api.js?v=20261221b"></script>
 </body>
 </html>

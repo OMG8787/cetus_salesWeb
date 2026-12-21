@@ -86,6 +86,7 @@ window.addEventListener('DOMContentLoaded', async () => {
 
 // ---- 我的 API 金鑰 ----
 async function loadApiKey() {
+  if (!canNeed('api')) return; // 沒開放 API：區塊已隱藏，不用讀
   const r = await callApi('apiKeyInfo', {}, { silent: true });
   const box = document.getElementById('ak-state');
   if (!r || !r.success) {

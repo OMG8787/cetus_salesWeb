@@ -257,8 +257,8 @@
 | `apiKeyInfo` | 登入就能用（個人）・查看 | — | 我的 API 金鑰狀態與 API 網址 |
 | `apiKeyCreate` | 登入就能用（個人）・新增 / 修改（不開放 API 金鑰） | `scope` | 產生 / 換新我的 API 金鑰（只能登入網站操作） |
 | `apiKeyRevoke` | 登入就能用（個人）・新增 / 修改（不開放 API 金鑰） | `username` | 停用 API 金鑰（管理員可帶 username 停用別人的；只能登入網站操作） |
-| `apiCatalog` | 登入就能用（個人）・查看 | — | 全部動作清單，以及這個帳號能不能用（網站權限、帳號 API 權限、金鑰範圍三關一起算；AI 開工前先呼叫這個） |
-| `apiAccessSave` | 只有系統管理員・新增 / 修改（不開放 API 金鑰） | `username` `access` | 系統管理員設定某個帳號的 API 權限（開放、等級、功能區；不開放 API 金鑰呼叫） |
+| `apiCatalog` | 登入就能用（個人）・查看 | — | 全部動作清單，以及這個帳號能不能用（帳號 API 權限＋金鑰範圍；綁定帳號權限時再加網站權限；AI 開工前先呼叫這個） |
+| `apiAccessSave` | 只有系統管理員・新增 / 修改（不開放 API 金鑰） | `username` `access` | 系統管理員設定某個帳號的 API 權限（開放、等級、功能區、是否綁定帳號權限 bind，預設不綁；不開放 API 金鑰呼叫） |
 | `postGetAll` | 發文管理・查看 | — | 我的發文管理：網站按鈕、文章、共同設定 |
 | `postBrief` | 發文管理・查看 | — | 給 AI 的發文提示詞（共同內容、結尾詞、SEO / GEO / AEO 規則、還沒內容的預計主題、回傳格式） |
 | `postSave` | 發文管理・新增 / 修改 | `post` | 新增 / 修改一篇：post = { id, topic, title, content, status（idea / draft / scheduled / posted）, planAt, sites, keywords, metaTitle, metaDesc, slug, geoNotes, faq, postedUrl, notes }（API 不能直接設 posted） |
