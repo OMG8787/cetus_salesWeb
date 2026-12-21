@@ -185,10 +185,16 @@ function promptActionLines() {
   return lines.length ? lines.map((l) => '- ' + l).join('\n') : '- （用 apiCatalog 看我的帳號能用哪些動作）';
 }
 
+/** 第 1 條原則：括號裡的例子只舉這個帳號有開放的動作 */
+function writeFirstRule() {
+  const eg = [['prospectImportCheck', '匯入名單先 prospectImportCheck'], ['prospectMailBulk', '寄信先 dryRun']].filter(([a]) => apiShown(a)).map(([, t]) => t);
+  return `寫入前先查現況${eg.length ? '（' + eg.join('、') + '）' : ''}，避免重複。`;
+}
+
 /** 操作原則：跟某些動作有關的那幾條，只在有開放時才列；編號重排 */
 function promptRules() {
   const rules = [
-    [null, '寫入前先查現況（匯入名單先 prospectImportCheck、寄信先 dryRun），避免重複。'],
+    [null, writeFirstRule()],
     [null, '寄信、刪除、大量修改這類不可逆動作，先把對象與數量列給我確認；我確認過的固定流程照做，不用逐次問。'],
     [null, '結果不確定時先查系統狀態再決定要不要重試，不要重複寄信或重複新增。'],
     [null, '回報時講清楚做了什麼、成功幾筆、略過幾筆與原因；客戶電話、Email 等個資不要整批抄出來。'],

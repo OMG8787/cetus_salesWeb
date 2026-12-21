@@ -276,7 +276,7 @@
 - 待辦不變（見上一節）：9 個超過 800 行的前端檔要拆、重跑盤點索引（盤點後已改 107 個檔），都等使用者同意。
 - 12-21 使用者問「功能都關了，為何 AntonyMuse 還看得到 BOT 設定頁」：原因是權限只在登入時存進瀏覽器（sessionStorage），之後換頁不重讀，管理員改權限後選單沒跟著變（伺服器有擋，畫面顯示「權限不足」）。已改 common.js：每頁載入（最多 30 秒一次）背景用 getProfile 取最新權限，有變就重新套用隱藏／擋頁，不重新整理頁面；25 頁 common.js 版本號換成 20261221a。無頭 Chrome 驗證：權限拿掉 → BOT 頁被擋、首頁 12 個 BOT 選單隱藏；權限沒變 → 照舊。未 commit；前端是 GitHub Pages，push 後才生效。
 
-## 2026-12-21 帳號／API 權限分開、只看得到能用的功能、重跑盤點（未 commit；Code.gs 要重貼）
+## 2026-12-21 帳號／API 權限分開、只看得到能用的功能、重跑盤點（71134e9 已 push；Code.gs 要重貼）
 - 使用者原話：「1.我希望權限分開，帳號是帳號，API是API，但是管理員可以從後端設置要不要綁定，預設不綁。2.專案盤點索引重跑 3.然後使用者只看的到他可以做的功能」。
 - 解讀：「要不要綁定」做成每個帳號 API 權限裡的勾選「綁定帳號權限」（`ApiAccess.bind`，預設 false）。
 - 1 權限分開：Code.gs 拆出 `requireAccount_`；doPost 不綁時只過 requireAccount_＋apiDeny_，綁定才加 requirePermission_；新增 `apiBound_`、`apiAsAccess_`、`accessFor_`，6 處功能內部判斷（備忘錄機器人通知、警示確認、工作日報開發名單、投稿段落、案例分享）改用 accessFor_；apiCatalog 同規則。帳號管理視窗加勾選框、列表摘要顯示「🔗 綁定帳號權限」；demo.js、API 手冊、個人資料、README、api-desc 一起改，已重產動作一覽。
@@ -287,7 +287,7 @@
 - 12-21（續）簡易操作畫面：使用者原話「我希望API提示詞做一個簡易UI程式碼，依照該API的功能寫一些輸入拉選、填寫等功能，因為此API會丟給同事muse使用，有些是老人家…將UI一起當提示詞給他，讓他的muse建立畫面」。新增 frontend/api-ui.js（產生器）、api.html「★ 簡易操作畫面」區塊（api.js），apps-script/tests/api-ui.test.js 30 項（含 9 種畫面送出格式打真的 Code.gs）。無頭 Chrome 實際操作產生的畫面：沒金鑰提醒、表格中文欄名與篩選、失敗顯示原話、JSON 錯誤提醒、會寫入先確認、金鑰不在程式碼。後端 52 檔全過。未 commit；只改前端（Code.gs 沒為這項改）。
 - 12-21（續）使用者補充：「其實就是讓muse根據我API做一個UI，讓使用者填，然後muse還是依照API傳送」→ 預設改 muse 模式：畫面不放金鑰、不放 API 網址，送出交給 `window.sendToMuse(請求)`，沒接上就顯示整理好的請求讓使用者交給 AI；「下載可直接用的 HTML」保留 direct 模式（自己貼金鑰）。api-ui.test.js 34 項；無頭 Chrome 三種模式（direct、muse 有接、muse 沒接）都實際操作過，muse 模式畫面自己不打 API。
 
-## 2026-12-21 知識投稿一律要系統管理員核准、LINE 可選內外、API 手冊只顯示開放的功能（未 commit；Code.gs 要重貼、linebot 要重新部署）
+## 2026-12-21 知識投稿一律要系統管理員核准、LINE 可選內外、API 手冊只顯示開放的功能（71134e9 已 push；Code.gs 要重貼、linebot 要重新部署）
 - 使用者原話：「優先完成BOT訓練需要可以選擇內外客服，但是都要經過系統管理員同意才會正式進入」「🔌 API 操作手冊這邊也是依照他開方的API做顯示，有些它沒有的功能就不顯示」。
 - 投稿核准（Code.gs）：`ktCfg_` 一律 review=true（設定存不掉關閉）；系統管理員自己投的直接生效，其他人（網頁、LINE、網站視窗、API、kbApi）都先「待審核」；`handleKbSubReview` 的 approve／on／audience 只有系統管理員，退回、停用 BOT 編輯者仍可；新增 `ktPendingGuard_`：待審核投稿的段落，非系統管理員不能從 BOT 知識庫改內容／改對象（botKbSave、botKbDocSave、botKbSetAudience）。
 - 前端 train.js／html：核准、啟用、改對象按鈕只給系統管理員；審核勾選框鎖定「一律要系統管理員核准（不能關）」；train.js 版本 20261221a。無頭 Chrome：管理員看到 核准／退回／改對象／刪除，BOT 編輯者只剩 退回／停用。
@@ -296,4 +296,26 @@
 - 改到既有行為：①原本預設「不審核直接生效」→ 現在一律要系統管理員核准；②BOT 編輯者原本可以通過／啟用／改對象 → 現在只能退回／停用；③API 手冊登入後會藏內容。
 - 沒改：案例分享「整理進知識庫」（casebank）是另一條路，不經投稿核准。
 - 驗證：後端 52 檔全過（kb-train 87 項）、工具 2 檔全過、linebot typecheck＋173 項全過、前端語法檢查全過。
-- 下次接手：等使用者 commit／push；部署 Code.gs（重貼＋新版本）與 linebot（`cd linebot && npx.cmd vercel --prod`）。待辦仍有：10 個超過 800 行的檔要不要分階段重整（已問、未回）。
+- 12-21 使用者說「commit 並 push」→ 71134e9（51 檔）已 push，前端由 GitHub Pages 發布。
+
+## 下次接手（2026-12-21 交接）
+- 程式全部已 commit／push（71134e9），工作目錄只剩不可 commit 的 `Mail檔案(寄信用)/`、`kb-source/`；個資檔（data.xlsx、客戶.xlsx、apps-script/ImportData.gs）與金鑰檔（.claude/*.txt）也不可 commit。
+- **還沒部署（要使用者自己做，做完請他告訴我再實測）**：
+  1. Code.gs：Apps Script 貼上整份 → 新部署版本。沒部署前，線上仍是「API 綁網站權限」「投稿預設直接生效」的舊行為，前端新畫面（綁定勾選框、只有系統管理員能核准）會跟後端對不上。
+  2. linebot：`cd linebot && npx.cmd vercel --prod`（LINE「投稿 對外／內部／內外 內容…」）。
+- 部署後要實測：
+  - 一般帳號投稿 → 顯示待審核；BOT 編輯者只能退回／停用；系統管理員核准後 botAssist 查得到。
+  - LINE 傳「投稿 內部 ……（20 字以上）」→ 投稿頁顯示對象「員工助理」、狀態待審核。
+  - API 權限「綁定帳號權限」不勾的帳號：網站沒權限的功能 API 也能用（照 API 權限）；勾了就受網站權限限制。
+  - 只開少數 API 的帳號登入 API 手冊：範例與提示詞只列開放的。
+- 沒驗到：投稿頁上方「投稿後要等系統管理員核准才會生效」那句沒在無頭 Chrome 顯示確認（測試假資料沒走到）。
+- 等使用者決定（不要自己開始）：
+  1. 10 個超過 800 行的檔要不要分階段重整（prospects.js 1913、demo.js 1891、evalreport.js 1726、bot.js 1570、common.js 1490…；建議從 evalreport.js 一次拆一支）。
+  2. 帳號管理「API 權限」欄沒顯示實際生效範圍（不綁時與網站權限無關，容易誤會）。
+  3. 舊待辦：calc.js 黑角風險、Duet 選項 A。
+- 可改進（未排）：apiCatalog 約 30 秒（逐動作檢查權限），可改成只讀一次帳號資料。
+
+## 2026-12-21（續）API 手冊「沒更新」排查
+- 使用者貼 AntonyMuse 看到的 API 手冊：沒有「★ 簡易操作畫面」、提示詞沒過濾。查證：線上 api.html 與 9 個 js／css 跟 repo 逐檔相同（Pages 08:43 部署成功），是瀏覽器暫存的舊頁（Pages 快取 10 分鐘），Ctrl+F5 即可。
+- 用 AntonyMuse 的 76 個可用動作模擬新版提示詞：常用動作只剩 botAssist、kbSubmit、caseShareSave；但操作原則第 1 條仍寫 prospectImportCheck／dryRun → 已修 api.js（writeFirstRule，只舉有開放的例子），api.js 版本 20261221c。後端 52 檔全過。未 commit／push。
+- 觀察：AntonyMuse 網站權限沒有 BOT，但 API 可用 botSaveAi、botSaveSettings、botPushNow 等（代表新版 Code.gs 已部署、不綁定生效）；建議使用者縮小，等使用者決定。
