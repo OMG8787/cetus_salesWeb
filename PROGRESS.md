@@ -382,3 +382,4 @@
 - 驗證：載入 config＋api-task-ui 實跑，全文含 API 網址、沒有舊 slug；後端測試 53 檔全過。沒驗到：同事的 Muse 實際照新提示詞建 Space。
 - 使用者自己現有的 Space 不受影響（不用重建）。
 - 追加（使用者轉貼 Muse 建議：同事還沒有 connector 時要先建立）：第 0 條補「還沒有連到鑫堡 AOI API 的 connector，先建立自己的 connector 與 helper（CONNECTOR.md 寫端點與呼叫格式、金鑰經安全儲存輸入），用 getProfile、apiCatalog 測通確認身分後再建 Space」。api.html 版本 20261222f。
+- 追加（使用者原話：「不要寫"最新版，幫我寫1.0.1版"，然後下次更新就直接增加，方便我對版號」）：kb 全文第一行改成「（1.0.1 版）」；api-task-ui.js 的 kb 上方註解寫明規則（每次改全文最後一碼加 1）與版本紀錄。api.html 版本 20261222g。
