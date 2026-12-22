@@ -364,3 +364,9 @@
 - 已改：Code.gs API_DOC 的 kbImageUpload、kbSubmit、botKbImageUpload、botKbSave、botKbDocSave 寫明 mimeType、base64 不含 data: 前綴、1600px／8MB、存到雲端硬碟「AOI機器人圖片」、回傳 { id, name }、images 格式、tags 字串逗號分隔、notes 300 字；kbSubmit 範例加 tags 與 images。api-task-ui.js 投稿提示詞改成具體步驟（先逐張 kbImageUpload 再 kbSubmit，畫面的 fileName／description 怎麼換成 { id, caption }），版本 20261222b。重跑 gen-api-doc。
 - 驗證：後端 53 檔、工具 2 檔全過。沒驗到：Muse 實際照新提示詞上傳圖片投稿。
 - 待辦：使用者重貼 Code.gs 並發新部署版本（apiCatalog 的說明才會更新）；Muse 要重新複製 API 手冊的知識庫投稿提示詞。
+
+## 2026-12-22 知識庫投稿提示詞換成 Muse 整理的完整版
+- 使用者原話：「幫我把機器人那段API提示詞改這樣，這是我請muse理解後寫出來的，應該更方便下一個muse理解」（貼了 7 節提示詞＋React 前端 App.tsx／theme.css／api.ts／main.tsx／handoff.ts stub＋server actions.ts／schema.ts＋drizzle 0001～0005）。
+- 做法：api-task-ui.js 的 TASK_UI 新增 `full` 寫法（完整全文原樣輸出，取代系統產生的提示詞），kb 改用 full；API 端點換成 `{{API_URL}}`，api.js 輸出時帶入 config.js 的 API_URL（唯一來源）。原本的 guide＋html 寫法保留給其他工作。單反引號包的程式碼改成 ``` 區塊，其餘逐字照貼（跳脫後與原文比對相同，97,230 字）。api-task-ui.js 20261222c、api.js 20261222d。
+- 驗證：node 載入 config／api-task-ui／api 實跑 taskPromptText：kb 輸出全文、網址已帶入；其他 6 段改前改後輸出相同。後端測試全過。沒驗到：瀏覽器實際畫面與複製按鈕。
+- 提醒使用者：全文裡 agentTaskMessage 寫死 Space slug「aizhu-li-ke-fu-rag-tou-gao-shang-chuan-cun-dang-ban」與 connector 路徑 custom.cetus-aoi，同事重建的 Space slug 會不同。

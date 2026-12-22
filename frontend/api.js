@@ -301,13 +301,14 @@ const TASK_PROMPTS = [
   },
 ];
 
-/** 有前端 UI 的工作（api-task-ui.js 的 TASK_UI）：提示詞最後接「前端 UI」說明＋完整 HTML */
+/** 有前端 UI 的工作（api-task-ui.js 的 TASK_UI）：full = 完整交接全文原樣輸出；guide＋html = 提示詞最後接「前端 UI」說明＋完整 HTML */
 function taskUi(t) {
   return typeof TASK_UI !== 'undefined' ? TASK_UI[t.id] : null;
 }
 
 function taskPromptText(t) {
   const ui = taskUi(t);
+  if (ui && ui.full) return ui.full.split('{{API_URL}}').join(typeof API_URL !== 'undefined' ? API_URL : '（API 網址見 API 手冊）');
   let text = t.body + '\n\n' + promptHeader(!!ui) + '\n\n共同原則：\n' + promptRules(true);
   if (ui) text += '\n\n' + ui.guide + '\n\n完整 UI 程式碼（單一 HTML 檔）\n' + ui.html;
   return text;
