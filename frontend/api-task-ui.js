@@ -12,7 +12,9 @@ const TASK_UI = {
 - 給誰看預設只勾小助手 staff；對外客服 cs 不預勾，勾了要提醒對外客人看得到、確認沒有價格、客戶資料或內部資訊。
 - 按送出先跳確認摘要；確認後畫面大字顯示「✅ 已送出」，把整理好的請求複製並提醒我貼到聊天給你完成投稿，同時提醒：需要等管理員同意，該文件才會正式進入資料庫，同意前 AI 助理客服還查不到。
 - 程式碼保留 window.sendToMuse(請求) 接口：畫面能直接叫你時就交給你送 API 並把回應交回畫面；不能時走複製貼上，我把請求貼給你。
-- 你收到畫面請求後照上面步驟處理：aiSplit=true 時你讀完整 content 自己切成每段 300～800 字的 chunks；bigCategory、topic 先用 botKbList 對照現有名稱；notes、keywords、images 對照 apiCatalog 裡 kbSubmit 的 desc 與 example 決定怎麼送（keywords 對應 tags 的格式先確認），不要自己猜參數格式，不確定先問我。`,
+- 你收到畫面請求後照上面步驟處理：aiSplit=true 時你讀完整 content 自己切成每段 300～800 字的 chunks；bigCategory、topic 先用 botKbList 對照現有名稱；notes 放 kbSubmit 的 notes（300 字內）；keywords 放 tags（字串，逗號分隔，200 字內）。
+- 附圖：畫面請求的 images 只有 fileName 與 description，沒有圖片本身，要等我把圖片原檔上傳到聊天。每張圖先呼叫 kbImageUpload { filename, mimeType（image/jpeg、image/png、image/webp、image/gif）, base64（原檔 base64，不含 data:image/…;base64, 前綴；先縮到 1600px 以內，上限 8MB）}，圖片會存到公司 Google 雲端硬碟「AOI機器人圖片」資料夾；拿回傳的 id，跟畫面的 description 組成 kbSubmit 的 images = [{ id, caption: description（60 字內）}]，最多 6 張。全部圖片上傳成功後才呼叫 kbSubmit；我還沒上傳某張圖，就先問我要不要補、或先不帶那張送出。kbImageUpload 回「沒有開放投稿附圖」就告訴我，不帶圖片照樣投稿。
+- 其他參數照 apiCatalog 裡 kbSubmit 的 desc 與 example，不要自己猜，不確定先問我。`,
     html: String.raw`<!DOCTYPE html>
 <html lang="zh-Hant">
 <head>

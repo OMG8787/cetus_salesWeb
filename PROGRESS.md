@@ -357,3 +357,10 @@
 - 等使用者提供（不要自己做）：其他 6 段工作提示詞的前端 UI，逐一加進 `frontend/api-task-ui.js` 的 TASK_UI。
 - 等使用者決定：見〈下次接手（2026-12-21 交接）〉的 3 項（大檔重整、API 權限欄顯示實際範圍、calc.js 黑角／Duet 選項 A）；AntonyMuse 的 API 權限要不要縮小。
 - 「可改進：apiCatalog 約 30 秒」已在 2026-12-22 改好（約 5 秒）。
+
+## 2026-12-22 投稿附圖說明補齊（Code.gs 要重貼）
+- 使用者貼 Muse 畫面：「要先確認公司系統的圖片上傳格式（先上傳圖片取得代號、再放進投稿）…格式沒寫清楚」，使用者原話：「客服機器人圖片好像沒有告知位置」。
+- 根因：API_DOC 只寫「回傳檔案代號放進 images」，沒寫 images 格式；程式實際要 `[{ id, caption（60 字內）}]`、最多 6 張，格式不對會被默默丟掉（botKbImages_）。
+- 已改：Code.gs API_DOC 的 kbImageUpload、kbSubmit、botKbImageUpload、botKbSave、botKbDocSave 寫明 mimeType、base64 不含 data: 前綴、1600px／8MB、存到雲端硬碟「AOI機器人圖片」、回傳 { id, name }、images 格式、tags 字串逗號分隔、notes 300 字；kbSubmit 範例加 tags 與 images。api-task-ui.js 投稿提示詞改成具體步驟（先逐張 kbImageUpload 再 kbSubmit，畫面的 fileName／description 怎麼換成 { id, caption }），版本 20261222b。重跑 gen-api-doc。
+- 驗證：後端 53 檔、工具 2 檔全過。沒驗到：Muse 實際照新提示詞上傳圖片投稿。
+- 待辦：使用者重貼 Code.gs 並發新部署版本（apiCatalog 的說明才會更新）；Muse 要重新複製 API 手冊的知識庫投稿提示詞。
