@@ -314,12 +314,19 @@ function taskPromptText(t) {
   return text;
 }
 
+/** 完整全文第一行的版號「（1.0.1 版）」→ "1.0.1"；沒有回空字串 */
+function taskVersion(t) {
+  const ui = taskUi(t);
+  const m = ui && ui.full ? ui.full.split('\n')[0].match(/（(\d+(?:\.\d+)+) 版）/) : null;
+  return m ? m[1] : '';
+}
+
 function renderTaskPrompts() {
   const box = document.getElementById('task-prompts');
   if (!box) return;
   const list = TASK_PROMPTS.filter((t) => t.need.every(apiShown));
   box.innerHTML = list.length
-    ? list.map((t) => `<details class="task-p"><summary>${apiEsc(t.title)}</summary><button type="button" onclick="copyTaskPrompt('${t.id}', this)">📋 複製這段</button> <span class="calc-hint"></span><pre class="doc-pre">${apiEsc(taskPromptText(t))}</pre></details>`).join('')
+    ? list.map((t) => `<details class="task-p"><summary>${apiEsc(t.title)}${taskVersion(t) ? ` <span class="calc-hint">（${apiEsc(taskVersion(t))} 版）</span>` : ''}</summary><button type="button" onclick="copyTaskPrompt('${t.id}', this)">📋 複製這段</button> <span class="calc-hint"></span><pre class="doc-pre">${apiEsc(taskPromptText(t))}</pre></details>`).join('')
     : '<div class="doc-note">你的 API 沒有開放這些工作用到的功能。</div>';
 }
 

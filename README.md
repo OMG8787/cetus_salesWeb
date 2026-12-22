@@ -56,7 +56,7 @@ frontend/
 ├── api.html / api.js        API 操作手冊（不用登入也能看，但沒登入不顯示導覽列、動作一覽只列帳號能用的；含「複製給 AI 的提示詞」；系統 ▾ → 🔌 API 手冊）
 ├── api-actions.js           API 動作一覽（自動產生：node tools/gen-api-doc.js，不要手動改）
 ├── api-ui.js                API 手冊的「簡易操作畫面」產生器（勾功能 → 單檔 HTML＋給 Muse 的提示詞；純函式，測試 apps-script/tests/api-ui.test.js）
-├── api-task-ui.js           API 手冊「依工作複製的提示詞」附帶的前端 UI（每個工作一筆：Muse 建 Space 的說明＋完整 HTML；目前只有「知識庫投稿」，之後逐一加）
+├── api-task-ui.js           API 手冊「依工作複製的提示詞」的完整交接全文（給同事的 Muse 自己建個人 Space；每個工作一筆，full 全文或 guide＋html；目前只有「知識庫投稿」，之後逐一加；全文第一行有版號）
 ├── filetext.js              瀏覽器讀檔成文字（txt/md/csv/html/pdf；Word 交給後端轉），BOT 設定與知識投稿共用
 ├── share.js                 分享對象選擇器（行事曆 / 工作清單 / 備忘錄共用）
 ├── cardpeople.js            名片依公司彙整（名片專區「依公司彙整」、客戶管理聯絡窗口、開發名單聯繫視窗共用）
@@ -471,6 +471,7 @@ cd linebot && npm run typecheck && npm test   # 機器人伺服器：檢索 / �
 - 用某個帳號的金鑰寫進來的個人資料（發文管理、備忘錄、行事曆、工作清單）只有那個帳號看得到；要讓 AI 只碰特定功能，開一個「特定」角色的帳號給它。
 - 手冊：網站「系統 → 🔌 API 手冊」（`frontend/api.html`，不用登入也能看；沒登入不顯示導覽列與動作一覽，登入後的一覽由 apiCatalog 照帳號權限過濾；操作手冊同樣用 common.js `initPublicPage()`）；動作一覽由 `node tools/gen-api-doc.js` 從 Code.gs 產生（`frontend/api-actions.js`、`docs/API-actions.md`；說明與參數範例在 Code.gs 的 `API_DOC`，apiCatalog 也回傳同一份給 AI），新增後端動作後要補 API_DOC 並重跑（`apps-script/tests/api-doc.test.js` 檢查）。
 - **簡易操作畫面**（2026-12-21，使用者原話：「API會丟給同事muse使用，有些是老人家，他拿到API還是覺得很空泛不會使用，所以將UI一起當提示詞給他，讓他的muse建立畫面」）：API 手冊「★ 簡易操作畫面」登入後列出帳號能用的功能（預設勾 12 個常用、欄位簡單的），可預覽、複製「畫面提示詞」（要求＋完整 HTML）給 Muse，或下載 HTML 直接用。畫面：①貼金鑰（可記在這台電腦，不寫進程式碼）②下拉選要做什麼 ③中文欄位（日期、下拉、是／否、複選；一包資料的參數收在「進階」用 JSON）④送出，結果用中文欄名表格顯示、可在結果裡找；會寫入的動作送出前確認。中文標籤與選項在 `frontend/api-ui.js`（下拉選項只放 Code.gs 查得到的固定值）；自動抓漏的參數依動作說明補在 `ACTION_PARAMS`。
+- **依工作的提示詞：知識庫投稿**（2026-12-22，使用者原話：「我希望每個muse彼此不認識，他們都碰不到，他們對話窗口只有API直接去系統溝通」「提示詞中需要讓他自己建立」）：API 手冊「★ 依工作的提示詞 → 📚 知識庫投稿」輸出 Muse 整理的完整交接全文（`frontend/api-task-ui.js` 的 `TASK_UI.kb.full`：規則＋投稿 Space 的前端與 server 程式碼），API 網址從 `config.js` 帶入。每位同事的 Muse 自己建一個只屬於自己的 Space、用自己的金鑰與 connector、互不相通，只透過 API 跟系統溝通；程式裡的 Space slug 寫成「【換成你自己 Space 的 slug】」，還沒有 connector 要先建好並用 `getProfile`、`apiCatalog` 測通。**版號**：全文第一行「（x.y.z 版）」，每次改全文最後一碼加 1（使用者原話：「下次更新就直接增加，方便我對版號」），版本紀錄寫在 `api-task-ui.js` 的 kb 上方註解；API 手冊的標題旁會自動顯示版號。
 - 後端：`Users` 多 `ApiKeyHash`／`ApiKeyHint`／`ApiKeyAt`／`ApiLastAt`；`requireAuth` 沒有 token 但有 `apiKey` 時走 `apiKeyAuth_`；`apiCatalog` 列出全部動作與這個帳號能不能用，每個動作附 desc（做什麼、參數怎麼填）、example（參數範例）、不能用時的 why，另回傳 guide（呼叫規則、編號從哪來、錯誤處理）；`onlyAllowed: true` 只回能用的（2026-12-22，參考瘋菓的 apiSchema；帳號資料只讀一次，原本約 30 秒）。
 
 ## 發文管理
