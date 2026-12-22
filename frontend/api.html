@@ -88,14 +88,18 @@
   <p class="calc-hint">給其他 AI（ChatGPT、Claude、Gemini、Muse…）或自己寫的程式使用：讀資料、整理後匯入、操作系統功能。這頁不用登入也能看，可以直接把網址給 AI 讀。登入後，範例、提示詞與最後的「全部動作一覽」只顯示你的 API 有開放的功能。</p>
 
   <nav class="doc-toc">
-    <a href="#prompt">★ 複製給 AI 的提示詞</a> <a href="#ui">★ 簡易操作畫面</a> <a href="#start">1. 開始使用</a> <a href="#format">2. 呼叫格式</a> <a href="#perm">3. 權限與安全</a> <a href="#flows">4. 常用流程範例</a> <a href="#posts" data-actions="postBrief postSaveMany">5. 發文管理（給 AI）</a> <a href="#other-keys">6. 其他金鑰</a> <a href="#errors">7. 錯誤與限制</a> <a href="#list">8. 全部動作一覽</a>
+    <a href="#prompt">★ 複製給 AI 的提示詞</a> <a href="#tasks">★ 依工作的提示詞</a> <a href="#ui">★ 簡易操作畫面</a> <a href="#start">1. 開始使用</a> <a href="#format">2. 呼叫格式</a> <a href="#perm">3. 權限與安全</a> <a href="#flows">4. 常用流程範例</a> <a href="#posts" data-actions="postBrief postSaveMany">5. 發文管理（給 AI）</a> <a href="#other-keys">6. 其他金鑰</a> <a href="#errors">7. 錯誤與限制</a> <a href="#list">8. 全部動作一覽</a>
   </nav>
 
   <h3 id="prompt">★ 直接複製給 AI 的提示詞</h3>
-  <p>整段複製貼給你的 AI，只要把「我的 API 金鑰」那行換成你自己的金鑰（金鑰怎麼拿見第 1 節）。</p>
+  <p>整段複製貼給你的 AI，只要把「我的 API 金鑰」那行換成你自己的金鑰（金鑰怎麼拿見第 1 節）。提示詞已經寫好怎麼呼叫，並請 AI 第一步呼叫 <code>apiCatalog</code>：伺服器會回給它每個能用的動作「做什麼、參數怎麼填、參數範例」，<b>不用你再跟 AI 解釋用法</b>。</p>
   <div class="doc-note">🔒 金鑰＝你本人的帳號權限：不要共用、不要貼在公開的地方、不要寫進會分享的檔案；AI 工具有「祕密／安全儲存」欄位就放那裡。懷疑外流就到個人資料按「產生 / 換新」，舊的立刻失效。</div>
   <button onclick="copyAiPrompt()">📋 複製提示詞</button> <span id="prompt-msg" class="calc-hint"></span>
   <pre class="doc-pre" id="ai-prompt"></pre>
+
+  <h3 id="tasks">★ 依工作複製的提示詞</h3>
+  <p>要 AI 做特定工作時，複製對應的那段（已經包含上面的呼叫方式與規則），金鑰換成自己的就能用。登入後只顯示你的 API 有開放的工作。</p>
+  <div id="task-prompts"></div>
 
   <h3 id="ui">★ 簡易操作畫面（不會用 API 的同事用）</h3>
   <p>勾選要用的功能，按「複製畫面提示詞」貼給你的 AI（例如 Muse）：它會照你的 API 做一個畫面讓你選「要做什麼」、照中文欄位填寫，按「送出」後<b>由 AI 用它保管的金鑰照 API 送出</b>，再把結果用表格顯示給你。畫面裡不放金鑰。沒有 AI 也可以下載「可直接用的 HTML」，打開後自己貼金鑰使用。</p>
@@ -112,22 +116,53 @@
     想讓 AI 只能碰特定功能：請系統管理員開一個「AI 助理」帳號（角色「特定」，只勾需要的功能），用那個帳號產生金鑰。那個帳號寫進來的個人資料只有登入那個帳號才看得到。</div>
 
   <h3 id="format">2. 呼叫格式</h3>
-  <p>一律 <b>POST</b>，內容是 JSON，帶 <code>action</code>（動作名稱）、<code>apiKey</code>（金鑰），其他參數直接放同一層。回應一定有 <code>success</code>；失敗時 <code>message</code> 是原因。</p>
+  <ul>
+    <li><b>方法</b>：一律 <code>POST</code> 到 API 網址，內容是一個 JSON：<code>{"action":"動作名稱","apiKey":"ak_…", …參數}</code>。參數直接放同一層（不要包進 data）。</li>
+    <li><b>Content-Type</b> 用 <code>text/plain;charset=utf-8</code>（用 application/json 瀏覽器會多一次 CORS 預檢，Apps Script 不支援）。</li>
+    <li>Google 會先回 <b>302 轉址</b>，一定要跟著轉（curl 加 <code>-L</code>；Python requests、fetch 預設會跟）。</li>
+    <li><b>回應</b>：HTTP 狀態永遠是 200，請看 <code>success</code>。成功 <code>{"success":true, …資料欄位直接放在最外層}</code>；失敗 <code>{"success":false,"message":"中文原因"}</code>。</li>
+    <li><b>測試連線</b>：<code>{"action":"getProfile","apiKey":"ak_…"}</code> 回 <code>success:true</code> 就通了。</li>
+    <li><b>第一步</b>：<code>{"action":"apiCatalog","apiKey":"ak_…","onlyAllowed":true}</code> 回傳 <code>guide</code>（呼叫規則、編號從哪來、錯誤處理）和 <code>actions</code>：每個能用的動作都有 <code>desc</code>（做什麼、參數怎麼填）、<code>example</code>（參數範例）；不能用的（不加 onlyAllowed 時）有 <code>why</code> 寫原因。</li>
+    <li><b>格式</b>：日期 <code>yyyy-MM-dd</code>、時間 <code>HH:mm</code>，台灣時間。每次呼叫約 1～5 秒。</li>
+  </ul>
   <p class="calc-hint">AI 工具只能把金鑰放在網址或標頭時：後端讀不到 HTTP 標頭，請改放網址參數 <code>?apiKey=ak_…</code>（內容裡沒帶金鑰時才會用網址上的）。網址可能留在工具的紀錄裡，這種用法建議在個人資料把金鑰範圍選「只能讀取」，或請管理員把這個帳號的 API 權限開到最小需要；金鑰外流就馬上換新。</p>
   <pre class="doc-pre">curl -L -X POST "API網址" \
   -H "Content-Type: text/plain;charset=utf-8" \
   -d '{"action":"getCustomers","apiKey":"ak_你的金鑰"}'</pre>
+  <pre class="doc-pre"># Python：包一個 call()，之後每個動作一行
+import json, requests
+
+URL = "API網址"
+KEY = "ak_你的金鑰"
+
+def call(action, **params):
+    r = requests.post(URL, data=json.dumps({"action": action, "apiKey": KEY, **params}),
+                      headers={"Content-Type": "text/plain;charset=utf-8"}, timeout=120)
+    res = r.json()
+    if not res.get("success"):
+        raise RuntimeError(res.get("message"))
+    return res
+
+cat = call("apiCatalog", onlyAllowed=True)            # 第一步：我能用哪些動作、參數範例
+for a in cat["actions"]:
+    print(a["action"], a["desc"], a.get("example"))
+rows = call("prospectQuery", q="自動化", stages=["未處理"], size=50)["rows"]</pre>
   <pre class="doc-pre">// JavaScript（Node 18+ / 瀏覽器）
-const r = await fetch(API_URL, {
-  method: 'POST',
-  headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 用 text/plain 可以避開瀏覽器的預檢請求
-  body: JSON.stringify({ action: 'searchProducts', apiKey: KEY, keyword: '遠心' }),
-  redirect: 'follow', // Apps Script 會先 302 轉址，要跟著轉
-}).then((x) => x.json());</pre>
-  <pre class="doc-pre"># Python
-import requests, json
-r = requests.post(API_URL, data=json.dumps({"action": "prospectQuery", "apiKey": KEY, "q": "自動化", "size": 50}),
-                  headers={"Content-Type": "text/plain;charset=utf-8"}).json()</pre>
+const URL = 'API網址';
+const KEY = 'ak_你的金鑰';
+
+async function call(action, params = {}) {
+  const res = await fetch(URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' }, // 用 text/plain 可以避開瀏覽器的預檢請求
+    body: JSON.stringify({ action, apiKey: KEY, ...params }),
+    redirect: 'follow', // Apps Script 會先 302 轉址，要跟著轉
+  }).then((x) => x.json());
+  if (!res.success) throw new Error(res.message);
+  return res;
+}
+
+const { products } = await call('searchProducts', { keyword: '遠心' });</pre>
 
   <h3 id="perm">3. 權限與安全</h3>
   <ul>
@@ -204,7 +239,7 @@ r = requests.post(API_URL, data=json.dumps({"action": "prospectQuery", "apiKey":
   </ul>
 
   <h3 id="list">8. 全部動作一覽</h3>
-  <p class="calc-hint" id="api-list-hint">由 <code>node tools/gen-api-doc.js</code> 從後端程式自動產生（參數欄是程式裡用到的 body 欄位）。這裡只列你的帳號能用的動作；AI 用金鑰呼叫 <code>apiCatalog</code> 也會拿到同一份。</p>
+  <p class="calc-hint" id="api-list-hint">由 <code>node tools/gen-api-doc.js</code> 從後端程式自動產生（參數欄是程式裡用到的 body 欄位）。這裡只列你的帳號能用的動作；「完整範例」照抄、把值改掉就能送。AI 用金鑰呼叫 <code>apiCatalog</code> 也會拿到同一份說明與範例。</p>
   <input id="api-q" placeholder="搜尋動作名稱 / 說明 / 參數" oninput="renderApiList()" style="width:100%;" />
   <div id="api-list"></div>
 </section>
@@ -219,12 +254,15 @@ r = requests.post(API_URL, data=json.dumps({"action": "prospectQuery", "apiKey":
 .api-t td, .api-t th { border:1px solid rgba(127,140,160,.35); padding:4px 6px; vertical-align:top; text-align:left; }
 .api-t code { white-space:nowrap; }
 .api-no { color:#c0392b; font-size:12px; }
+.api-t code.api-ex { white-space:normal; word-break:break-all; font-size:12px; }
+.task-p { margin:6px 0; }
+.task-p summary { cursor:pointer; font-weight:600; padding:4px 0; }
 </style>
 
 <script src="config.js?v=20261217a"></script>
-<script src="demo.js?v=20261221a"></script>
+<script src="demo.js?v=20261222a"></script>
 <script src="common.js?v=20261221a"></script>
 <script src="api-ui.js?v=20261221a"></script>
-<script src="api.js?v=20261221c"></script>
+<script src="api.js?v=20261222a"></script>
 </body>
 </html>

@@ -1750,7 +1750,13 @@ function handleDemoApi(action, params) {
       } else if (action === 'apiKeyRevoke') {
         Object.assign(ak, { has: false, hint: '', createdAt: '' });
         res = { success: true };
-      } else res = { success: true, actions: (window.API_ACTIONS || []).map((a) => ({ action: a.action, allowed: a.apiKey })) };
+      } else {
+        // 跟伺服器同格式：說明、參數範例、能不能用與原因（示範帳號 = 系統管理員預設，能用 API 金鑰呼叫的都可以）
+        let list = (window.API_ACTIONS || []).map((a) => Object.assign({ action: a.action, desc: a.desc, allowed: a.apiKey }, a.example ? { example: a.example } : {}, a.apiKey ? {} : { why: '這個動作不開放用 API 金鑰呼叫（示範）' }));
+        const total = list.length;
+        if (params.onlyAllowed === true) list = list.filter((a) => a.allowed);
+        res = { success: true, guide: { call: '（示範）一律 POST JSON：{"action":…,"apiKey":…, …參數}' }, count: list.length, total, allowedCount: list.filter((a) => a.allowed).length, actions: list };
+      }
       saveDemoDB(db);
       return res;
     }

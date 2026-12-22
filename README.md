@@ -468,9 +468,9 @@ cd linebot && npm run typecheck && npm test   # 機器人伺服器：檢索 / �
 - 金鑰也可以放網址參數 `?apiKey=`（Apps Script 讀不到 HTTP 標頭；`doPost` 只在內容沒帶 token／apiKey 時採用，2026-12-18 同事的 Muse 要求）。
 - 不開放用金鑰呼叫：改密碼、登出、帳號管理、產生／停用金鑰、設定 API 權限、Bot 金鑰、雲端觸發設定（`API_BLOCKED`）。每帳號每分鐘 120 次、每小時 3,000 次。管理員可在「帳號管理」停用別人的金鑰。
 - 用某個帳號的金鑰寫進來的個人資料（發文管理、備忘錄、行事曆、工作清單）只有那個帳號看得到；要讓 AI 只碰特定功能，開一個「特定」角色的帳號給它。
-- 手冊：網站「系統 → 🔌 API 手冊」（`frontend/api.html`，不用登入也能看；沒登入不顯示導覽列與動作一覽，登入後的一覽由 apiCatalog 照帳號權限過濾；操作手冊同樣用 common.js `initPublicPage()`）；動作一覽由 `node tools/gen-api-doc.js` 從 Code.gs 產生（`frontend/api-actions.js`、`docs/API-actions.md`；說明文字在 `tools/api-desc.js`），新增後端動作後要重跑。
+- 手冊：網站「系統 → 🔌 API 手冊」（`frontend/api.html`，不用登入也能看；沒登入不顯示導覽列與動作一覽，登入後的一覽由 apiCatalog 照帳號權限過濾；操作手冊同樣用 common.js `initPublicPage()`）；動作一覽由 `node tools/gen-api-doc.js` 從 Code.gs 產生（`frontend/api-actions.js`、`docs/API-actions.md`；說明與參數範例在 Code.gs 的 `API_DOC`，apiCatalog 也回傳同一份給 AI），新增後端動作後要補 API_DOC 並重跑（`apps-script/tests/api-doc.test.js` 檢查）。
 - **簡易操作畫面**（2026-12-21，使用者原話：「API會丟給同事muse使用，有些是老人家，他拿到API還是覺得很空泛不會使用，所以將UI一起當提示詞給他，讓他的muse建立畫面」）：API 手冊「★ 簡易操作畫面」登入後列出帳號能用的功能（預設勾 12 個常用、欄位簡單的），可預覽、複製「畫面提示詞」（要求＋完整 HTML）給 Muse，或下載 HTML 直接用。畫面：①貼金鑰（可記在這台電腦，不寫進程式碼）②下拉選要做什麼 ③中文欄位（日期、下拉、是／否、複選；一包資料的參數收在「進階」用 JSON）④送出，結果用中文欄名表格顯示、可在結果裡找；會寫入的動作送出前確認。中文標籤與選項在 `frontend/api-ui.js`（下拉選項只放 Code.gs 查得到的固定值）；自動抓漏的參數依動作說明補在 `ACTION_PARAMS`。
-- 後端：`Users` 多 `ApiKeyHash`／`ApiKeyHint`／`ApiKeyAt`／`ApiLastAt`；`requireAuth` 沒有 token 但有 `apiKey` 時走 `apiKeyAuth_`；`apiCatalog` 列出全部動作與這個帳號能不能用。
+- 後端：`Users` 多 `ApiKeyHash`／`ApiKeyHint`／`ApiKeyAt`／`ApiLastAt`；`requireAuth` 沒有 token 但有 `apiKey` 時走 `apiKeyAuth_`；`apiCatalog` 列出全部動作與這個帳號能不能用，每個動作附 desc（做什麼、參數怎麼填）、example（參數範例）、不能用時的 why，另回傳 guide（呼叫規則、編號從哪來、錯誤處理）；`onlyAllowed: true` 只回能用的（2026-12-22，參考瘋菓的 apiSchema；帳號資料只讀一次，原本約 30 秒）。
 
 ## 發文管理
 

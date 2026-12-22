@@ -521,16 +521,38 @@ function parsePerms_(raw) {
 /** 不管哪種權限都要先過的：帳號還在、不是臨時密碼（改好密碼之前伺服器端擋掉其他所有動作，不只是畫面導向）。回傳帳號資料列。 */
 function requireAccount_(action, user) {
   var dbUser = findUserRow_(user.username);
-  if (!dbUser) throw new Error('帳號已不存在，請重新登入');
-  if (String(dbUser['MustChange']) === '是' && MUST_CHANGE_ALLOWED.indexOf(action) < 0) {
-    throw new Error('請先更新密碼：你目前使用的是臨時密碼，到「個人資料」設定新密碼後才能繼續使用');
-  }
+  var why = accountDenyReason_(action, dbUser);
+  if (why) throw new Error(why);
   return dbUser;
+}
+
+/** requireAccount_ 的判斷本體（不讀試算表）：回傳擋下的原因，可以用就回空字串。apiCatalog 一次判斷很多動作時用。 */
+function accountDenyReason_(action, dbUser) {
+  if (!dbUser) return '帳號已不存在，請重新登入';
+  if (String(dbUser['MustChange']) === '是' && MUST_CHANGE_ALLOWED.indexOf(action) < 0) {
+    return '請先更新密碼：你目前使用的是臨時密碼，到「個人資料」設定新密碼後才能繼續使用';
+  }
+  return '';
 }
 
 /** 檢查目前使用者能不能做這個動作：即時查 Users 分頁目前的角色與權限（不是登入當下快取的），改權限、改角色下一次操作就生效。 */
 function requirePermission_(action, user) {
   var dbUser = requireAccount_(action, user);
+  var why = permDenyReason_(action, dbUser);
+  if (why) throw new Error(why);
+}
+
+/** requirePermission_ 的判斷本體（不讀試算表、帳號已經過 requireAccount_）：回傳「權限不足：…」原因，可以用就回空字串。 */
+function permDenyReason_(action, dbUser) {
+  try {
+    permCheck_(action, dbUser);
+    return '';
+  } catch (e) {
+    return e.message;
+  }
+}
+
+function permCheck_(action, dbUser) {
   var role = dbUser['Role'] || '';
   var perm = permFor_(action);
   var denied = function (why) {
@@ -17417,6 +17439,285 @@ function handleApiKeyRevoke(body) {
   return { success: true };
 }
 
+// ------------------------------------------------------------
+// API 說明（唯一來源）：每個動作「做什麼」＋參數範例（不含 action、apiKey）。
+//   apiCatalog 會把這份連同「這個帳號能不能用」一起回給 AI；API 手冊網頁（tools/gen-api-doc.js 產生）也是讀這份。
+//   新增或修改後端動作時順便改這裡，再跑 node tools/gen-api-doc.js；apps-script/tests/api-doc.test.js 會檢查
+//   每個能用 API 呼叫的動作都有說明與範例、範例裡的參數名稱是程式真的會讀的。
+//   格式：動作: [說明, 範例參數]；沒有範例 = 不能用 API 金鑰呼叫（只給網站或其他金鑰用）。
+// ------------------------------------------------------------
+var API_DOC = {
+  // ---- 登入、帳號（大多只能登入網站操作）----
+  login: ['帳號密碼登入，回傳 token（網站用；AI／程式請改用 API 金鑰）'],
+  requestPasswordReset: ['忘記密碼：寄臨時密碼或通知管理員'],
+  resumeSession: ['用記住的裝置換新的登入 token（網站自動使用）'],
+  logoutDevice: ['登出這台裝置（不開放 API 金鑰）'],
+  getLoginOverview: ['目前登入中的裝置（系統管理員）', {}],
+  getLoginLogs: ['登入歷程查詢（系統管理員）：from / to 日期 yyyy-MM-dd、keyword 帳號或裝置、result（成功 / 失敗）', { from: '2026-12-01', to: '2026-12-31', keyword: 'amy' }],
+  forceLogout: ['強制登出裝置（系統管理員；不開放 API 金鑰）'],
+  clearLoginLogs: ['清除已結束的登入歷程（系統管理員；不開放 API 金鑰）'],
+  setLoginKeep: ['設定每人保留幾筆登入歷程（系統管理員；不開放 API 金鑰）'],
+  getProfile: ['讀自己的帳號、姓名與網站權限。拿來測試金鑰能不能用最簡單', {}],
+  updateProfile: ['修改自己的姓名、電話、Email、生日（不開放 API 金鑰：改 Email 可能被拿來接管帳號）'],
+  changePassword: ['修改自己的密碼（不開放 API 金鑰）'],
+  getUsers: ['帳號列表（系統管理員）', {}],
+  addUser: ['新增帳號（系統管理員；不開放 API 金鑰）'],
+  updateUser: ['修改帳號角色 / 權限（系統管理員；不開放 API 金鑰）'],
+  deleteUser: ['刪除帳號（系統管理員；不開放 API 金鑰）'],
+  resetUserPassword: ['重設別人的密碼（系統管理員；不開放 API 金鑰）'],
+  getResetSettings: ['忘記密碼通知對象（系統管理員）', {}],
+  saveResetSettings: ['設定忘記密碼通知對象（系統管理員；不開放 API 金鑰）'],
+  migrateRoles: ['舊角色遷移成新角色（系統管理員；不開放 API 金鑰）'],
+
+  // ---- 產品與價格 ----
+  searchProducts: ['搜尋產品：keyword 比對型號、品牌、規格（空白 = 全部）。回傳 products 陣列（InternalModel 內部型號、Brand、Category、規格欄位、RowIndex 列號），以及每個型號被詢價幾次', { keyword: '遠心' }],
+  getProduct: ['讀一個產品的完整資料，含相容產品與價格紀錄：internalModel（內部型號）或 rowIndex（searchProducts 回傳的 RowIndex）擇一', { internalModel: 'TL-0.5X-110' }],
+  addProduct: ['新增產品：internalModel 必填（內部型號，不能重複），其他欄位選填：brand、category（相機 / 鏡頭 / 光源…）、supplier、supplierModel、refPrice、interface、resolution、pixelSize、sensorSize、fps、mount、focalLength、magnification、wd、dof、notes', { internalModel: 'CAM-5MP-GIGE', brand: 'Basler', category: '相機', supplier: '甲代理商', supplierModel: 'acA2440-20gm', interface: 'GigE', resolution: '2448x2048', pixelSize: '3.45', sensorSize: '2/3"', fps: '23', mount: 'C', refPrice: '32000' }],
+  updateProduct: ['修改產品：rowIndex 或 internalModel 指定哪一個；fields = { 欄位: 值 }，欄位名稱用英文（Brand、Category、RefPrice、Notes、Interface、Resolution、PixelSize、Mount、WD…，跟 getProduct 回傳的一樣），只送要改的', { internalModel: 'CAM-5MP-GIGE', fields: { RefPrice: '30000', Notes: '2026 新報價' } }],
+  deleteProduct: ['刪除一個產品（刪除等級）：rowIndex 或 internalModel', { internalModel: 'CAM-5MP-GIGE' }],
+  deleteProducts: ['批次刪除產品（刪除等級）：rowIndexes = searchProducts 回傳的 RowIndex 陣列', { rowIndexes: [12, 13] }],
+  importCatalogProducts: ['從公開型錄匯入相機 / 鏡頭（只補沒有的型號）', {}],
+  importDehongProducts: ['從德鴻官網匯入產品，分段執行：第一次不帶參數，之後照回傳的 stage、offset 再呼叫，直到 done', { stage: 'list', offset: 0 }],
+  importFlirProducts: ['從 FLIR / Teledyne 官網匯入相機，分段：照回傳的 stage、offset 再呼叫直到 done', { stage: 'list', offset: 0 }],
+  importBaslerProducts: ['從 Basler 文件站匯入相機，分段：照回傳的 offset 再呼叫直到 done', { offset: 0 }],
+  importMindvisionProducts: ['從邁德威視官網匯入產品，分段：照回傳的 offset 再呼叫直到 done', { offset: 0 }],
+  importMyutronProducts: ['從 Myutron 官網匯入鏡頭與光源，分段：照回傳的 offset 再呼叫直到 done', { offset: 0 }],
+  importCetusProducts: ['從 Cetus 官網匯入工業相機', {}],
+  fillEffectivePixels: ['推算相機的有效像素與解析度（只補空白）', {}],
+  dbStatus: ['資料庫（試算表）容量：各分頁列數與儲存格用量（系統管理員）', {}],
+  dbTrim: ['釋放空白儲存格（系統管理員；不開放 API 金鑰）'],
+  dedupeData: ['檢查重複的產品資料（系統管理員）：不帶 apply 只列出重複；apply = true 才真的合併', { apply: false }],
+  getCalcCatalog: ['選型計算用的相機 / 鏡頭型錄', {}],
+  syncCalcCatalog: ['把舊型錄分頁與公開型錄併進產品資料', {}],
+  addPriceRecord: ['新增一筆價格紀錄：internalModel、price 必填；currency（TWD / USD / CNY / JPY…）、supplier、caseId（相關案件）、notes 選填', { internalModel: 'TL-0.5X-110', price: 12500, currency: 'TWD', supplier: '甲代理商', caseId: 'C2026-015', notes: '10 支以上單價' }],
+  getPriceHistory: ['讀某產品的價格紀錄（新的在前）：internalModel', { internalModel: 'TL-0.5X-110' }],
+  updatePriceRecord: ['修改價格紀錄：rowIndex（getPriceHistory 回傳的 RowIndex）＋ fields（Price、Currency、Supplier、CaseID、Notes）', { rowIndex: 8, fields: { Price: 12000, Notes: '改報價' } }],
+  deletePriceRecord: ['刪除價格紀錄（刪除等級）：rowIndex', { rowIndex: 8 }],
+  generateInquiryDraft: ['產生詢價信內容；產品有供應商 Email 時另外建一封 Gmail 草稿（不會寄出）：internalModel、quantity', { internalModel: 'TL-0.5X-110', quantity: 10 }],
+  getProductsExport: ['匯出產品完整資料（含規格 JSON）：rowIndexes = 要匯出的 RowIndex 陣列', { rowIndexes: [12, 13] }],
+  writeProductCopy: ['用系統的 AI 寫產品上架文案：products = 產品資料陣列（getProductsExport 拿的）、platform（官網 / 蝦皮 / FB…）、tone（專業 / 親切…）、length（short / medium / long）、extra 額外交代', { products: [{ InternalModel: 'TL-0.5X-110' }], platform: '官網', tone: '專業', length: 'medium', extra: '強調低畸變' }],
+  createGmailDraft: ['在部署帳號的 Gmail 建一封草稿（不會寄出）：to、subject、body', { to: 'buyer@example.com', subject: '報價', body: '您好，附上報價…' }],
+
+  // ---- 案件 ----
+  createCase: ['建立案件：customerName（要是客戶管理裡已有的公司名稱，一字不差）、softwareName（getSoftware 的清單）、testObject（檢測物）、productApplication（應用）必填；requirementDetails、salesperson、fae、urgency（高 / 中 / 低）、endCustomerName、projectContact、contactPhone 選填。回傳新的 caseId', { customerName: '甲公司', softwareName: 'CetusVision', testObject: 'PCB', productApplication: '外觀檢測', requirementDetails: '檢測刮傷、髒汙，速度 1 片 / 秒', salesperson: '王小明', urgency: '中' }],
+  getCases: ['查案件：status（例如 評估中 / 已結案）、keyword（比對案件編號、客戶、檢測物、需求）、companyName（只看這家客戶）都可省略', { keyword: 'PCB', companyName: '甲公司' }],
+  getCase: ['讀一個案件的完整資料，含 CCD 需求與相關公司：caseId', { caseId: 'C2026-015' }],
+  getCasesPageData: ['一次拿案件、客戶、人員、軟體清單（資料量大，查特定案件請用 getCases）', {}],
+  getSoftware: ['軟體名稱清單（createCase 的 softwareName 從這裡選）', {}],
+  addSoftware: ['新增軟體名稱：name', { name: 'CetusVision Pro' }],
+  deleteSoftware: ['刪除軟體名稱（系統管理員）：rowIndex', { rowIndex: 5 }],
+  updateCase: ['修改案件：caseId ＋ fields（欄位用英文：Status、RequirementDetails、Salesperson、FAE、Urgency、TestObject、ProductApplication…，只送要改的）；ccdRequirements、relatedCompanies 有帶就整批覆蓋', { caseId: 'C2026-015', fields: { Status: '評估中', Urgency: '高' } }],
+  deleteCase: ['刪除案件（刪除等級）：caseId', { caseId: 'C2026-015' }],
+  renameCase: ['修改案件編號（各分頁的關聯一起改）：caseId → newCaseId', { caseId: 'C2026-015', newCaseId: 'C2026-015A' }],
+  closeCase: ['結案：result = won（完成訂單：amount 成交金額，或 items = [{ name, quantity, unitPrice }] 自動加總）/ cancelled（取消）；note 備註。會把客戶標成已交易並記一筆聯繫紀錄', { caseId: 'C2026-015', result: 'won', amount: 350000, note: '首批 2 台' }],
+  uploadCaseAttachment: ['上傳案件附件：caseId、filename、mimeType、base64（檔案內容 base64，不含 data: 開頭）', { caseId: 'C2026-015', filename: '樣品照.jpg', mimeType: 'image/jpeg', base64: '/9j/4AAQ…' }],
+  deleteCaseAttachment: ['刪除案件附件（刪除等級）：caseId、fileId（getCase 回傳的附件 id）', { caseId: 'C2026-015', fileId: '1AbC…' }],
+  getCaseImages: ['讀案件附件裡的圖片（base64）：caseId', { caseId: 'C2026-015' }],
+  generateRequirementDoc: ['產生需求單檔案：caseId、format（html / pdf / docx），回傳檔案連結', { caseId: 'C2026-015', format: 'pdf' }],
+  generateEvaluationDoc: ['產生評估單：caseId、evaluationData（評估報告頁產生的評估內容物件）、format（html / pdf / docx）。內容格式複雜，建議在網站「評估報告」頁製作', { caseId: 'C2026-015', evaluationData: '（評估報告頁的評估內容物件）', format: 'pdf' }],
+  generateQuoteDoc: ['產生報價單：customerName、quoteType（客戶類型）、items = [{ name, quantity, unitPrice, subtotal }]、total（總計文字）、format（html / pdf / docx）', { customerName: '甲公司', quoteType: '一般使用者', items: [{ name: 'AOI 檢測機', quantity: 1, unitPrice: 350000, subtotal: 350000 }], total: '350,000', format: 'pdf' }],
+
+  // ---- 人員、個人工作區 ----
+  getStaff: ['業務 / FAE 人員清單：role（業務 / FAE）可省略', { role: '業務' }],
+  addStaff: ['新增人員（系統管理員）：name、role（業務 / FAE）', { name: '王小明', role: '業務' }],
+  updateStaff: ['修改人員（系統管理員）：rowIndex ＋ fields（Name、Role）', { rowIndex: 3, fields: { Role: 'FAE' } }],
+  deleteStaff: ['刪除人員（系統管理員）：rowIndex', { rowIndex: 3 }],
+  getFavorites: ['我的常用型號', {}],
+  toggleFavorite: ['加入 / 移除常用型號（已經有就移除）：internalModel', { internalModel: 'TL-0.5X-110' }],
+  getShortcuts: ['我的首頁常用網站', {}],
+  saveShortcuts: ['整批覆蓋我的常用網站：shortcuts = [{ Title, Url, OpenOnStart }]（沒列到的會被刪掉，先 getShortcuts 讀出來再改）', { shortcuts: [{ Title: '公司官網', Url: 'https://www.cetus.tw', OpenOnStart: false }] }],
+  getMemos: ['備忘錄（自己的＋分享給我的），每筆有 RowIndex', {}],
+  addMemo: ['新增備忘錄：title、content；shareMode = self（只有自己，預設）/ users（指定帳號）/ groups（指定群組）/ all（所有人），users / groups 時 shareWith = 帳號或群組陣列（getShareTargets 拿）', { title: '週五前寄報價', content: '甲公司 2 台', shareMode: 'self' }],
+  updateMemo: ['修改備忘錄（只有建立者）：rowIndex（getMemos 拿）＋ fields（Title、Content、ShareMode、ShareWith）', { rowIndex: 5, fields: { Content: '已寄出' } }],
+  deleteMemo: ['刪除備忘錄（只有建立者）：rowIndex', { rowIndex: 5 }],
+  getCalendarEvents: ['讀部署帳號的 Google 日曆（選用功能）：days 往後幾天', { days: 7 }],
+  calGetEvents: ['讀系統行事曆：from、to（yyyy-MM-dd）、scope = mine（自己的）/ shared（分享給我的）/ all', { from: '2026-12-01', to: '2026-12-31', scope: 'all' }],
+  calSaveEvent: ['新增 / 修改行程：title、startDate（yyyy-MM-dd）必填；startTime / endTime（HH:mm，沒給 = 整天）、endDate、allDay、location、notes、shareMode、shareWith（同 addMemo）。修改時帶 id', { title: '拜訪甲公司', startDate: '2026-12-24', startTime: '14:00', endTime: '15:30', location: '新竹', notes: '帶樣品', shareMode: 'self' }],
+  calDeleteEvent: ['刪除自己的行程：id（calGetEvents 回傳的）', { id: 31 }],
+  todoGet: ['工作清單：scope = mine / shared / all；status = open（未完成）/ done / all', { scope: 'mine', status: 'open' }],
+  todoSave: ['新增 / 修改工作：title 必填；notes、dueDate（yyyy-MM-dd）、priority（高 / 中 / 低）、shareMode、shareWith；修改時帶 id', { title: '整理報價', dueDate: '2026-12-26', priority: '高', notes: '甲公司' }],
+  todoSetStatus: ['改工作狀態：id、status = todo / doing / done', { id: 12, status: 'done' }],
+  todoDelete: ['刪除自己的工作：id', { id: 12 }],
+  getShareTargets: ['可以分享的帳號與群組（shareWith 用）', {}],
+  groupGetAll: ['群組清單（系統管理員）', {}],
+  groupSave: ['新增 / 修改群組（系統管理員）：name、members（帳號陣列）；修改時帶 id', { name: '業務部', members: ['amy', 'ben'] }],
+  groupDelete: ['刪除群組（系統管理員）：id', { id: 2 }],
+  wsGetSettings: ['行事曆設定（系統管理員）', {}],
+  wsSaveSettings: ['Google 日曆同步開關（系統管理員）：googleCalSync = true / false', { googleCalSync: true }],
+
+  // ---- 客戶與聯繫紀錄 ----
+  getCustomers: ['全部客戶。每筆有 RowIndex（修改時用）、CompanyName、Contact、Phone、Email、Category、CustomerType、Level（1～8 級）、NextFollowUpDate、Tags…', {}],
+  addCustomer: ['新增客戶：companyName 必填；contact、phone、email、companyPhone、taxId、address、website、category（AOI同業資料 / 器材原廠 / 機構合作設備商 / 一般客戶）、customerType（設備商 / 一般使用者）、level、tags、notes、nextFollowUpDate（yyyy-MM-dd）、nextFollowUpNote 選填。新增前建議先用 prospectLookup 比對開發名單', { companyName: '甲公司', contact: '陳經理', phone: '03-1234567', email: 'chen@a.com', category: '一般客戶', customerType: '一般使用者', nextFollowUpDate: '2026-12-30', notes: '展覽認識' }],
+  updateCustomer: ['修改客戶：rowIndex ＋ companyName（確認是同一家，對不上會拒絕）＋ fields（欄位用英文：Contact、Phone、Email、Category、CustomerType、Level、Tags、Notes、NextFollowUpDate…）。會自動記一筆修改紀錄；logSummary 可以補一句原因', { rowIndex: 12, companyName: '甲公司', fields: { Phone: '03-7654321' }, logSummary: '客戶換電話' }],
+  saveFollowUp: ['記一次追蹤並改下次追蹤日：rowIndex、companyName（確認用）、log = { method（電話 / Email / 拜訪 / LINE…）, summary }、fields = { NextFollowUpDate, NextFollowUpNote }；caseId 選填', { rowIndex: 12, companyName: '甲公司', fields: { NextFollowUpDate: '2026-12-24', NextFollowUpNote: '寄報價' }, log: { method: '電話', summary: '確認規格，下週寄報價' } }],
+  deleteCustomer: ['刪除客戶（刪除等級）：rowIndex、companyName（確認用）；有案件時要 force = true', { rowIndex: 12, companyName: '甲公司' }],
+  customerLevel: ['查一間客戶目前的等級（1～8）與類型：companyName', { companyName: '甲公司' }],
+  levelSummary: ['客戶分級統計（各等級幾家）', {}],
+  getCustomerContacts: ['客戶的其他聯絡窗口：companyName', { companyName: '甲公司' }],
+  addCustomerContact: ['新增聯絡窗口：companyName、contactName 必填；phone、email、title（職稱）、notes', { companyName: '甲公司', contactName: '林工程師', phone: '0912-345678', email: 'lin@a.com', title: '製程工程師' }],
+  updateCustomerContact: ['修改聯絡窗口：rowIndex ＋ fields（ContactName、Phone、Email、Title、Notes）＋ expect（原本的 { CompanyName, ContactName }，確認是同一筆）', { rowIndex: 7, fields: { Phone: '0922-000111' }, expect: { CompanyName: '甲公司', ContactName: '林工程師' } }],
+  deleteCustomerContact: ['刪除聯絡窗口（刪除等級）：rowIndex ＋ expect（同上）', { rowIndex: 7, expect: { CompanyName: '甲公司', ContactName: '林工程師' } }],
+  addContactLog: ['新增聯繫紀錄（不改追蹤日；要改用 saveFollowUp）：companyName、method、summary 必填；contact、salesperson、caseId 選填', { companyName: '甲公司', method: '電話', summary: '詢問交期', contact: '陳經理' }],
+  getContactLogs: ['聯繫紀錄（新的在前）：date（yyyy-MM-dd，只看這天）、companyName（只看這家）都可省略', { companyName: '甲公司' }],
+  updateContactLog: ['修改聯繫紀錄：rowIndex ＋ fields（Contact、Method、Summary、CaseID）＋ expect（原本的 { CompanyName, Date }）', { rowIndex: 30, fields: { Summary: '詢問交期與價格' }, expect: { CompanyName: '甲公司', Date: '2026-12-20' } }],
+  deleteContactLog: ['刪除聯繫紀錄（刪除等級）：rowIndex ＋ expect（同上）', { rowIndex: 30, expect: { CompanyName: '甲公司', Date: '2026-12-20' } }],
+
+  // ---- BOT 設定：客服機器人、員工助理、知識庫 ----
+  bot: ['機器人伺服器專用（用 Bot 金鑰，不是 API 金鑰）'],
+  botGetSettings: ['BOT 設定全部內容（客服、一般、搜尋、小機器人、通知）', {}],
+  botSaveSettings: ['儲存 BOT 設定：cs（客服）、general、search、robot（官網小機器人）、notify、groundCheck，各是一個物件，有帶的那區整區覆蓋——一定要先 botGetSettings 讀出來、只改要改的欄位，再把整區原樣送回（欄位名稱照讀出來的）', { cs: '（botGetSettings 回傳的 cs 整個物件，改好後送回）' }],
+  botSaveAi: ['儲存 AI 模型清單（依順序備援，最多 8 組，整份覆蓋）：models = [{ name, provider（gemini / openai / claude…）, models（模型名稱陣列）, keys（[{ keep: 0 }] 沿用這組原本第 0 支金鑰，或 [{ key: "新金鑰" }]）, uses（用在哪些功能，["all"] = 整個系統） }]、maxRounds（1～12）。沒有金鑰的組會被略過。會影響全部 AI 功能，請先 botGetSettings 讀出來再改', { models: [{ name: '主要', provider: 'gemini', models: ['gemini-2.5-flash'], keys: [{ keep: 0 }], uses: ['all'] }], maxRounds: 6 }],
+  botTestAi: ['用目前存的第 index 組 AI（從 0 開始）測試：每個模型 × 每支金鑰各發一句話（金鑰不會出現在回傳）', { index: 0 }],
+  botRevealKey: ['看 Bot 金鑰（不開放 API 金鑰）'],
+  botGenKey: ['產生 Bot 金鑰（不開放 API 金鑰）'],
+  botKbList: ['知識庫全部項目：ID、Type（faq 常見問答 / doc 文件段落）、Title、Question、Content、BigCategory、Topic、Audience（cs 對外客服 / staff 員工助理）、IsActive、Source', {}],
+  botKbSave: ['新增 / 修改一筆知識（直接生效，不經投稿核准；一般請用 kbSubmit 投稿）：type = faq（question ＋ content 回答）/ doc（title ＋ content）；bigCategory、topic、tags、audience（["staff"] 或 ["cs","staff"]）、isActive；修改時帶 id', { type: 'faq', question: '遠心鏡頭的工作距離多少？', content: '依型號 65～110mm…', bigCategory: '鏡頭', topic: '遠心鏡頭', audience: ['staff'], isActive: true }],
+  botKbImport: ['一次匯入多段文件（直接生效）：rows = [{ title, content, source, tags }]，bigCategory、topic、audience 套用到全部', { rows: [{ title: '倍率', content: '…', source: '遠心鏡頭手冊' }], bigCategory: '鏡頭', topic: '遠心鏡頭', audience: ['staff'] }],
+  botKbDelete: ['刪除知識庫項目（刪除等級）：ids = ID 陣列；或 source = 整份文件（同一個來源名稱的全部段落）', { ids: [101, 102] }],
+  botKbSetAudience: ['批次設定知識「誰看得到」：ids、audience（["cs"] 對外客服 / ["staff"] 員工助理 / 兩個都要）。待審核投稿的段落只有系統管理員能改', { ids: [101, 102], audience: ['staff'] }],
+  botKbDocSave: ['儲存一份文件（新增或整份重建，直接生效）：title、chunks = [{ title(小標), content }]；key = 既有文件代號（編輯時帶，舊段落整份換掉）；bigCategory、topic、tags、audience、isActive', { title: '遠心鏡頭選型', chunks: [{ title: '倍率', content: '…' }, { title: '工作距離', content: '…' }], bigCategory: '鏡頭', topic: '遠心鏡頭', audience: ['staff'] }],
+  botKbAiSplit: ['讓 AI 把長文切段（不改原文，不寫入）：text、target（每段大約幾字）；profile 用哪組 AI（空白 = 系統那組）、model 指定模型。回傳 chunks = [{ text, title }]，再用 botKbDocSave 或 kbSubmit 存', { text: '（整份文件文字）', target: 500 }],
+  botConversations: ['客服機器人的對話列表：依客人分組，每位有 userId、來源（LINE / 網站）、最後一句、時間、是否小編接手中', {}],
+  botThread: ['一位客人的完整對話：userId（botConversations 拿）', { userId: '（botConversations 的 userId）' }],
+  botHumanReply: ['小編在後台回覆網站訪客（存成真人訊息，訪客視窗會看到；LINE 客人不能用，要到 LINE 官方帳號後台回）：userId、text。送出前請先讓使用者確認內容', { userId: '（botConversations 的 userId）', text: '您好，我是業務小王，稍後寄型錄給您' }],
+  botResume: ['小編接手結束，恢復機器人回覆這位客人：userId', { userId: '（botConversations 的 userId）' }],
+  botTestToken: ['後台「測試聊天」用的 5 分鐘權杖（網站內部用）', {}],
+  botClear: ['清除對話資料（系統管理員；刪除等級）：options = { messages（對話紀錄）, history（短期記憶）, pauses（接手中全部恢復）, memos（首頁通知）, target（只清某位客人的 userId） }；dryRun = true 只統計不刪', { options: { history: true }, dryRun: true }],
+  botCsPreview: ['預覽客服機器人「現在實際看得到」的資料：各來源筆數、產品範例，以及永遠看不到的內部資料', {}],
+  botKbEmbed: ['為還沒有向量的知識庫項目算向量（每次最多 40 筆）：重複呼叫直到回傳 done；force = true 全部重算（照回傳的 offset 分批）', { force: false }],
+  botKbImageUpload: ['上傳一張知識庫圖片（先縮到 1600px 以內）：filename、mimeType、base64。回傳雲端硬碟檔案代號，放進 botKbSave 的 images', { filename: '架構圖.png', mimeType: 'image/png', base64: 'iVBORw0…' }],
+  botLeads: ['客人在客服機器人留下的聯繫資料（姓名、公司、電話、Email、需求）', {}],
+  botLeadDelete: ['刪除聯繫名單（刪除等級）：ids', { ids: [5] }],
+  botAlerts: ['待回覆提醒（客人要找真人、留了聯繫資料、機器人答不出來…），每筆有 type、id', {}],
+  botAlertAck: ['標記提醒已處理：type、id（照 botAlerts 回傳的）', { type: 'csHandoff', id: '（botConversations 的 userId）' }],
+  botSendForm: ['發表單給網站訪客填：userId、kind = lead（基本資料）/ camera（找相機）/ lens（找鏡頭）', { userId: '（botConversations 的 userId）', kind: 'lead' }],
+  botVisits: ['網站流量：每天訪客數 / 瀏覽次數 / 平均停留、最常瀏覽的頁面、最近的訪問：days 看幾天', { days: 30 }],
+  botTakeover: ['把某位客人轉真人（小編接手，機器人暫停回這位客人）：userId', { userId: '（botConversations 的 userId）' }],
+  botNotifyTest: ['測試 LINE 通知系統管理員', {}],
+  getNameCards: ['我的名片收件匣（LINE 傳名片辨識出來的）', {}],
+  cardCompanies: ['名片依公司歸戶：company（只看這家）或 q（關鍵字），回傳每家公司名片上的寫法、是否已是客戶 / 開發名單', { q: '光電' }],
+  cardUpdate: ['修正名片辨識錯的欄位（只改名片，不動客戶資料）：id、fields = { name, title, company, phone, companyPhone, fax, email, address, taxId, website, note }（小寫開頭）', { id: 21, fields: { company: '甲光電股份有限公司' } }],
+  cardToCustomer: ['名片登入成客戶：公司還不是客戶就新增客戶，已經是客戶就新增聯絡窗口。id、company（要用的公司名稱）、category、customerType', { id: 21, company: '甲光電股份有限公司', category: '一般客戶', customerType: '一般使用者' }],
+  cardToProspect: ['名片加入開發名單：id、company、customerType；公司在隱藏名單時要 unhide = true 才會恢復', { id: 21, company: '甲光電股份有限公司', customerType: '設備商' }],
+  cardDelete: ['刪除一張自己的名片：id', { id: 21 }],
+  botGetStaff: ['員工助理設定、成員與長期記憶', {}],
+  botSaveStaff: ['儲存員工助理設定：config（整份覆蓋，一定要先 botGetStaff 讀出來，只改要改的欄位再整份送回）', { config: '（botGetStaff 回傳的設定物件，改好後送回）' }],
+  botMemberSave: ['儲存員工助理成員：lineUserId 必填；status、role、perms、linkedUsername（對應的網站帳號）、note、pushDaily（每天早報）；沒帶的欄位不改', { lineUserId: 'U1234…', linkedUsername: 'amy', pushDaily: true }],
+  botMemberRemove: ['移除員工助理成員（刪除等級）：lineUserId', { lineUserId: 'U1234…' }],
+  botMemorySave: ['新增 / 修改員工助理的長期記憶：data = { mode（add 新增，預設 / update 修改時帶 id）, content（300 字內）, scope（user 只有自己，預設 / all 全公司，要 BOT 設定編輯權）, category, importance（1～5） }', { data: { mode: 'add', content: '甲公司偏好 Email 聯絡', scope: 'user', importance: 3 } }],
+  botMemoryDelete: ['刪除員工助理的長期記憶（刪除等級）：ids', { ids: [3] }],
+  botPushNow: ['馬上請機器人伺服器推播一次早報給勾選的成員（測試用）', {}],
+  botAssistInfo: ['網站智能助理的狀態', {}],
+  botAssist: ['問員工助理（用你的帳號權限、先查公司知識庫再回答，可以請它附資料來源）：text = 問題；它提議寫入時，回傳會要求確認，同意就再送一次 confirm = true；reset = true 清掉對話重來', { text: '遠心鏡頭 0.5X 的工作距離是多少？請附資料來源' }],
+
+  // ---- 文案製作 ----
+  copyGetData: ['文案製作全部資料（文案、素材、風格、模型）', {}],
+  copySavePost: ['儲存一篇文案：post = { platform, topic, content, tone, marketing（行銷目標）, event（活動資訊）, keywords, note, status, scheduled }；修改時帶 id', { post: { platform: 'FB', topic: '新品上市', content: '…', tone: '親切' } }],
+  copySetLiked: ['標記喜歡的文案（AI 會學這種風格）：id、liked', { id: 9, liked: true }],
+  copyDeletePost: ['刪除文案（刪除等級）：id', { id: 9 }],
+  copyGenerate: ['把組好的提示詞送給系統的 AI 產生文案：prompt。回傳文字與用到的模型', { prompt: '幫我寫一篇 FB 貼文，主題：…' }],
+  copySaveLib: ['儲存素材：item = { kind（prompt 人設 / style 風格 / ending 結尾）, name, text（內容）, platform, enabled }；修改時帶 id', { item: { kind: 'ending', name: '官網結尾', text: '更多資訊請洽…', enabled: true } }],
+  copyToggleLib: ['啟用 / 停用素材：id、enabled', { id: 4, enabled: false }],
+  copyDeleteLib: ['刪除素材（刪除等級）：id', { id: 4 }],
+  copyImport: ['匯入發文助手的檔案：json = settings.json 或 data.json 的內容（字串）', { json: '{"prompts":[]}' }],
+  copySaveStyle: ['AI 學習風格設定：profile（風格指南文字）、enabled', { profile: '口語、短句、多用條列', enabled: true }],
+  copySaveModels: ['文案專用 AI 模型清單：models（格式同 botSaveAi）', { models: [] }],
+  copyTestModel: ['測試文案專用的第 index 組 AI', { index: 0 }],
+
+  // ---- 開發名單 ----
+  prospectStatus: ['開發名單庫狀態：總筆數、開發狀態選項、產業分類、上次匯入', {}],
+  prospectQuery: ['查開發名單（分頁）：q 關鍵字（空白分隔，最多 6 個）、stages（開發狀態陣列：未處理 / 開發中 / 已聯絡 / 有興趣 / 無意願 / 已轉客戶…）、sources（來源）、cities（縣市）、tags（自訂分類）、ptypes（D 設備商 / U 一般使用者 / N 未分類）、has（要有的聯絡方式：P 電話 E Email W 網站，可組合如 "EW"）、assigned（me 我負責的 / none 沒人負責）、follow（due 該追蹤了 / planned 已排定 / none 沒排）、hidden（only 只看隱藏的）、page（從 1 開始）、size（10～100，預設 30）。每筆有 Key（之後修改、寄信用）、Name、Phone、Email、Website、Stage、Type…；facets 是各篩選條件的筆數', { q: '自動化', stages: ['未處理'], cities: ['新竹市'], has: 'E', page: 1, size: 50 }],
+  prospectExport: ['匯出符合篩選的開發名單（最多 5000 筆，篩選參數同 prospectQuery，不分頁）', { stages: ['有興趣'] }],
+  prospectUpdate: ['修改一筆開發名單：key（prospectQuery 的 Key）＋ fields，可改的欄位：Stage、Notes、Website、Phone、Email、Contact、Contacts、Tags、NextFollowUp（yyyy-MM-dd）、Type（設備商 / 一般使用者）、AssignedTo、Optout（拒絕聯絡）', { key: '（prospectQuery 的 Key）', fields: { Stage: '已聯絡', NextFollowUp: '2026-12-28', Notes: '對方要型錄' } }],
+  prospectBulk: ['一次改很多筆：keys（Key 陣列，最多 3000）或 filter（篩選條件，同 prospectQuery，改符合的全部）；set = { Stage, AssignedTo（帳號，"me" = 自己）, Optout, Hidden, Type, TagsAdd, TagsRemove }', { keys: ['（Key1）', '（Key2）'], set: { Stage: '開發中', TagsAdd: ['2026 展覽'] } }],
+  prospectImport: ['匯入開發名單：source 必填（來源名稱，例如「2026 自動化展」）；rows = [{ Name（必填）, TaxId, Address, Phone, Email, Website, Contact, Products, Category, Type（設備商 / 一般使用者）, Notes }]，一次最多 3000 筆。只新增，已存在的只補空白欄位、不覆蓋；tags 套用到全部。匯入前請先 prospectImportCheck', { source: '2026 自動化展', tags: '展覽', rows: [{ Name: '甲公司', Website: 'https://a.com', Phone: '02-1234-5678', Email: 'info@a.com', Type: '設備商' }] }],
+  prospectImportCheck: ['匯入前檢查，不寫入：rows（同 prospectImport）。回傳每筆是 新的 / 已在名單 / 已是客戶 / 這批重複，比對統編、名稱與官網網域', { rows: [{ Name: '甲公司', Website: 'https://a.com' }] }],
+  prospectEnrichPlan: ['規劃要上網補資料的公司：keys 或 filter；onlyNew（預設 true 只查還沒查過的）、limit。回傳要查的清單，再分批送 prospectEnrich', { filter: { stages: ['未處理'] }, onlyNew: true, limit: 30 }],
+  prospectEnrich: ['實際上網查一小批公司的官網、電話、Email（每次 3 家左右）：items = prospectEnrichPlan 回傳的項目；沒處理完的在 remaining，再送一次', { items: [{ key: '（Key）', row: 25, name: '甲公司' }] }],
+  prospectLogs: ['一家公司的開發聯繫紀錄（新的在前）：key', { key: '（Key）' }],
+  prospectLogAdd: ['新增一筆開發聯繫紀錄：key、method（電話 / Email / 拜訪 / LINE / 展覽 / 其他）、content 必填；nextFollowUp（yyyy-MM-dd）、stage 有給才改。還沒負責業務的話，記錄的人自動成為負責人', { key: '（Key）', method: '電話', content: '總機轉採購，請寄型錄', nextFollowUp: '2026-12-30', stage: '已聯絡' }],
+  workAgenda: ['今日工作：要追蹤的開發名單、客戶追蹤、聯繫紀錄。days = 0（今天與逾期，預設）/ 7（7 天內）/ "all"；reportDate（yyyy-MM-dd）看那天的工作日報', { days: 0 }],
+  prospectClear: ['清空整個開發名單庫（系統管理員；不開放 API 金鑰）'],
+  prospectMailCfg: ['開發信寄信設定（寄件人、簽名、附件清單、每日上限）', {}],
+  prospectMailCfgSave: ['修改開發信寄信設定（系統管理員）：cfg（整份，一定要先 prospectMailCfg 讀出來，只改要改的欄位再整份送回）', { cfg: '（prospectMailCfg 回傳的設定物件，改好後送回）' }],
+  prospectMailPreview: ['預覽一家的開發信（不寄）：key；regen = true 用 AI 重寫、extra 額外交代、tpl 指定款式', { key: '（Key）', regen: false }],
+  prospectMailSend: ['寄一家的開發信：key、to、subject、body；attachKey 附件（auto 依類型 / none / 附件代號）；draftOnly = true 只存 Gmail 草稿；test = true 寄測試信給自己（testTo 指定收件人）。寄信前請先讓使用者確認', { key: '（Key）', to: 'info@a.com', subject: 'AOI 自動光學檢測方案介紹', body: '…', attachKey: 'auto', draftOnly: true }],
+  prospectMailBulk: ['批次寄開發信（每家寄自己存好的主旨與內容）：keys（最多 100 家）、attachKey（auto 依類型自動帶附件 / none / 附件代號）。一定先用 dryRun = true 統計（可寄、已寄過、拒絕聯絡、沒信箱、沒信件內容各幾家）給使用者確認，再拿掉 dryRun 寄；resend = true 才會重寄已寄過的', { keys: ['（Key1）', '（Key2）'], attachKey: 'auto', dryRun: true }],
+  prospectMailRewrite: ['用 AI 重寫開發信並存起來（不寄）：keys、extra（這次額外交代）、tpl（款式）；plan = true 先回傳會重寫哪些', { keys: ['（Key1）'], extra: '主旨加上「AOI」', plan: true }],
+  prospectToCustomer: ['開發名單轉客戶：key；category、customerType、level 選填。客戶管理還沒有這家就新增，已經有就只標記已轉客戶', { key: '（Key）', category: '一般客戶', customerType: '一般使用者' }],
+  prospectDelete: ['刪除開發名單（刪除等級，連同聯繫紀錄）：keys，或 all = true ＋ filter 刪除符合篩選的全部。不想再出現請改用 prospectBulk 的 Hidden', { keys: ['（Key1）'] }],
+  prospectLookup: ['新增客戶前比對：開發名單（含隱藏）裡有沒有這家：name 或 taxId', { name: '甲公司' }],
+  prospectRename: ['改來源或分類名稱：field = Source（來源）或 Tags（自訂分類）、from → to（分類改成空白 = 移除）', { field: 'Source', from: '展覽', to: '2026 自動化展' }],
+  prospectMailSamples: ['業務改過的開發信範例（AI 會學）', {}],
+  prospectMailSampleDelete: ['刪掉不想讓 AI 學的範例：id', { id: 3 }],
+  claudeApi: ['本機 / 雲端 Claude 專用（用 Claude 專用金鑰，不是 API 金鑰）'],
+
+  // ---- 案件進度與草稿 ----
+  caseNotesGet: ['案件的進度紀錄、目前狀況、草稿：caseId', { caseId: 'C2026-015' }],
+  caseProgressAdd: ['新增案件進度：caseId；equipment（設備商那邊的進度）、customer（客戶那邊）、software（軟體）至少填一項；summarize = true 順便用 AI 更新目前狀況', { caseId: 'C2026-015', customer: '客戶確認樣品結果 OK', summarize: true }],
+  caseSummaryRefresh: ['用 AI 重新整理案件目前狀況：caseId', { caseId: 'C2026-015' }],
+  caseDraft: ['依案件狀況寫訊息草稿（不會送出）：caseId、target = equipment（給設備商）/ customer（給客戶）、format = line / email、request（要寫什麼）', { caseId: 'C2026-015', target: 'customer', format: 'email', request: '通知樣品測試結果並約下次會議' }],
+
+  // ---- 雲端工作 ----
+  cloudJobs: ['雲端工作清單與狀態', {}],
+  cloudJobStart: ['送出雲端工作：kind = prospect（撈潛在客戶：params = { type 設備商 / 一般使用者, keyword, region, count 1～30, extra }）/ price（讀價格信：params = { since yyyy-MM-dd }）', { kind: 'prospect', params: { type: '設備商', keyword: '自動化設備', region: '桃園', count: 10 } }],
+  cloudCfgSave: ['雲端觸發設定（系統管理員；不開放 API 金鑰）'],
+  cloudPrices: ['雲端讀到、待確認的價格', {}],
+  cloudPriceConfirm: ['確認寫入待確認價格：ids；categories = { id: 產品分類 } 新產品要用的分類', { ids: [4, 5], categories: { 4: '鏡頭' } }],
+  cloudPriceSkip: ['略過待確認價格：ids', { ids: [6] }],
+
+  // ---- 知識投稿 ----
+  kbApi: ['知識投稿專用（用投稿金鑰 kt_，只能新增）'],
+  kbBindCode: ['產生投稿綁定碼（LINE／外部工具綁定投稿用；不開放 API 金鑰）'],
+  kbUnbind: ['解除投稿綁定（不開放 API 金鑰）'],
+  kbTrainInfo: ['投稿頁資料：我的投稿（狀態：待審核 / 已生效 / 退回）、管理員預設', {}],
+  kbExtract: ['把檔案轉成文字（不投稿，讓你先檢查）：fileBase64、fileName、mimeType（PDF、Word、文字檔）', { fileBase64: 'JVBERi0…', fileName: '手冊.pdf', mimeType: 'application/pdf' }],
+  kbAiSplit: ['讓 AI 切段（不寫入）：text、target（每段大約幾字）', { text: '（整份文字）', target: 500 }],
+  kbImageUpload: ['投稿用圖片上傳：filename、mimeType、base64，回傳檔案代號放進 kbSubmit 的 images', { filename: '示意圖.png', mimeType: 'image/png', base64: 'iVBORw0…' }],
+  kbSubmit: ['投稿到機器人知識庫（一律等系統管理員核准才生效）：title 必填；內容三選一：chunks = [{ title, content }]（自己切好段，最推薦）/ text（整份文字，系統切段）/ fileBase64 ＋ fileName ＋ mimeType；audience = ["staff"]（員工助理，內部資料）或 ["cs","staff"]（對外客服也能用）；bigCategory、topic（先用 botKbList 看既有名稱沿用）、tags、notes、images', { title: '遠心鏡頭選型 FAQ', audience: ['staff'], bigCategory: '鏡頭', topic: '遠心鏡頭', chunks: [{ title: '倍率', content: '…' }, { title: '工作距離', content: '…' }] }],
+  kbSubChunks: ['看一份投稿切成哪些段、各段被客服引用過幾次：id（kbTrainInfo 的投稿編號）', { id: 15 }],
+  kbSubAdmin: ['投稿管理清單（BOT 設定權限）', {}],
+  kbSubReview: ['審核投稿：id、act = approve 通過 / on 重新啟用 / off 停用 / reject 退回（段落刪掉，note 寫原因）/ audience 改給誰用（帶 audience）。通過、啟用、改對象只有系統管理員', { id: 15, act: 'reject', note: '內容重複' }],
+  kbTrainCfgSave: ['投稿頁預設（BOT 設定權限）：codeDays、chunkSize、splitMode、bigCategory、allowAi、allowImages、defaultAudience（審核一律開啟，不能關）', { chunkSize: 500, defaultAudience: ['staff'] }],
+  kbSubDelete: ['整份刪除投稿（連段落與向量；只有系統管理員）：id', { id: 15 }],
+
+  // ---- API 金鑰、發文管理、案例分享 ----
+  apiKeyInfo: ['我的 API 金鑰狀態（末 4 碼、範圍、最後使用時間）、API 網址、帳號的 API 權限', {}],
+  apiKeyCreate: ['產生 / 換新我的 API 金鑰（只能登入網站操作）'],
+  apiKeyRevoke: ['停用 API 金鑰（只能登入網站操作）'],
+  apiCatalog: ['AI 第一步先呼叫：回傳呼叫說明（guide）與全部動作，每個有 desc（做什麼、參數怎麼填）、example（參數範例）、allowed（這把金鑰能不能用）、why（不能用的原因）。onlyAllowed = true 只回能用的', { onlyAllowed: true }],
+  apiAccessSave: ['系統管理員設定某個帳號的 API 權限（不開放 API 金鑰）'],
+  getApiLogs: ['API 紀錄：誰、什麼時間、用 API 做了什麼、帶了哪些資料、結果（系統管理員看全部帳號，其他人只看自己）：from / to（yyyy-MM-dd）、username、result（成功 / 失敗 / 被擋下）、level、keyword、limit', { from: '2026-12-01', limit: 100 }],
+  clearApiLogs: ['清除 API 紀錄（系統管理員；不開放 API 金鑰）'],
+  setApiLogKeep: ['API 紀錄最多保留幾筆（系統管理員；不開放 API 金鑰）'],
+  postGetAll: ['我的發文管理：網站按鈕、文章、共同設定', {}],
+  postBrief: ['寫文章前先呼叫：回傳 prompt（完整寫作指示：共同內容、結尾詞、SEO / GEO / AEO 規則、還沒內容的預計主題清單、回傳格式）', {}],
+  postSave: ['新增 / 修改一篇文章：post = { id（修改時帶）, topic, title, content, status（idea 主題 / draft 草稿 / scheduled 已排定，要 planAt "yyyy-MM-dd HH:mm"）, sites（網站按鈕 id 陣列）, keywords, metaTitle, metaDesc, slug, geoNotes, faq: [{ q, a }], notes }。API 不能設 posted', { post: { topic: 'FAU 光纖端面檢測', title: '…', content: '…', status: 'draft' } }],
+  postSaveMany: ['一次存多篇（最多 50）：posts = [post…]（格式同 postSave），每篇各自回報成功或失敗', { posts: [{ id: 12, title: '…', content: '…', status: 'scheduled', planAt: '2026-12-28 10:00', sites: [1] }] }],
+  postDelete: ['刪除自己的一篇：id', { id: 12 }],
+  postSiteSave: ['新增 / 修改發文網站按鈕：name、url、sort；修改時帶 id', { name: '公司部落格', url: 'https://blog.example.com/new', sort: 1 }],
+  postSiteDelete: ['刪除發文網站按鈕：id', { id: 2 }],
+  postCfgSave: ['發文共同設定：config = { common（每篇共同內容）, ending（結尾詞）, hashtags, seo, geo, aeo, ai }', { config: { ending: '更多資訊請洽鑫堡', hashtags: '#AOI #機器視覺' } }],
+  caseShareList: ['全部案例分享', {}],
+  caseShareSave: ['新增 / 修改案例：item = { title, caseId, industry, testObject, problem, solution, hardware, result, notes, status（ready 可整理進知識庫 / draft / skip） }；修改時帶 id', { item: { title: '金屬件反光刮傷', industry: '金屬加工', problem: '…', solution: '…', hardware: '5MP 相機＋同軸光', status: 'ready' } }],
+  caseShareDelete: ['刪除自己的案例（知識庫裡整理過的一起刪）：id', { id: 7 }],
+  caseShareUpload: ['案例附件：id、filename、mimeType、base64', { id: 7, filename: '樣品.jpg', mimeType: 'image/jpeg', base64: '/9j/4AAQ…' }],
+  caseShareToRag: ['把待整理的案例整理進知識庫（BOT 設定編輯權）：ids（空白 = 全部待整理）', { ids: [7] }],
+  caseShareCfgSave: ['案例整理設定：auto（每天自動整理）、useAi、audience', { auto: true, useAi: true, audience: ['staff'] }],
+};
+
+/** apiCatalog 回給 AI 的呼叫說明：AI 照這份就會用，不用使用者再解釋。 */
+var API_GUIDE = {
+  call: '一律 POST 到 API 網址，body 是 JSON 字串：{"action":"動作名稱","apiKey":"ak_…", …參數}。參數直接放同一層，不要包在 data 或 params 裡（除非該動作的範例就是這樣）。Content-Type 用 text/plain;charset=utf-8（避開 CORS 預檢）。Google 會先回 302 轉址，一定要跟著轉（curl -L；fetch、Python requests 預設會跟）。金鑰只能放 body 或網址參數 ?apiKey=，不能放 HTTP 標頭（Apps Script 讀不到）。',
+  response: 'HTTP 狀態永遠是 200，看 body 的 success：成功是 {"success":true, …資料欄位直接放在最外層}；失敗是 {"success":false,"message":"中文原因"}。',
+  example: '每個動作的 example 是參數範例（不含 action、apiKey），照著改值就能用；「（prospectQuery 的 Key）」這種括號文字代表要先用別的動作查出來的值。',
+  ids: 'rowIndex / RowIndex 是試算表列號（查詢結果每筆都有），修改、刪除時帶；開發名單用 Key；案件用 caseId；客服對話用 userId；其他多半用 id。',
+  formats: '日期 yyyy-MM-dd、時間 HH:mm、日期時間 yyyy-MM-dd HH:mm，台灣時間。陣列參數一定要傳 JSON 陣列。欄位名稱以範例與 desc 為準（fields 裡的欄位多半是英文大寫開頭，例如 Phone、NextFollowUpDate）。',
+  errors: '「🔐」開頭 = 這個帳號的 API 權限或金鑰範圍不夠；「權限不足」= 網站權限不夠；「這個動作不開放用 API 金鑰呼叫」= 只能本人登入網站做。遇到這三種就停下來回報使用者，不要換別的動作繞過。「系統忙碌中」= 有人在寫入，等幾秒重試。「API 呼叫太頻繁了」= 等一分鐘。',
+  limits: '每個帳號每分鐘 120 次、每小時 3,000 次；單次執行最多 6 分鐘，大量資料請分批（開發名單每批 2,000～3,000 筆）。每次呼叫約 1～5 秒。',
+  rules: '寫入前先查現況避免重複；刪除、寄信、大量修改先列出對象與數量給使用者確認；結果不確定時先查狀態再決定要不要重試；回報做了什麼、成功幾筆、失敗原因；個資不要整批貼出來；金鑰不要寫進任何回覆或檔案。',
+};
+
 /** 全部動作名稱（核心＋各模組）。 */
 function apiAllActions_() {
   var names = Object.keys(ROUTES);
@@ -17426,30 +17727,40 @@ function apiAllActions_() {
   return names;
 }
 
-/** 全部動作與權限清單（給 AI 看：哪些動作這個帳號可以用）。 */
+/**
+ * 全部動作與「這個帳號能不能用」＋每個動作的說明與參數範例（AI 開工前先呼叫這個，照 guide 與 example 就會用）。
+ * 帳號資料只讀一次（以前每個動作各讀一次 Users 分頁，要 30 秒左右）；判斷規則跟 doPost 一樣：
+ * 帳號狀態 → 綁定帳號權限時加網站權限 → 不開放 API 的動作 → 帳號 API 權限與金鑰範圍。
+ * onlyAllowed = true 只回這把金鑰能用的。
+ */
 function handleApiCatalog(body) {
   var me = body._user.username;
   var meRow = findUserRow_(me);
   var access = body._user.viaApi ? body._user.apiAccess : apiAccessOf_(meRow);
   var scope = body._user.viaApi ? body._user.apiScope : apiScopeOf_(meRow);
   var levelText = { r: '查看', w: '新增 / 修改', d: '刪除' };
+  var bound = apiBound_(access);
   var list = apiAllActions_().map(function (a) {
     var route = getRoute_(a);
     var perm = permFor_(a);
-    var allowed = true;
+    var why = '';
     if (route && route.auth) {
-      try {
-        if (apiBound_(access)) requirePermission_(a, { username: me });
-        else requireAccount_(a, { username: me });
-      } catch (e) {
-        allowed = false;
-      }
+      why = accountDenyReason_(a, meRow) || (bound ? permDenyReason_(a, meRow) : '');
     }
-    if (API_BLOCKED.indexOf(a) > -1) allowed = false;
-    if (allowed && route && route.auth && apiDeny_(a, access, scope)) allowed = false;
-    return { action: a, login: !!(route && route.auth), block: perm ? perm[0] : route && !route.auth ? '（不用登入，另有金鑰）' : 'admin', level: perm ? levelText[perm[1]] || perm[1] : '', apiBlocked: API_BLOCKED.indexOf(a) > -1, allowed: allowed };
+    if (!why && API_BLOCKED.indexOf(a) > -1) why = '這個動作不開放用 API 金鑰呼叫（只能本人登入網站操作）';
+    if (!why && route && !route.auth) why = '不用 API 金鑰（網站或其他金鑰專用）';
+    if (!why && route && route.auth) why = apiDeny_(a, access, scope);
+    var doc = API_DOC[a] || [];
+    var item = { action: a, desc: doc[0] || '', block: perm ? perm[0] : route && !route.auth ? '（不用登入，另有金鑰）' : 'admin', level: perm ? levelText[perm[1]] || perm[1] : '', allowed: !why };
+    if (doc[1]) item.example = doc[1];
+    if (why) item.why = why;
+    item.login = !!(route && route.auth);
+    item.apiBlocked = API_BLOCKED.indexOf(a) > -1;
+    return item;
   });
-  return { success: true, username: me, count: list.length, actions: list, blocked: API_BLOCKED, access: access, scope: scope, levels: API_LEVELS };
+  var all = list.length;
+  if (body.onlyAllowed === true) list = list.filter(function (x) { return x.allowed; });
+  return { success: true, username: me, guide: API_GUIDE, count: list.length, total: all, allowedCount: list.filter(function (x) { return x.allowed; }).length, actions: list, blocked: API_BLOCKED, access: access, scope: scope, levels: API_LEVELS };
 }
 
 /** 系統管理員設定某個帳號的 API 權限：access = { on, level, blocks, bind }；access = null 回到預設。關掉 = 已有的金鑰馬上不能用。 */

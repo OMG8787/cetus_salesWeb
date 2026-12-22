@@ -13,19 +13,24 @@ function renderApiList() {
   const box = document.getElementById('api-list');
   if (!apiAllowed) return;
   const q = (document.getElementById('api-q').value || '').trim().toLowerCase();
-  const list = (window.API_ACTIONS || []).filter((a) => apiAllowed.has(a.action) && (!q || [a.action, a.desc, a.block, a.params.join(' ')].join(' ').toLowerCase().includes(q)));
+  const list = (window.API_ACTIONS || []).filter((a) => apiAllowed.has(a.action) && (!q || [a.action, a.desc, a.block, a.params.join(' '), a.example ? JSON.stringify(a.example) : ''].join(' ').toLowerCase().includes(q)));
   let html = '';
   let group = '';
   list.forEach((a) => {
     if (a.group !== group) {
       if (group) html += '</tbody></table>';
       group = a.group;
-      html += `<div class="api-g">${apiEsc(group)}</div><table class="api-t"><thead><tr><th>動作</th><th>權限</th><th>參數</th><th>說明</th></tr></thead><tbody>`;
+      html += `<div class="api-g">${apiEsc(group)}</div><table class="api-t"><thead><tr><th>動作</th><th>權限</th><th>參數</th><th>說明</th><th>完整範例（照抄改值）</th></tr></thead><tbody>`;
     }
-    html += `<tr><td><code>${apiEsc(a.action)}</code></td><td>${apiEsc(a.block)}${a.level ? '・' + apiEsc(a.level) : ''}</td><td>${a.params.map((p) => '<code>' + apiEsc(p) + '</code>').join(' ') || '—'}</td><td>${apiEsc(a.desc)}</td></tr>`;
+    html += `<tr><td><code>${apiEsc(a.action)}</code></td><td>${apiEsc(a.block)}${a.level ? '・' + apiEsc(a.level) : ''}</td><td>${a.params.map((p) => '<code>' + apiEsc(p) + '</code>').join(' ') || '—'}</td><td>${apiEsc(a.desc)}</td><td>${a.example ? '<code class="api-ex">' + apiEsc(apiExample(a)) + '</code>' : '—'}</td></tr>`;
   });
   if (group) html += '</tbody></table>';
   box.innerHTML = html || '<span class="calc-hint">沒有符合的動作</span>';
+}
+
+/** 一個動作的完整請求範例：{"action":…,"apiKey":"ak_…", …參數範例} */
+function apiExample(a) {
+  return JSON.stringify(Object.assign({ action: a.action, apiKey: 'ak_你的金鑰' }, a.example || {}));
 }
 
 async function loadApiList() {
@@ -33,7 +38,7 @@ async function loadApiList() {
   // 動作說明檔登入後才載入（沒登入的訪客不會拿到整份清單）
   await new Promise((resolve) => {
     const s = document.createElement('script');
-    s.src = 'api-actions.js?v=20261217b';
+    s.src = 'api-actions.js?v=20261222a';
     s.onload = s.onerror = resolve;
     document.body.appendChild(s);
   });
@@ -47,6 +52,7 @@ async function loadApiList() {
   renderApiList();
   renderUiPicker();
   applyManualFilter();
+  renderTaskPrompts();
 }
 
 // ---- 簡易操作畫面（產生器在 api-ui.js）----
@@ -144,18 +150,34 @@ function uiCopyPrompt() {
   else msg.textContent = '瀏覽器不允許複製，請改用「下載 HTML 檔」';
 }
 
-/** 給 AI 的提示詞：網址從 config.js 與這頁的位置帶入，金鑰由使用者自己換。 */
-function aiPromptText() {
+/** 每段提示詞共用的開頭：網址、金鑰、怎麼呼叫、第一步呼叫 apiCatalog（照 desc 與 example 組參數，不用使用者再解釋） */
+function promptHeader() {
   const apiUrl = typeof API_URL !== 'undefined' ? API_URL : '（API 網址：請看 frontend/config.js 的 API_URL）';
   const docUrl = location.href.split('#')[0].split('?')[0];
-  return `你是我的工作助理，可以透過 API 操作鑫堡股份有限公司（CETUS SYSTEM CORPORATION）的 AOI 業務系統。請先讀 API 手冊頁 ${docUrl} ，再呼叫 apiCatalog 確認我的帳號能用哪些動作（回傳 allowed=true 的才能用），之後照我的指示操作。
+  return `你可以透過 HTTP API 操作鑫堡股份有限公司（CETUS SYSTEM CORPORATION）的「AOI 業務系統」（Google Apps Script＋Google 試算表）。
+- API 網址：${apiUrl}
+- 我的 API 金鑰：ak_（換成你自己的金鑰）
+- API 手冊（給人看的，可略過）：${docUrl}
 
-API 網址：${apiUrl}
-我的 API 金鑰：ak_（換成你自己的金鑰）
+怎麼呼叫：
+- POST 到 API 網址，Content-Type 用 text/plain;charset=utf-8，body 是 JSON：{"action":"動作名稱","apiKey":"金鑰", …參數}。參數直接放在同一層，不要包進 data 或 params。
+- 一定要跟隨 302 轉址（curl 加 -L；fetch、Python requests 預設會跟）。金鑰不能放 HTTP 標頭；如果你的工具只能把金鑰放網址，就用 API 網址?apiKey=金鑰。
+- 回應的 HTTP 狀態一律 200，看 success：成功是 {"success":true, …資料欄位直接在最外層}；失敗是 {"success":false,"message":"中文原因"}。
+- 日期 yyyy-MM-dd、時間 HH:mm，台灣時間。
 
-呼叫格式：一律 POST，body 是 JSON，帶 action、apiKey，其他參數放同一層；Content-Type: text/plain;charset=utf-8；要跟隨 302 轉址。回應一定有 success，失敗看 message。權限跟我的帳號走，遇到「權限不足」或「不開放 API 金鑰」就回報我，不要想辦法繞過。速度限制每分鐘 120 次、每小時 3,000 次。
+第一步（每次開工都先做）：
+呼叫 {"action":"apiCatalog","apiKey":"金鑰","onlyAllowed":true}，回傳：
+- guide：呼叫規則、各種編號（rowIndex / Key / caseId / userId）從哪裡來、錯誤怎麼處理。
+- actions：我能用的每個動作。desc = 做什麼、每個參數怎麼填；example = 參數範例（加上 action、apiKey 就能送）。
+之後只用這份清單裡的動作，參數名稱照 desc 與 example，不要自己猜；清單裡沒有的就是我的帳號不能用。
+測試連線：{"action":"getProfile","apiKey":"金鑰"} 回 success:true 就是通了。`;
+}
 
-常用動作（參數細節看手冊第 4、5 節與 apiCatalog）：
+/** 通用提示詞：開頭＋常用工作＋操作原則 */
+function aiPromptText() {
+  return `你是我的工作助理。${promptHeader()}
+
+常用工作與對應的動作（細節看 apiCatalog 的 desc 與 example）：
 ${promptActionLines()}
 
 操作原則：
@@ -191,8 +213,8 @@ function writeFirstRule() {
   return `寫入前先查現況${eg.length ? '（' + eg.join('、') + '）' : ''}，避免重複。`;
 }
 
-/** 操作原則：跟某些動作有關的那幾條，只在有開放時才列；編號重排 */
-function promptRules() {
+/** 操作原則：跟某些動作有關的那幾條，只在有開放時才列；編號重排。generalOnly = 只要通用的（依工作的提示詞已經各自寫了該工作的規則） */
+function promptRules(generalOnly) {
   const rules = [
     [null, writeFirstRule()],
     [null, '寄信、刪除、大量修改這類不可逆動作，先把對象與數量列給我確認；我確認過的固定流程照做，不用逐次問。'],
@@ -204,9 +226,98 @@ function promptRules() {
     [null, '我的 API 金鑰只用來呼叫上面的 API 網址，不要寫進檔案、程式碼、文章或任何回覆內容，也不要傳給其他服務。'],
   ];
   return rules
-    .filter(([acts]) => !acts || acts.some(apiShown))
+    .filter(([acts]) => !acts || (!generalOnly && acts.some(apiShown)))
     .map(([, text], i) => `${i + 1}. ${text}`)
     .join('\n');
+}
+
+// ---- 依工作複製的提示詞：每段都含共用開頭（promptHeader），只顯示帳號有開放的工作 ----
+const TASK_PROMPTS = [
+  {
+    id: 'prospect-import', title: '📥 整理資料匯入開發名單', need: ['prospectImportCheck', 'prospectImport'],
+    body: `你是我的開發名單整理助手。請把我給你的資料（Excel、文字、展覽名錄…）整理後匯入開發名單。
+步驟：
+1. 把資料整理成 rows：每家一筆 { Name（公司全名，必填）, TaxId, Address, Phone, Email, Website, Contact, Products, Category, Type（設備商 / 一般使用者，看不出來就不填）, Notes }。英文名公司不要自己翻成中文名，查不到中文名就用英文名。
+2. 先呼叫 prospectImportCheck（rows 同上，不會寫入），看哪些是新的、哪些已在名單、已是客戶或這批重複。
+3. 把「要新增幾家、哪些重複會略過」列給我確認；我說好再呼叫 prospectImport：source 必填（來源名稱，例如「2026 自動化展」）、tags 選填、rows 一次最多 3000 筆（太多就分批）。只會新增，已存在的只補空白欄位、不覆蓋。
+4. 回報：新增幾家、補資料幾家、略過幾家與原因。`,
+  },
+  {
+    id: 'prospect-mail', title: '✉️ 寄開發信', need: ['prospectQuery', 'prospectMailBulk'],
+    body: `你是我的開發信寄送助手。
+步驟：
+1. 用 prospectQuery 找出要寄的公司（例如 stages: ["未處理"]、has: "E" 有 Email、q 關鍵字），記下每家的 Key。每頁最多 100 筆，用 page 翻頁。
+2. 先呼叫 prospectMailBulk：keys = Key 陣列（一次最多 100 家）、attachKey: "auto"（依類型自動帶附件）、dryRun: true（只統計不寄）。
+3. 把統計（可寄幾家、已寄過、拒絕聯絡、沒信箱、沒有信件內容各幾家）列給我確認；我說可以再拿掉 dryRun 送一次真的寄。已寄過的不會重寄（除非 resend: true，要我同意）。
+4. 沒有信件內容的公司，用 prospectMailPreview（key、regen: true）讓系統的 AI 寫，或告訴我。
+5. 回報：寄出幾家、略過幾家與原因、今天剩下的額度。不要把收件人 Email 整批貼出來。`,
+  },
+  {
+    id: 'cs-bot', title: '🤖 客服機器人管理（看對話、接手、聯繫名單、補知識）', need: ['botConversations', 'botThread', 'botAlerts', 'botLeads'],
+    body: `你是我的客服助手，幫我管理公司的對外客服機器人（LINE 官方帳號與官網客服視窗會自動回答客人）。你不能扮成客人跟機器人對話，只能用下面的動作幫我管理：
+1. 看有哪些客人來問：botConversations（每位客人有 userId、來源、最後一句、是否小編接手中）；看某位客人的完整對話：botThread（userId）。
+2. 待回覆提醒：botAlerts（客人要找真人、留了聯繫資料、機器人答不出來）；我處理完才用 botAlertAck（type、id 照 botAlerts 回傳的）標記。
+3. 客人留下的聯繫資料：botLeads。整理時只講公司名稱、需求與筆數，不要把電話、Email 整批貼出來。
+4. 機器人現在看得到哪些資料：botCsPreview。
+5. 接手回覆網站訪客：botTakeover（機器人暫停回這位客人）→ botHumanReply（userId、text）→ 處理完 botResume 還給機器人。回覆內容一定先給我看過、我說可以才送；LINE 的客人不能用 botHumanReply，要提醒我去 LINE 官方帳號後台回。
+6. 機器人答不好、知識庫缺資料：整理成知識用 kbSubmit 投稿（audience: ["cs","staff"] 才是給對外客服用；價格、客戶資料等內部資訊只能給 ["staff"]），投稿要系統管理員核准才會生效。
+7. 不要用 botSaveSettings、botSaveAi、botSaveStaff、botPushNow、botKbSave、botKbDocSave、botKbSetAudience、botKbDelete 改機器人設定或直接改知識庫；需要改就告訴我要改什麼。
+每次回報：新的對話幾位、待回覆幾件（列出客人與問題摘要）、建議怎麼回。`,
+  },
+  {
+    id: 'kb', title: '📚 投稿知識到機器人知識庫（RAG）', need: ['kbSubmit'],
+    body: `你是我的知識庫整理助手，把我給你的資料投稿到公司機器人的知識庫。
+步驟：
+1. 先完整讀過資料（檔案先轉成文字，確認沒有亂碼或缺頁），讀懂再決定標題與切段，不要只看檔名就投。
+2. 有 botKbList 的話先呼叫，看現有的大分類（BigCategory）與主題（Topic），優先沿用既有名稱、一字不差；沒有合適的才新增，並先問我。
+3. 自己切好段：每段一個小標＋300～800 字內容，一段只講一件事。
+4. 呼叫 kbSubmit：title、bigCategory、topic、audience、chunks = [{ title, content }]。audience：內部資料（價格、客戶、內部流程）只給 ["staff"]；對外客服也能講的才給 ["cs","staff"]。
+5. 投稿一律要系統管理員核准才生效。核准後用 botAssist 問一次相關問題，確認有引用到；查不到就告訴我，不要為了測試把內部資料改成 cs。
+6. 回報：投了幾份、各切幾段、投稿編號。`,
+  },
+  {
+    id: 'posts', title: '📝 寫文章（發文管理）', need: ['postBrief', 'postSaveMany'],
+    body: `你是我的文章寫手。
+步驟：
+1. 呼叫 postBrief，拿到 prompt（完整寫作指示：共同內容、結尾詞、SEO / GEO / AEO 規則、還沒內容的預計主題清單、回傳格式）。
+2. 照 prompt 的規則，為預計主題寫文章。不寫實際產品型號，只寫規格範圍與選型方法；不編造客戶名稱、數據或價格；案例不是真實客戶時寫成應用情境。
+3. 寫好用 postSaveMany 一次傳回（posts 陣列，最多 50 篇）：帶 id = 更新那個預計主題；status 用 draft（草稿）或 scheduled（要 planAt "yyyy-MM-dd HH:mm"），不能設 posted。
+4. 回報：寫了幾篇、每篇標題、哪些失敗與原因。`,
+  },
+  {
+    id: 'agenda', title: '📅 今日工作與客戶追蹤', need: ['workAgenda'],
+    body: `你是我的業務助理。
+1. 呼叫 workAgenda（days: 0 = 今天與逾期；7 = 7 天內），整理成今天要做的事：要追蹤的開發名單、客戶、行程。
+2. 我告訴你聯絡結果時，幫我記下來：開發名單用 prospectLogAdd（key、method、content、nextFollowUp、stage）；客戶用 saveFollowUp（rowIndex、companyName、log、fields.NextFollowUpDate）。rowIndex 從 getCustomers 拿，companyName 要一字不差。
+3. 記錄前先把要寫的內容唸給我確認。回報：記了幾筆、下次追蹤日。`,
+  },
+  {
+    id: 'readonly', title: '🔎 只讀資料、做分析', need: [],
+    body: `請只用讀取類的動作（名稱是 get、search、query、list 開頭，或 desc 寫「查看」的）幫我查資料、做分析，不要新增、修改或刪除任何資料。
+我想知道：（寫下你的問題，例如：這個月新增了哪些開發名單、各來源各幾家；某產品的歷史報價）`,
+  },
+];
+
+function taskPromptText(t) {
+  return t.body + '\n\n' + promptHeader() + '\n\n共同原則：\n' + promptRules(true);
+}
+
+function renderTaskPrompts() {
+  const box = document.getElementById('task-prompts');
+  if (!box) return;
+  const list = TASK_PROMPTS.filter((t) => t.need.every(apiShown));
+  box.innerHTML = list.length
+    ? list.map((t) => `<details class="task-p"><summary>${apiEsc(t.title)}</summary><button type="button" onclick="copyTaskPrompt('${t.id}', this)">📋 複製這段</button> <span class="calc-hint"></span><pre class="doc-pre">${apiEsc(taskPromptText(t))}</pre></details>`).join('')
+    : '<div class="doc-note">你的 API 沒有開放這些工作用到的功能。</div>';
+}
+
+function copyTaskPrompt(id, btn) {
+  const t = TASK_PROMPTS.filter((x) => x.id === id)[0];
+  const msg = btn.nextElementSibling;
+  const text = taskPromptText(t);
+  const done = () => (msg.textContent = '已複製，貼給 AI 後記得把金鑰換成你自己的');
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => (msg.textContent = '瀏覽器不允許複製，請直接選取下面的文字複製'));
+  else msg.textContent = '瀏覽器不允許複製，請直接選取下面的文字複製';
 }
 
 /** 手冊裡標了 data-actions 的範例／章節：一個動作都沒開放就藏起來 */
@@ -244,10 +355,11 @@ function copyAiPrompt() {
 window.addEventListener('DOMContentLoaded', () => {
   document.getElementById('api-url').textContent = typeof API_URL !== 'undefined' ? API_URL : '（請看 frontend/config.js 的 API_URL）';
   document.getElementById('ai-prompt').textContent = aiPromptText();
+  renderTaskPrompts();
   if (initPublicPage()) loadApiList();
   else {
     document.getElementById('api-q').style.display = 'none';
     document.getElementById('api-list').innerHTML =
-      '<div class="doc-note">登入後才會列出，而且只列你的帳號能用的動作。<button onclick="location.href=\'index.html\'">登入</button><br />AI 不用看這份清單：拿到金鑰後呼叫 <code>apiCatalog</code> 就會得到它能用的全部動作與權限。</div>';
+      '<div class="doc-note">登入後才會列出，而且只列你的帳號能用的動作。<button onclick="location.href=\'index.html\'">登入</button><br />AI 不用看這份清單：拿到金鑰後呼叫 <code>apiCatalog</code>（加 <code>onlyAllowed: true</code>）就會得到它能用的全部動作、說明與參數範例。</div>';
   }
 });

@@ -319,3 +319,20 @@
 - 使用者貼 AntonyMuse 看到的 API 手冊：沒有「★ 簡易操作畫面」、提示詞沒過濾。查證：線上 api.html 與 9 個 js／css 跟 repo 逐檔相同（Pages 08:43 部署成功），是瀏覽器暫存的舊頁（Pages 快取 10 分鐘），Ctrl+F5 即可。
 - 用 AntonyMuse 的 76 個可用動作模擬新版提示詞：常用動作只剩 botAssist、kbSubmit、caseShareSave；但操作原則第 1 條仍寫 prospectImportCheck／dryRun → 已修 api.js（writeFirstRule，只舉有開放的例子），api.js 版本 20261221c。後端 52 檔全過。未 commit／push。
 - 觀察：AntonyMuse 網站權限沒有 BOT，但 API 可用 botSaveAi、botSaveSettings、botPushNow 等（代表新版 Code.gs 已部署、不綁定生效）；建議使用者縮小，等使用者決定。
+
+## 2026-12-22 API 說明改成 AI 拿到就會用（參考 FonegleWeb；未 commit；Code.gs 要重貼）
+- 使用者原話：「參考"D:\claude\FonegleWeb"的API說明，你的API說明很模糊，其他AI使用提是還要再次在AI中說明用法」。
+- 根因：AI 第一步呼叫的 apiCatalog 只回動作名稱與 allowed，沒有說明、參數範例、回傳格式；產生器抓參數只看處理函式本身，漏掉在輔助函式讀的（prospectQuery 只抓到 2 個，實際 16 個）。
+- 已做：
+  - Code.gs 新增 `API_DOC`（唯一來源，234 個動作的說明；204 個能用 API 的都有參數範例）與 `API_GUIDE`（呼叫、回應、編號、格式、錯誤、限制、原則）；`tools/api-desc.js` 內容搬進來後刪除。
+  - apiCatalog 回傳 guide、每個動作 desc／example／why（不能用的原因），新增 `onlyAllowed: true`；帳號資料只讀一次（權限判斷拆出純函式 `accountDenyReason_`／`permDenyReason_`，requireAccount_／requirePermission_ 行為與訊息不變），原本約 30 秒。
+  - `tools/api-doc-lib.js`：參數擷取會跟進把 body 傳下去的輔助函式（最多 3 層），gen-api-doc 與測試共用。
+  - API 手冊：通用提示詞改成「先呼叫 apiCatalog onlyAllowed，照 desc 與 example 組參數」；新增「★ 依工作複製的提示詞」7 段（匯入開發名單、寄開發信、客服機器人管理、知識庫投稿、寫文章、今日工作、唯讀分析，只顯示有開放的）；第 2 節補回應格式、測試連線、Python／JS call()；動作一覽加「完整範例」欄。api.js 20261222a、demo.js（api.html）20261222a、api-actions.js 20261222a。
+  - demo.js 假 apiCatalog 改成同格式；CLAUDE.md、README 改寫說明位置。
+- 驗證：新增 apps-script/tests/api-doc.test.js 27 項（每個動作有說明、能用 API 的有範例、範例參數名稱是程式會讀的、apiCatalog 的 allowed 跟實際呼叫一致、只讀幾次帳號資料、api-actions.js 已同步）；後端 53 檔、工具 2 檔全過；無頭 Chrome 示範模式：7 段工作提示詞、範例欄、204 個動作都正常。
+- 改到既有行為：①apiCatalog 回傳多了 desc／example／why／guide／total／allowedCount；②不用 API 金鑰的動作（login、bot、kbApi、claudeApi）在 apiCatalog 改成 allowed=false（原本 true，但本來就不能用 API 金鑰呼叫），手冊一覽不再列這 4 個；③簡易操作畫面沒有自訂欄位的動作，現在拿到完整參數（例如 calSaveEvent 多了標題、日期、地點）。
+- 沒驗到：線上（Code.gs 還沒重貼）實際呼叫 apiCatalog 的速度與內容；部署後用 claude 帳號金鑰實測。
+
+### 2026-12-22（續）線上實測（使用者已重貼 Code.gs 並部署）
+- claude 帳號金鑰：getProfile 成功（約 5.5 秒）；apiCatalog onlyAllowed 約 5 秒（改前約 30 秒），回 guide 8 項、能用 120 / 234 個動作，120 個都有 desc 與 example；不帶 onlyAllowed 回 234 個、114 個附 why。
+- 待辦：前端（api.html、api.js 等）還沒 commit / push，GitHub Pages 仍是舊版手冊。

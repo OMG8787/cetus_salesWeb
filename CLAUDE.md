@@ -16,7 +16,7 @@
 ## 新增功能怎麼接
 - 新頁面：新增 `frontend/<頁>.html` + `<頁>.js` → 用 `common.js` 的 callApi → `demo.js` 補假資料 → README 檔案結構登記；導覽列選單用 `py -3 tools/sync-nav.py` 同步到全部頁面。
 - 新後端動作：在 `Code.gs` 加 action → `apps-script/tests/` 補 `.test.js` → `setup()` 必須維持可重跑（idempotent）。
-- 新增／改後端動作後：`node tools/gen-api-doc.js` 重產 API 手冊的動作一覽（說明寫在 `tools/api-desc.js`）。
+- 新增／改後端動作後：在 `Code.gs` 的 `API_DOC` 寫說明＋參數範例（apiCatalog 會回給 AI），再跑 `node tools/gen-api-doc.js` 重產 API 手冊的動作一覽；`apps-script/tests/api-doc.test.js` 會擋漏寫、參數名稱寫錯、沒重產。
 - 機器人新工具：`linebot/src/` 實作 → `test/` 補測試；AI 只能提議寫入／刪除，由使用者確認後才寫。
 - 改核心先說明原因與影響：`Code.gs` 的權限／setup、`frontend/common.js`、`linebot/src/gas.ts`（被 22 檔引用）、`cs.ts`、`config.ts`。
 
