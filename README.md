@@ -56,6 +56,7 @@ frontend/
 ├── api.html / api.js        API 操作手冊（不用登入也能看，但沒登入不顯示導覽列、動作一覽只列帳號能用的；含「複製給 AI 的提示詞」；系統 ▾ → 🔌 API 手冊）
 ├── api-actions.js           API 動作一覽（自動產生：node tools/gen-api-doc.js，不要手動改）
 ├── api-ui.js                API 手冊的「簡易操作畫面」產生器（勾功能 → 單檔 HTML＋給 Muse 的提示詞；純函式，測試 apps-script/tests/api-ui.test.js）
+├── api-task-ui.js           API 手冊「依工作複製的提示詞」附帶的前端 UI（每個工作一筆：Muse 建 Space 的說明＋完整 HTML；目前只有「知識庫投稿」，之後逐一加）
 ├── filetext.js              瀏覽器讀檔成文字（txt/md/csv/html/pdf；Word 交給後端轉），BOT 設定與知識投稿共用
 ├── share.js                 分享對象選擇器（行事曆 / 工作清單 / 備忘錄共用）
 ├── cardpeople.js            名片依公司彙整（名片專區「依公司彙整」、客戶管理聯絡窗口、開發名單聯繫視窗共用）

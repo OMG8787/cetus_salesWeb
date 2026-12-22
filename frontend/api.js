@@ -150,26 +150,29 @@ function uiCopyPrompt() {
   else msg.textContent = '瀏覽器不允許複製，請改用「下載 HTML 檔」';
 }
 
-/** 每段提示詞共用的開頭：網址、金鑰、怎麼呼叫、第一步呼叫 apiCatalog（照 desc 與 example 組參數，不用使用者再解釋） */
-function promptHeader() {
+/**
+ * 每段提示詞共用的開頭：網址、金鑰、怎麼呼叫、第一步呼叫 apiCatalog（照 desc 與 example 組參數，不用使用者再解釋）。
+ * safeKey = true（有附前端 UI 的工作）：不叫使用者把金鑰貼進提示詞，改用 AI 的祕密儲存；失敗訊息、權限不足要原文回報。
+ */
+function promptHeader(safeKey) {
   const apiUrl = typeof API_URL !== 'undefined' ? API_URL : '（API 網址：請看 frontend/config.js 的 API_URL）';
   const docUrl = location.href.split('#')[0].split('?')[0];
   return `你可以透過 HTTP API 操作鑫堡股份有限公司（CETUS SYSTEM CORPORATION）的「AOI 業務系統」（Google Apps Script＋Google 試算表）。
 - API 網址：${apiUrl}
-- 我的 API 金鑰：ak_（換成你自己的金鑰）
+- 我的 API 金鑰：${safeKey ? '不要寫在這份提示詞、UI 程式碼、檔案或回覆裡，也不要叫我把真金鑰貼在聊天裡。請用你的祕密／安全儲存讓我輸入 ak_ 開頭的金鑰。' : 'ak_（換成你自己的金鑰）'}
 - API 手冊（給人看的，可略過）：${docUrl}
 
 怎麼呼叫：
 - POST 到 API 網址，Content-Type 用 text/plain;charset=utf-8，body 是 JSON：{"action":"動作名稱","apiKey":"金鑰", …參數}。參數直接放在同一層，不要包進 data 或 params。
 - 一定要跟隨 302 轉址（curl 加 -L；fetch、Python requests 預設會跟）。金鑰不能放 HTTP 標頭；如果你的工具只能把金鑰放網址，就用 API 網址?apiKey=金鑰。
-- 回應的 HTTP 狀態一律 200，看 success：成功是 {"success":true, …資料欄位直接在最外層}；失敗是 {"success":false,"message":"中文原因"}。
+- 回應的 HTTP 狀態一律 200，看 success：成功是 {"success":true, …資料欄位直接在最外層}；失敗是 {"success":false,"message":"中文原因"}${safeKey ? '，失敗時把 message 原文顯示給我' : ''}。
 - 日期 yyyy-MM-dd、時間 HH:mm，台灣時間。
 
 第一步（每次開工都先做）：
 呼叫 {"action":"apiCatalog","apiKey":"金鑰","onlyAllowed":true}，回傳：
 - guide：呼叫規則、各種編號（rowIndex / Key / caseId / userId）從哪裡來、錯誤怎麼處理。
 - actions：我能用的每個動作。desc = 做什麼、每個參數怎麼填；example = 參數範例（加上 action、apiKey 就能送）。
-之後只用這份清單裡的動作，參數名稱照 desc 與 example，不要自己猜；清單裡沒有的就是我的帳號不能用。
+之後只用這份清單裡的動作，參數名稱照 desc 與 example，不要自己猜；清單裡沒有的就是我的帳號不能用${safeKey ? '，遇到權限不足原文回報我、請我找系統管理員，不要繞過' : ''}。
 測試連線：{"action":"getProfile","apiKey":"金鑰"} 回 success:true 就是通了。`;
 }
 
@@ -265,12 +268,12 @@ const TASK_PROMPTS = [
 每次回報：新的對話幾位、待回覆幾件（列出客人與問題摘要）、建議怎麼回。`,
   },
   {
-    id: 'kb', title: '📚 投稿知識到機器人知識庫（RAG）', need: ['kbSubmit'],
+    id: 'kb', title: '📚 知識庫投稿＋AI 助理客服 RAG 投稿 UI', need: ['kbSubmit'],
     body: `你是我的知識庫整理助手，把我給你的資料投稿到公司機器人的知識庫。
 步驟：
 1. 先完整讀過資料（檔案先轉成文字，確認沒有亂碼或缺頁），讀懂再決定標題與切段，不要只看檔名就投。
 2. 有 botKbList 的話先呼叫，看現有的大分類（BigCategory）與主題（Topic），優先沿用既有名稱、一字不差；沒有合適的才新增，並先問我。
-3. 自己切好段：每段一個小標＋300～800 字內容，一段只講一件事。
+3. 自己切好段：每段一個小標＋300～800 字內容，一段只講一件事。這就是預設的 AI 拆／解析，不要預設 500 字切、100 字重疊。
 4. 呼叫 kbSubmit：title、bigCategory、topic、audience、chunks = [{ title, content }]。audience：內部資料（價格、客戶、內部流程）只給 ["staff"]；對外客服也能講的才給 ["cs","staff"]。
 5. 投稿一律要系統管理員核准才生效。核准後用 botAssist 問一次相關問題，確認有引用到；查不到就告訴我，不要為了測試把內部資料改成 cs。
 6. 回報：投了幾份、各切幾段、投稿編號。`,
@@ -298,8 +301,16 @@ const TASK_PROMPTS = [
   },
 ];
 
+/** 有前端 UI 的工作（api-task-ui.js 的 TASK_UI）：提示詞最後接「前端 UI」說明＋完整 HTML */
+function taskUi(t) {
+  return typeof TASK_UI !== 'undefined' ? TASK_UI[t.id] : null;
+}
+
 function taskPromptText(t) {
-  return t.body + '\n\n' + promptHeader() + '\n\n共同原則：\n' + promptRules(true);
+  const ui = taskUi(t);
+  let text = t.body + '\n\n' + promptHeader(!!ui) + '\n\n共同原則：\n' + promptRules(true);
+  if (ui) text += '\n\n' + ui.guide + '\n\n完整 UI 程式碼（單一 HTML 檔）\n' + ui.html;
+  return text;
 }
 
 function renderTaskPrompts() {
@@ -315,7 +326,7 @@ function copyTaskPrompt(id, btn) {
   const t = TASK_PROMPTS.filter((x) => x.id === id)[0];
   const msg = btn.nextElementSibling;
   const text = taskPromptText(t);
-  const done = () => (msg.textContent = '已複製，貼給 AI 後記得把金鑰換成你自己的');
+  const done = () => (msg.textContent = taskUi(t) ? '已複製，貼給 Muse；金鑰請用 Muse 的祕密儲存輸入，不要貼在聊天裡' : '已複製，貼給 AI 後記得把金鑰換成你自己的');
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => (msg.textContent = '瀏覽器不允許複製，請直接選取下面的文字複製'));
   else msg.textContent = '瀏覽器不允許複製，請直接選取下面的文字複製';
 }
