@@ -370,3 +370,8 @@
 - 做法：api-task-ui.js 的 TASK_UI 新增 `full` 寫法（完整全文原樣輸出，取代系統產生的提示詞），kb 改用 full；API 端點換成 `{{API_URL}}`，api.js 輸出時帶入 config.js 的 API_URL（唯一來源）。原本的 guide＋html 寫法保留給其他工作。單反引號包的程式碼改成 ``` 區塊，其餘逐字照貼（跳脫後與原文比對相同，97,230 字）。api-task-ui.js 20261222c、api.js 20261222d。
 - 驗證：node 載入 config／api-task-ui／api 實跑 taskPromptText：kb 輸出全文、網址已帶入；其他 6 段改前改後輸出相同。後端測試全過。沒驗到：瀏覽器實際畫面與複製按鈕。
 - 提醒使用者：全文裡 agentTaskMessage 寫死 Space slug「aizhu-li-ke-fu-rag-tou-gao-shang-chuan-cun-dang-ban」與 connector 路徑 custom.cetus-aoi，同事重建的 Space slug 會不同。
+
+## 2026-12-22 確認 Code.gs 已重貼
+- 使用者原話：「可是剛剛muse成功將圖片放上來了，為何」。
+- 查線上 apiCatalog：kbImageUpload 說明已是新版（寫明 images = [{ id, caption }]、存到「AOI機器人圖片」）→ Code.gs 已重貼部署。
+- 說明：圖片上傳功能（kbImageUpload／botKbImages_）本來就在線上，之前缺的只是說明文字；Muse 先前是自己摸索格式才卡住。
