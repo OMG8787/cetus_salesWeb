@@ -38,7 +38,7 @@ async function loadApiList() {
   // 動作說明檔登入後才載入（沒登入的訪客不會拿到整份清單）
   await new Promise((resolve) => {
     const s = document.createElement('script');
-    s.src = 'api-actions.js?v=20261222a';
+    s.src = 'api-actions.js?v=20261222b';
     s.onload = s.onerror = resolve;
     document.body.appendChild(s);
   });
@@ -248,7 +248,7 @@ const TASK_PROMPTS = [
 步驟：
 1. 用 prospectQuery 找出要寄的公司（例如 stages: ["未處理"]、has: "E" 有 Email、q 關鍵字），記下每家的 Key。每頁最多 100 筆，用 page 翻頁。
 2. 先呼叫 prospectMailBulk：keys = Key 陣列（一次最多 100 家）、attachKey: "auto"（依類型自動帶附件）、dryRun: true（只統計不寄）。
-3. 把統計（可寄幾家、已寄過、拒絕聯絡、沒信箱、沒有信件內容各幾家）列給我確認；我說可以再拿掉 dryRun 送一次真的寄。已寄過的不會重寄（除非 resend: true，要我同意）。
+3. 把統計（可寄幾家、已寄過、拒絕聯絡、沒信箱、沒有信件內容各幾家）列給我確認；我說可以再拿掉 dryRun 送一次真的寄。已寄過的不會重寄（除非 resend: true，要我同意）；第二階段重寄（resend: true）只會寄給開發狀態還是「開發中」的，已聯絡、有興趣、無意願等一律略過（統計裡的 moved）。
 4. 沒有信件內容的公司，用 prospectMailPreview（key、regen: true）讓系統的 AI 寫，或告訴我。
 5. 回報：寄出幾家、略過幾家與原因、今天剩下的額度。不要把收件人 Email 整批貼出來。`,
   },

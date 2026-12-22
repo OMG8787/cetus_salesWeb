@@ -220,7 +220,16 @@ const yi = find('批次乙');
 call('handleProspectUpdate', { key: yi.Key, row: yi.RowIndex, fields: { Stage: '有興趣' } });
 ctx.CacheService.getScriptCache().remove('psmail:' + yi.Key);
 r = call('handleProspectMailBulk', { keys: [yi.Key], attachKey: 'none', resend: true });
-ok(r.results[0].status === 'ok' && find('批次乙').Stage === '有興趣', '已經是「有興趣」的再寄信 → 狀態不往回改');
+ok(r.results[0].status === 'moved' && find('批次乙').Stage === '有興趣', '第二階段重寄：狀態已往後（有興趣）→ 略過、狀態不變');
+ok(call('handleProspectMailBulk', { keys: [yi.Key], dryRun: true, resend: true }).count.moved === 1, '重寄預覽：狀態已往後的算在 moved');
+for (const st of ['已聯絡', '無意願']) {
+  call('handleProspectUpdate', { key: yi.Key, row: find('批次乙').RowIndex, fields: { Stage: st } });
+  ok(call('handleProspectMailBulk', { keys: [yi.Key], dryRun: true, resend: true }).count.moved === 1, '重寄：' + st + ' 也略過');
+}
+call('handleProspectUpdate', { key: yi.Key, row: find('批次乙').RowIndex, fields: { Stage: '開發中' } });
+r = call('handleProspectMailBulk', { keys: [yi.Key], attachKey: 'none', resend: true });
+ok(r.results[0].status === 'ok', '第二階段重寄：還在「開發中」（寄過沒回）的照寄');
+ok(call('handleProspectMailBulk', { keys: [yi.Key], dryRun: true }).count.sent === 1, '沒選重寄：寄過的照舊略過');
 ctx.CacheService.getScriptCache().remove('psmail:' + yi.Key);
 sendFail = true;
 r = call('handleProspectMailBulk', { keys: [find('批次乙').Key], attachKey: 'none', resend: true });

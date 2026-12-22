@@ -492,7 +492,7 @@ function renderBulk() {
     return;
   }
   // 勾選變動會重畫這一列：先記下已經選好的動作與選項，重畫後放回去
-  const keep = ['ps-bulk-action', 'ps-bulk-stage', 'ps-bulk-type', 'ps-bulk-attach', 'ps-bulk-tag', 'ps-bulk-rw-tpl', 'ps-bulk-rw-extra'].map((id) => [id, (document.getElementById(id) || {}).value]);
+  const keep = ['ps-bulk-action', 'ps-bulk-stage', 'ps-bulk-type', 'ps-bulk-round', 'ps-bulk-attach', 'ps-bulk-tag', 'ps-bulk-rw-tpl', 'ps-bulk-rw-extra'].map((id) => [id, (document.getElementById(id) || {}).value]);
   const canAll = !selectAllMatching && data.total > data.rows.length && data.rows.length > 0 && data.rows.every((r) => selected.has(r.Key));
   el.style.display = '';
   el.innerHTML = `<span>已選 <b>${n.toLocaleString()}</b> 筆${selectAllMatching ? '（符合目前條件的全部）' : ''}</span>
@@ -535,6 +535,7 @@ function onBulkAction() {
   else if (act === 'tagadd' || act === 'tagdel') extra.innerHTML = `<input id="ps-bulk-tag" list="ps-tag-list" maxlength="60" placeholder="${act === 'tagadd' ? '分類名稱，多個用逗號分開' : '要移除的分類'}" style="width:200px;display:inline-block;margin:0;" /><datalist id="ps-tag-list">${((data.facets && data.facets.tag) || []).filter((x) => x.v !== '（未分類）').map((x) => `<option value="${e(x.v)}">`).join('')}</datalist>`;
   else if (act === 'mail')
     extra.innerHTML =
+      '<select id="ps-bulk-round" title="寄第幾次"><option value="first">第一次寄（已寄過的略過）</option><option value="resend">第二階段重寄（寄過、狀態還是「開發中」的）</option></select> ' +
       '<select id="ps-bulk-attach" title="附件"><option value="auto">附件：依每家類型自動選</option><option value="equip">附件：設備商推 AOI</option><option value="user">附件：一般客戶 AOI</option><option value="supplier">附件：供應廠商</option><option value="motion">附件：運動控制客戶</option><option value="none">不附檔案</option></select>';
   else if (act === 'rewrite')
     extra.innerHTML =
@@ -624,7 +625,7 @@ async function bulkRewrite() {
 
 const PS_MAIL_BULK_CHUNK = 20;
 const PS_MAIL_BULK_LIMIT = 500;
-const PS_MAIL_SKIP = { hidden: '隱藏名單', optout: '拒絕聯絡', noemail: '沒有 Email', nodraft: '還沒有開發信草稿', sent: '已經寄過', notfound: '找不到（可能已被刪除）' };
+const PS_MAIL_SKIP = { hidden: '隱藏名單', optout: '拒絕聯絡', noemail: '沒有 Email', nodraft: '還沒有開發信草稿', sent: '已經寄過', moved: '開發狀態已經往後（已聯絡、有興趣、無意願…）', notfound: '找不到（可能已被刪除）' };
 
 /** 批次寄信：每家寄出名單上存好的開發信（主旨 / 內容）；先統計再確認，分批送、顯示進度。 */
 async function bulkMail() {
@@ -633,6 +634,7 @@ async function bulkMail() {
   if (!keys.length) return;
   if (keys.length > PS_MAIL_BULK_LIMIT) return alert('批次寄信一次最多 ' + PS_MAIL_BULK_LIMIT + ' 家，請減少勾選');
   const attachKey = document.getElementById('ps-bulk-attach').value;
+  const resend = (document.getElementById('ps-bulk-round') || {}).value === 'resend';
   const msg = document.getElementById('ps-bulk-msg');
   const runBtn = document.getElementById('ps-bulk-run');
   runBtn.disabled = true;
@@ -640,7 +642,7 @@ async function bulkMail() {
   const count = { ok: 0 };
   let quota = -1;
   for (let i = 0; i < keys.length; i += 100) {
-    const r = await callApi('prospectMailBulk', { keys: keys.slice(i, i + 100), dryRun: true });
+    const r = await callApi('prospectMailBulk', { keys: keys.slice(i, i + 100), dryRun: true, resend });
     if (!r || !r.success) {
       runBtn.disabled = false;
       msg.textContent = '';
@@ -655,7 +657,7 @@ async function bulkMail() {
   if (!count.ok) return alert('勾選的公司都不能寄：\n' + skips.join('\n'));
   const quotaLine = quota >= 0 ? `\n今天剩下的寄信額度：${quota} 封${quota < count.ok ? `（不夠，只會寄出前 ${quota} 家）` : ''}` : '';
   const attachText = document.getElementById('ps-bulk-attach').selectedOptions[0].textContent;
-  if (!confirm(`確定寄出 ${count.ok} 封開發信？\n每家寄出名單上存好的主旨與內容，寄給這家所有聯絡人的信箱（一封）；${attachText}${skips.length ? '\n\n' + skips.join('\n') : ''}${quotaLine}\n\n寄出後無法收回。`)) return;
+  if (!confirm(`${resend ? '【第二階段重寄】只寄給寄過、開發狀態還是「開發中」的（回過信的請先手動改狀態）。\n' : ''}確定寄出 ${count.ok} 封開發信？\n每家寄出名單上存好的主旨與內容，寄給這家所有聯絡人的信箱（一封）；${attachText}${skips.length ? '\n\n' + skips.join('\n') : ''}${quotaLine}\n\n寄出後無法收回。`)) return;
 
   let queue = keys.slice();
   const done = { ok: 0, fail: [], quota: false };
@@ -664,7 +666,7 @@ async function bulkMail() {
     const batch = queue.slice(0, PS_MAIL_BULK_CHUNK);
     queue = queue.slice(PS_MAIL_BULK_CHUNK);
     msg.textContent = `寄信中… 已寄 ${done.ok} / ${count.ok}`;
-    const r = await callApi('prospectMailBulk', { keys: batch, attachKey }, { silent: true });
+    const r = await callApi('prospectMailBulk', { keys: batch, attachKey, resend }, { silent: true });
     if (!r || !r.success) {
       done.fail.push('（這一批 ' + batch.length + ' 家）' + ((r && r.message) || '連線失敗'));
       continue;
