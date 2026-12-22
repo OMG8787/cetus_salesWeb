@@ -8,7 +8,10 @@ const TASK_UI = {
   // 知識庫投稿：2026-12-22 使用者給的 Muse 版（上傳存檔＋按送出自動投稿 Space）
   kb: {
     full: `鑫堡 AOI 業務系統＋AI 助理客服 RAG 投稿畫面（最新版）
-你接手的是鑫堡股份有限公司（CETUS SYSTEM CORPORATION）AOI 業務系統的 AI 助理客服 RAG 知識庫投稿工作。請照下面規則操作，並用附帶的程式碼重建同一個投稿 Space（上傳存檔＋按送出自動投稿版）。這份交接不含任何真 API 金鑰，也不含任何投稿文件內容。
+你接手的是鑫堡股份有限公司（CETUS SYSTEM CORPORATION）AOI 業務系統的 AI 助理客服 RAG 知識庫投稿工作。請照下面規則操作，並用附帶的程式碼自己建立一個新的投稿 Space（上傳存檔＋按送出自動投稿版），這個 Space 只屬於這位同事。這份交接不含任何真 API 金鑰，也不含任何投稿文件內容。
+0. 這個 Space 是你個人的（最先遵守）
+請你（這位同事的 Muse）自己建立一個全新的 Space，不要開啟、加入或複製別人已經建好的 Space。每位同事用自己的 Muse 建立自己的 Space，用自己的 API 金鑰與自己的 connector。每個人的 Muse 與 Space 互相獨立、互不認識：不可讀取、呼叫、連結或分享其他人的 Space、connector 或投稿資料；和公司系統溝通只能透過下面的 API。
+下面程式裡 agentTaskMessage 的 Space slug 寫成「【換成你自己 Space 的 slug】」，connector 名稱 custom.cetus-aoi 只是範例：建好 Space 後，一律換成你自己這個 Space 的 slug 與你自己 connector 的名稱，不可沿用別人的。
 1. 金鑰與連接（最重要）
 每位同事用自己的 API 金鑰（格式像 ak_ 開頭的占位說明，這裡不放真金鑰），經 Muse 安全儲存／安全連結輸入，不要共用別人的金鑰、不要把金鑰貼在聊天、不要寫進任何檔案、程式碼、文章或回覆，也不要傳到公司 API 網址以外的服務。
 API 手冊：https://omg8787.github.io/cetus_salesWeb/api.html
@@ -1716,7 +1719,7 @@ function agentTaskMessage(
   allowDuplicate: boolean,
 ): string {
   return [
-    \`自動處理一筆 AI 助理客服 RAG 投稿：Space slug「aizhu-li-ke-fu-rag-tou-gao-shang-chuan-cun-dang-ban」，投稿 id=\${submissionId}（第 \${attempt} 次自動處理）。使用者已在畫面按下送出並確認，不需要再到聊天詢問使用者，直接照下面步驟完成，並把結果回填到畫面清單。\`,
+    \`自動處理一筆 AI 助理客服 RAG 投稿：Space slug「【換成你自己 Space 的 slug】」，投稿 id=\${submissionId}（第 \${attempt} 次自動處理）。使用者已在畫面按下送出並確認，不需要再到聊天詢問使用者，直接照下面步驟完成，並把結果回填到畫面清單。\`,
     \`\`,
     \`allowDuplicate=\${allowDuplicate}（啟動當下的值；以步驟 1 getSubmission 回傳的 allowDuplicate 為準）。allowDuplicate=true 代表使用者已明確確認「明知重複，照原樣再投一次」：即使知識庫已有同名或高度相似的既有投稿，也不要因重複停下，照原欄位（title／bigCategory／topic／audience／notes／tags／附圖全照原樣）投稿。allowDuplicate=false 時維持重複檢查：發現同名或高度相似既有投稿就停下、不要投稿，標記 failed 並在 resultNote 說明疑似重複的既有標題，請使用者確認。\`,
     \`\`,

@@ -375,3 +375,9 @@
 - 使用者原話：「可是剛剛muse成功將圖片放上來了，為何」。
 - 查線上 apiCatalog：kbImageUpload 說明已是新版（寫明 images = [{ id, caption }]、存到「AOI機器人圖片」）→ Code.gs 已重貼部署。
 - 說明：圖片上傳功能（kbImageUpload／botKbImages_）本來就在線上，之前缺的只是說明文字；Muse 先前是自己摸索格式才卡住。
+
+## 2026-12-22 投稿 Space 改成每人自己建（互不相通）
+- 使用者原話：「我希望每個muse彼此不認識，他們都碰不到，他們對話窗口只有API直接去系統溝通」「所以這個Space應該是個人的」「提示詞中需要讓他自己建立」。
+- 已改 api-task-ui.js 的 kb 全文：開頭改成「自己建立一個新的投稿 Space，只屬於這位同事」；新增「0. 這個 Space 是你個人的」：不開啟／加入／複製別人的 Space、各用自己的金鑰與 connector、不碰別人的 Space／connector／投稿、只透過 API 和系統溝通；程式裡寫死的 Space slug 換成「【換成你自己 Space 的 slug】」，connector 名稱 custom.cetus-aoi 註明是範例要換。api.html 版本 20261222e。
+- 驗證：載入 config＋api-task-ui 實跑，全文含 API 網址、沒有舊 slug；後端測試 53 檔全過。沒驗到：同事的 Muse 實際照新提示詞建 Space。
+- 使用者自己現有的 Space 不受影響（不用重建）。
