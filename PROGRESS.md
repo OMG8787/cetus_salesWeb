@@ -419,3 +419,15 @@
 - 狀態：已提交推送；**等使用者重貼 Code.gs**（botCsTest）。重貼後可用 apiCatalog 確認有 botCsTest，再實際問一次外部客服。
 - 知識庫投稿提示詞目前 1.0.2 版；之後每改一次全文最後一碼加 1，並在 api-task-ui.js kb 上方註解記一行。
 - 等使用者決定的 5 件事同上一節（其他 6 段 Muse 畫面、AntonyMuse 權限、botKbList 查重露出全文、10 個大檔重整、API 權限欄顯示實際範圍／calc.js 黑角／Duet 選項 A）。
+
+## 2026-12-23 投稿收據碼＋kbSubStatus 查審核結果（提示詞 1.0.3）
+- 使用者原話：「因為知識庫從API過來需要審核，但是muse那端還是會顯示未審核，我應該要增加一個查詢回復，每個文件都有帶一個隨機馬，然後muse可以打API詢問該隨機馬是否已經審查過這樣」
+- 後端（Code.gs）：`KbSubmissions` 加 `Receipt` 欄（`KS-` + 12 碼大寫十六進位，隨機不重複）；`ktEnsure_` 改成版本號 `KT_SCHEMA_VER = '2'`，舊投稿第一次用到時補收據碼；`kbSubmit` 回傳 `receipt`、`reviewed`；新動作 `kbSubStatus`（['*','r']、可用 API 金鑰）帶 `receipt` 或 `receipts`（≤50）回 status / statusText / reviewed / approved / reviewedAt / note。只查得到自己的（有 BOT 設定權限查得到全部；查看角色也有 BOT 查看權）；別人的與不存在的同一句 found=false。
+- `kbApi`（kt_ 投稿金鑰）照使用者 12-16 規定維持只能新增，沒有加查詢；查詢要用個人 API 金鑰（Muse 就是用這把）。
+- 前端：train.js「我的投稿」與投稿管理列表顯示收據碼（train.js?v=20261223a）；demo.js 補 kbSubStatus 與示範收據碼；api-task-ui.js 提示詞 1.0.3 加第 9 節「同步審核狀態」（api-task-ui.js?v=20261223b）；API 手冊重產（236 個動作）；manual.html、README 補說明。
+- 驗證：新增 `apps-script/tests/kb-sub-status.test.js` 15 項；後端全套 55 檔、tools 2 檔全過；無頭 Chrome 示範模式投稿頁看得到收據碼、API 手冊顯示 1.0.3 版。未驗證：線上（要重貼 Code.gs）、同事 Muse 照第 9 節加出同步功能。
+
+## 下次接手（2026-12-23 晚交接）
+- 狀態：已提交推送；**等使用者重貼 Code.gs**（botCsTest＋kbSubStatus 都要）。重貼後用 apiCatalog 確認兩個動作都在，再實際問一次外部客服、查一次收據碼。
+- 知識庫投稿提示詞目前 1.0.3 版；下次改全文是 1.0.4。
+- 等使用者決定的 5 件事同上一節。

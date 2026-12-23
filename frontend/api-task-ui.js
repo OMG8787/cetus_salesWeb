@@ -9,8 +9,9 @@ const TASK_UI = {
   // 版號在全文第一行「（x.y.z 版）」：每次改這份全文就把最後一碼加 1（1.0.1 → 1.0.2），使用者靠版號對照 Muse 拿到的是哪一版。
   //   1.0.1（2026-12-22）：Space 改成每位同事自己建、互不相通；寫死的 Space slug 換成提醒；補先建立自己的 connector 與 helper。
 //   1.0.2（2026-12-23）：加「🧪 測試」分頁（第 8 節）：內部助理 botAssist、外部客服 botCsTest 測試問答＋kbTrainInfo 看核准狀態。
+//   1.0.3（2026-12-23）：kbSubmit 回傳收據碼 receipt，加第 9 節「同步審核狀態」：用 kbSubStatus 查收據碼，Space 的狀態跟著系統管理員的審核結果更新。
   kb: {
-    full: `鑫堡 AOI 業務系統＋AI 助理客服 RAG 投稿畫面（1.0.2 版）
+    full: `鑫堡 AOI 業務系統＋AI 助理客服 RAG 投稿畫面（1.0.3 版）
 你接手的是鑫堡股份有限公司（CETUS SYSTEM CORPORATION）AOI 業務系統的 AI 助理客服 RAG 知識庫投稿工作。請照下面規則操作，並用附帶的程式碼自己建立一個新的投稿 Space（上傳存檔＋按送出自動投稿版），這個 Space 只屬於這位同事。這份交接不含任何真 API 金鑰，也不含任何投稿文件內容。
 0. 這個 Space 是你個人的（最先遵守）
 請你（這位同事的 Muse）自己建立一個全新的 Space，不要開啟、加入或複製別人已經建好的 Space。每位同事用自己的 Muse 建立自己的 Space，用自己的 API 金鑰與自己的 connector。每個人的 Muse 與 Space 互相獨立、互不認識：不可讀取、呼叫、連結或分享其他人的 Space、connector 或投稿資料；和公司系統溝通只能透過下面的 API。
@@ -24,7 +25,7 @@ API 端點（Apps Script）：{{API_URL}}
 速度限制：每分鐘 120 次、每小時 3,000 次。遇到速率限制先停，不要連續重試。
 2. 先驗證權限，再做事
 第一次接手或換金鑰後，先依序驗證，不要直接投稿：
-apiCatalog（onlyAllowed: true）：確認 kbSubmit、botKbList、botAssist、kbImageUpload 都是 allowed=true（測試分頁另外用 botCsTest、kbTrainInfo，沒有的話測試分頁對應功能顯示「沒有權限」即可，不影響投稿），並照回傳的 desc／example 確認 chunks、audience、bigCategory、topic、tags、notes、images 等參數格式。格式不清楚就停下來問使用者或查手冊，不要猜參數。
+apiCatalog（onlyAllowed: true）：確認 kbSubmit、botKbList、botAssist、kbImageUpload 都是 allowed=true（測試分頁另外用 botCsTest、kbTrainInfo，同步審核狀態用 kbSubStatus，沒有的話測試分頁對應功能顯示「沒有權限」即可，不影響投稿），並照回傳的 desc／example 確認 chunks、audience、bigCategory、topic、tags、notes、images 等參數格式。格式不清楚就停下來問使用者或查手冊，不要猜參數。
 getProfile：確認這把金鑰對應的身分與權限範圍。
 botKbList：看現有大分類、主題與既有投稿清單（同時用來查重複）。
 權限不足或「不開放 API 金鑰」時照實回報、請使用者找系統管理員，不要繞過、不要換方式硬闖。
@@ -43,7 +44,7 @@ RAG 投稿（kbSubmit）前完整讀過內容、確認無亂碼缺頁，讀懂�
 audience 預設只給 ["staff"]（小助手：員工 LINE、網站右下角）。只有使用者明確勾選對外客服才加 "cs"，且送出前再檢查內容：含價格、客戶資料或內部資訊就停止投稿並回報，不要把內部資訊改成對外可見。
 關鍵字與備註：畫面的「關鍵字」（空白分隔）對應 kbSubmit 的 tags 帶入；「備註」對應 notes 一併帶入，不要默默丟掉。已知限制：notes 後端清單（botKbList）可能不顯示，查不到不代表沒送進去；tags／notes 實際格式以 apiCatalog 回傳的 desc／example 為準。
 附圖（若有，最多 6 張）：先逐張呼叫 kbImageUpload 上傳附圖原檔，取得每張圖的檔案代號，再依 apiCatalog 中 images 的 desc／example 把代號與每張說明對應帶入 kbSubmit 的 images。不要猜 images 格式，也不要默默丟掉附圖；上傳或格式有問題就停下回報。
-kbSubmit 只呼叫一次，title／bigCategory／topic／audience／chunks／tags／notes／images 全照使用者原欄位。成功後記錄投稿編號並回報切了幾段。失敗或逾時：先唯讀查狀態（botKbList 查同名標題）確認是否其實已投稿成功，避免重複投稿；確定未投稿且是暫時性錯誤（例如速率限制）才可重試一次；確定失敗就原文記錄 API 的 message 並回報。
+kbSubmit 只呼叫一次，title／bigCategory／topic／audience／chunks／tags／notes／images 全照使用者原欄位。成功後記錄投稿編號（id）與收據碼（receipt，KS- 開頭）並回報切了幾段；之後用收據碼查審核結果（第 9 節）。失敗或逾時：先唯讀查狀態（botKbList 查同名標題）確認是否其實已投稿成功，避免重複投稿；確定未投稿且是暫時性錯誤（例如速率限制）才可重試一次；確定失敗就原文記錄 API 的 message 並回報。
 投稿成功不等於查得到：需要等管理員同意，該文件才會正式進入資料庫；管理員同意前 AI 助理客服查不到，屬正常。核准後用 botAssist 驗證有引用（請它附資料來源），對外的投稿再用 botCsTest 測外部客服；查不到就回報，不要為了驗證把 audience 改成 cs。使用者也可以自己在第 8 節的「🧪 測試」分頁測。
 5. 現有分類與主題（投稿前仍要以 botKbList 現況為準）
 大分類：公司資訊、產品選擇詢問、機械運動控制類別、光源挑選、量測相關設備。
@@ -75,6 +76,14 @@ kbSubmit 只呼叫一次，title／bigCategory／topic／audience／chunks／tag
 運作方式比照自動投稿（第 6 節）：Space 不自己呼叫公司 API、畫面與資料庫都不放金鑰。按送出時用 server action 存一筆測試問題（對象 assist 或 cs、問題、status=pending），立即 spawn 一個 Muse agent 任務，任務訊息只帶 Space slug 與這筆測試的 id；任務取出問題、呼叫 botAssist 或 botCsTest，把 reply、choices、handoff，或失敗時 API 的 message 原文，用另一個 server action 回填（status=answered 或 failed）。畫面在有 pending 時每 3～5 秒 polling 更新。「重新整理核准狀態」也一樣：存一筆請求、spawn 任務呼叫 kbTrainInfo、回填清單。防重複比照第 6 節的 claim，連點不重複呼叫。
 測試規則：只問、不寫。botAssist 回傳要求確認（pending）時，不送 confirm、不代使用者同意，畫面顯示「助理提議寫入資料，測試分頁不執行；要寫入請到 LINE 或網站智能助理自己操作」。不可為了讓外部客服答得出來而改 audience、重投或改內容；答不出來就照實顯示，讓使用者判斷。失敗（例如「網站智能助理沒有開放」「對外客服還沒連線」）就原文顯示，提醒使用者找系統管理員，不要換方式硬闖。測試問答只存在這個 Space、只給本人看，不要抄到聊天或外部服務。
 加完分頁後重新產生 handoff.ts，讓「給下一個 Muse 的複製區」包含測試分頁的程式碼。
+9. 同步審核狀態：用收據碼查有沒有被核准（1.0.3 版新增）
+投稿送到系統後一律要系統管理員核准才生效，但 Space 原本只記到「submitted（已投稿待管理員核准）」，系統那邊核准或退回了，Space 也不會知道。從這一版起 kbSubmit 成功時多回傳 receipt（收據碼，例如 KS-1A2B3C4D5E6F），每份投稿一組、不會重複，用它問 kbSubStatus 就知道審核結果。下面附帶的程式碼還沒有這個功能，請你在這位同事的 Space 加上：
+資料：submissions 加欄位 receipt（收據碼）、reviewStatus（系統的 status：pending／active／rejected／off／deleted／error）、reviewStatusText、reviewNote（退回或失敗原因）、reviewedAt、reviewCheckedAt（最後查詢時間）。markSubmissionSubmitted 加一個 receipt 參數，agentTaskMessage 第 9 步改成「submissionNo 填 API 回傳的 id、receipt 填 API 回傳的 receipt」。收據碼只是查詢用的代號，不是金鑰，可以存在 Space 資料庫與顯示在畫面；只有投稿人本人查得到，猜到別人的也查不到。
+查詢：呼叫 kbSubStatus，帶 receipts（收據碼陣列，一次最多 50 組；只有一組也可以帶 receipt）。回傳 items，每組有 found、status、statusText、reviewed（系統管理員處理過了）、approved（生效中，機器人查得到）、reviewedAt、note（退回原因）。found=false 代表查不到或不是自己的投稿：照實顯示「查無收據碼」，不要重投、不要猜。
+回填規則：approved=true → Space 狀態改成 completed，顯示「已核准，機器人查得到」；status=rejected → 顯示「已退回」與 note 原因（不要自動重投，讓使用者決定修改後重投）；status=off／deleted → 顯示「系統已停用／已刪除」；reviewed=false → 維持 submitted，顯示「待系統管理員核准」。每次查詢都更新 reviewCheckedAt。
+觸發時機：投稿清單上方加「同步審核狀態」按鈕；打開畫面時，若有 submitted 而且還沒核准、reviewCheckedAt 超過 10 分鐘的，也自動同步一次。運作方式比照第 6、8 節：存一筆同步請求、spawn 一個 Muse agent 任務，任務只帶 Space slug 與請求 id，用 custom.cetus-aoi helper 呼叫 kbSubStatus，結果用 server action 回填；同一時間只跑一個同步任務（claim 防重複），失敗原文顯示 API 的 message。不要每幾秒一直打 API：同步請求本身只在按按鈕或開畫面時送，畫面 polling 只讀 Space 自己的資料庫。
+1.0.3 之前送出的投稿沒有收據碼：同步時先呼叫一次 kbTrainInfo，用投稿編號（submissionNo 對 submissions 的 id）找到它的 receipt 補進資料庫，之後就用 kbSubStatus 查；kbTrainInfo 也找不到的照實標「查無投稿編號」。
+第 8 節「我的投稿狀態」也改用這套同步結果顯示（kbTrainInfo 只用來補舊投稿的收據碼）。改完重新產生 handoff.ts。
 
 前端程式碼：AI 助理客服 RAG 投稿（上傳存檔＋自動投稿版）
 以下是目前實際運作的前端原始檔。client/src/App.tsx 會 import ./handoff（複製區內容），handoff.ts 的產生方式見最後的 stub 說明，不要手寫它。

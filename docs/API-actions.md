@@ -1,6 +1,6 @@
 # API 動作一覽（自動產生）
 
-由 `node tools/gen-api-doc.js` 從 `apps-script/Code.gs` 產生，共 235 個動作。用法、範例與安全規則見網站「系統 → 🔌 API 手冊」（frontend/api.html）。
+由 `node tools/gen-api-doc.js` 從 `apps-script/Code.gs` 產生，共 236 個動作。用法、範例與安全規則見網站「系統 → 🔌 API 手冊」（frontend/api.html）。
 
 
 ## 核心：登入、產品、價格、案件、客戶、聯繫紀錄、帳號、個人工作區
@@ -244,8 +244,9 @@
 | `kbImageUpload` | 登入就能用（個人）・新增 / 修改 | `mimeType` `base64` `filename` | 投稿用圖片上傳（每張圖呼叫一次，要先於 kbSubmit）：filename、mimeType（image/jpeg、image/png、image/webp、image/gif）、base64（圖片原檔的 base64，不含 data:image/…;base64, 前綴；先縮到 1600px 以內，上限 8MB）。圖片存到公司 Google 雲端硬碟「AOI機器人圖片」資料夾（知道連結的人可檢視）。回傳 { id, name }：把 id 和圖片說明組成 { id, caption } 放進 kbSubmit 的 images。系統管理員沒開放投稿附圖時回失敗 | `{"filename":"示意圖.png","mimeType":"image/png","base64":"iVBORw0…"}` |
 | `kbBindCode` | 登入就能用（個人）・新增 / 修改（不開放 API 金鑰） | `username` | 產生投稿綁定碼（LINE／外部工具綁定投稿用；不開放 API 金鑰） | — |
 | `kbUnbind` | 登入就能用（個人）・新增 / 修改（不開放 API 金鑰） | `id` | 解除投稿綁定（不開放 API 金鑰） | — |
-| `kbSubmit` | 登入就能用（個人）・新增 / 修改 | `text` `fileBase64` `fileName` `mimeType` `title` `audience` `tags` `chunks` `bigCategory` `topic` `notes` `images` | 投稿到機器人知識庫（一律等系統管理員核准才生效）：title 必填；內容三選一：chunks = [{ title, content }]（自己切好段，最推薦）/ text（整份文字，系統切段）/ fileBase64 ＋ fileName ＋ mimeType；audience = ["staff"]（員工助理，內部資料）或 ["cs","staff"]（對外客服也能用）；bigCategory、topic（先用 botKbList 看既有名稱沿用）、tags（字串，多個用逗號分隔，200 字內）、notes（備註，300 字內）；images = [{ id: 上傳圖片回傳的 id, caption: 圖片說明（60 字內，機器人靠它判斷何時傳圖）}]，最多 6 張，id 不對的會被丟掉（圖片先用 kbImageUpload 一張一張上傳拿 id；文件型的投稿，圖片會掛在每一段上） | `{"title":"遠心鏡頭選型 FAQ","audience":["staff"],"bigCategory":"鏡頭","topic":"遠心鏡頭","tags":"遠心鏡頭,選型","chunks":[{"title":"倍率","content":"…"},{"title":"工作距離","content":"…"}],"images":[{"id":"（kbImageUpload 回傳的 id）","caption":"遠心鏡頭工作距離示意圖"}]}` |
+| `kbSubmit` | 登入就能用（個人）・新增 / 修改 | `text` `fileBase64` `fileName` `mimeType` `title` `audience` `tags` `chunks` `bigCategory` `topic` `notes` `images` | 投稿到機器人知識庫（一律等系統管理員核准才生效；成功回傳 receipt 收據碼，之後用 kbSubStatus 查審核結果）：title 必填；內容三選一：chunks = [{ title, content }]（自己切好段，最推薦）/ text（整份文字，系統切段）/ fileBase64 ＋ fileName ＋ mimeType；audience = ["staff"]（員工助理，內部資料）或 ["cs","staff"]（對外客服也能用）；bigCategory、topic（先用 botKbList 看既有名稱沿用）、tags（字串，多個用逗號分隔，200 字內）、notes（備註，300 字內）；images = [{ id: 上傳圖片回傳的 id, caption: 圖片說明（60 字內，機器人靠它判斷何時傳圖）}]，最多 6 張，id 不對的會被丟掉（圖片先用 kbImageUpload 一張一張上傳拿 id；文件型的投稿，圖片會掛在每一段上） | `{"title":"遠心鏡頭選型 FAQ","audience":["staff"],"bigCategory":"鏡頭","topic":"遠心鏡頭","tags":"遠心鏡頭,選型","chunks":[{"title":"倍率","content":"…"},{"title":"工作距離","content":"…"}],"images":[{"id":"（kbImageUpload 回傳的 id）","caption":"遠心鏡頭工作距離示意圖"}]}` |
 | `kbSubChunks` | 登入就能用（個人）・查看 | `id` | 看一份投稿切成哪些段、各段被客服引用過幾次：id（kbTrainInfo 的投稿編號） | `{"id":15}` |
+| `kbSubStatus` | 登入就能用（個人）・查看 | `receipts` `receipt` | 用收據碼查投稿審核結果（kbSubmit 成功時回傳 receipt，例如 KS-1A2B3C4D5E6F，請存起來）：receipt = 一組，或 receipts = 收據碼陣列（最多 50）。每組回 found、status（pending 待審核 / active 生效中 / rejected 已退回 / off 已停用 / deleted 已刪除 / error 失敗）、statusText、reviewed（系統管理員處理過了）、approved（生效中，機器人查得到）、reviewedAt、note（退回或失敗原因）。只查得到自己的投稿；查不到或不是自己的回 found = false | `{"receipts":["KS-1A2B3C4D5E6F","KS-7A8B9C0D1E2F"]}` |
 | `kbSubAdmin` | BOT 設定・查看 | — | 投稿管理清單（BOT 設定權限） | `{}` |
 | `kbSubReview` | BOT 設定・新增 / 修改 | `act` `id` `note` `audience` | 審核投稿：id、act = approve 通過 / on 重新啟用 / off 停用 / reject 退回（段落刪掉，note 寫原因）/ audience 改給誰用（帶 audience）。通過、啟用、改對象只有系統管理員 | `{"id":15,"act":"reject","note":"內容重複"}` |
 | `kbTrainCfgSave` | BOT 設定・新增 / 修改 | `codeDays` `chunkSize` `splitMode` `bigCategory` `allowAi` `allowImages` `defaultAudience` | 投稿頁預設（BOT 設定權限）：codeDays、chunkSize、splitMode、bigCategory、allowAi、allowImages、defaultAudience（審核一律開啟，不能關） | `{"chunkSize":500,"defaultAudience":["staff"]}` |

@@ -1668,6 +1668,7 @@ function handleDemoApi(action, params) {
     case 'kbUnbind':
     case 'kbSubmit':
     case 'kbSubChunks':
+    case 'kbSubStatus':
     case 'kbSubAdmin':
     case 'kbSubReview':
     case 'kbTrainCfgSave':
@@ -1678,9 +1679,9 @@ function handleDemoApi(action, params) {
         cfg: { review: false, codeDays: 180, chunkSize: 500, defaultAudience: ['staff'] },
         binds: [{ id: 1, channel: 'LINE', label: 'Austin LINE', username: '0000', name: '示範帳號', boundAt: '2026-12-15 10:00', lastUsedAt: '2026-12-15 10:05' }],
         subs: [
-          { id: 1, time: '2026-12-15 10:05', username: '0000', displayName: '示範帳號', channel: 'LINE', fileName: '遠心鏡頭選型.pdf', title: '遠心鏡頭選型', audience: ['cs', 'staff'], status: 'active', chunks: 2, chars: 820, note: '', reviewedBy: '', reviewedAt: '',
+          { id: 1, time: '2026-12-15 10:05', username: '0000', displayName: '示範帳號', channel: 'LINE', fileName: '遠心鏡頭選型.pdf', title: '遠心鏡頭選型', audience: ['cs', 'staff'], status: 'active', chunks: 2, chars: 820, note: '', reviewedBy: '', reviewedAt: '', receipt: 'KS-DEMO00000001',
             parts: ['遠心鏡頭的放大倍率固定，物距改變時影像大小不變，適合做尺寸量測。', '景深較淺，工件高低差大時要注意；常見倍率 0.3x～2x。'] },
-          { id: 2, time: '2026-12-16 09:30', username: 'amy', displayName: '王小明', channel: '網站', fileName: '', title: '光源打光技巧', audience: ['staff'], status: 'pending', chunks: 1, chars: 120, note: '', reviewedBy: '', reviewedAt: '',
+          { id: 2, time: '2026-12-16 09:30', username: 'amy', displayName: '王小明', channel: '網站', fileName: '', title: '光源打光技巧', audience: ['staff'], status: 'pending', chunks: 1, chars: 120, note: '', reviewedBy: '', reviewedAt: '', receipt: 'KS-DEMO00000002',
             parts: ['同軸光適合鏡面物體，環形光適合看表面刮傷。'] },
         ],
       });
@@ -1696,9 +1697,18 @@ function handleDemoApi(action, params) {
         const text = String(params.chunks ? params.chunks.map((c) => c.content).join('\n\n') : params.text || (params.fileBase64 ? '（示範：Word 檔由伺服器轉文字）這是轉出來的內容，示範模式不會真的轉換。' : ''));
         if (text.length < 20) return { success: false, message: '內容太少了（至少 20 個字）' };
         const parts = params.chunks ? params.chunks.map((c) => c.content) : text.match(/[\s\S]{1,500}/g);
-        const s = { id: k.subs.length + 1, time: stamp(), username: '0000', displayName: '示範帳號', channel: '網站', fileName: params.fileName || '', title: params.title || (params.fileName || '').replace(/\.[^.]+$/, '') || text.slice(0, 20), audience: params.audience || k.cfg.defaultAudience, status: k.cfg.review ? 'pending' : 'active', chunks: parts.length, chars: text.length, note: '', reviewedBy: '', reviewedAt: '', parts };
+        const s = { id: k.subs.length + 1, time: stamp(), username: '0000', displayName: '示範帳號', channel: '網站', fileName: params.fileName || '', title: params.title || (params.fileName || '').replace(/\.[^.]+$/, '') || text.slice(0, 20), audience: params.audience || k.cfg.defaultAudience, status: k.cfg.review ? 'pending' : 'active', chunks: parts.length, chars: text.length, note: '', reviewedBy: '', reviewedAt: '', receipt: 'KS-' + Math.random().toString(16).slice(2, 14).toUpperCase().padEnd(12, '0'), parts };
         k.subs.push(s);
-        res = { success: true, id: s.id, title: s.title, status: s.status, statusText: ST[s.status], chunks: s.chunks, chars: s.chars, embedded: s.chunks, audience: s.audience };
+        res = { success: true, id: s.id, receipt: s.receipt, reviewed: s.status !== 'pending', title: s.title, status: s.status, statusText: ST[s.status], chunks: s.chunks, chars: s.chars, embedded: s.chunks, audience: s.audience };
+      } else if (action === 'kbSubStatus') {
+        const list = (params.receipts || (params.receipt !== undefined ? [params.receipt] : [])).map((x) => String(x || '').trim().toUpperCase()).filter(Boolean);
+        if (!list.length) return { success: false, message: '請帶 receipt（一組收據碼）或 receipts（收據碼陣列）' };
+        const items = list.map((code) => {
+          const s = k.subs.find((x) => x.receipt === code);
+          if (!s) return { receipt: code, found: false, message: '查無這組收據碼（或不是你的投稿）' };
+          return { receipt: code, found: true, id: s.id, title: s.title, status: s.status, statusText: ST[s.status] || s.status, reviewed: s.status !== 'pending', approved: s.status === 'active', reviewedAt: s.reviewedAt, note: s.note, chunks: s.chunks, audience: s.audience, time: s.time };
+        });
+        res = { success: true, items, pending: items.filter((i) => i.found && !i.reviewed).length };
       } else if (action === 'kbSubChunks') {
         const s = find(params.id);
         if (!s) return { success: false, message: '找不到這份投稿' };

@@ -270,7 +270,7 @@ function renderMine() {
   $k('kt-mine').innerHTML = list.length
     ? list
         .map(
-          (s) => `<tr><td>${htmlEsc(s.time)}</td><td>${htmlEsc(s.title)}${s.fileName ? `<div class="calc-hint">${htmlEsc(s.fileName)}</div>` : ''}</td><td>${htmlEsc(s.channel)}</td><td>${htmlEsc(audText(s.audience))}</td><td>${s.chunks}</td><td>${stBadge(s)}${s.note ? `<div class="calc-hint">${htmlEsc(s.note)}</div>` : ''}</td><td><button type="button" class="btn-mini" onclick="viewChunks(${s.id})">看段落</button></td></tr>`
+          (s) => `<tr><td>${htmlEsc(s.time)}</td><td>${htmlEsc(s.title)}${s.fileName ? `<div class="calc-hint">${htmlEsc(s.fileName)}</div>` : ''}${s.receipt ? `<div class="calc-hint">收據碼 ${htmlEsc(s.receipt)}</div>` : ''}</td><td>${htmlEsc(s.channel)}</td><td>${htmlEsc(audText(s.audience))}</td><td>${s.chunks}</td><td>${stBadge(s)}${s.note ? `<div class="calc-hint">${htmlEsc(s.note)}</div>` : ''}</td><td><button type="button" class="btn-mini" onclick="viewChunks(${s.id})">看段落</button></td></tr>`
         )
         .join('')
     : '<tr><td colspan="7" class="calc-hint">還沒有投稿</td></tr>';
@@ -488,7 +488,7 @@ function renderAdmin() {
             if (del) btns.push(`<button type="button" class="btn-mini" onclick="changeAud(${s.id})">改對象</button>`);
           }
           if (del && s.status !== 'deleted') btns.push(`<button type="button" class="btn-mini" style="color:#c0392b;" onclick="removeKt(${s.id})">🗑 刪除</button>`);
-          return `<tr><td>${htmlEsc(s.time)}</td><td>${htmlEsc(s.displayName)}</td><td>${htmlEsc(s.title)}${s.fileName ? `<div class="calc-hint">${htmlEsc(s.fileName)}</div>` : ''}</td><td>${htmlEsc(s.channel)}</td><td>${htmlEsc(audText(s.audience))}</td><td>${s.chunks}</td><td>${stBadge(s)}${s.reviewedBy ? `<div class="calc-hint">${htmlEsc(s.reviewedBy)} ${htmlEsc(s.reviewedAt)}</div>` : ''}${s.note ? `<div class="calc-hint">${htmlEsc(s.note)}</div>` : ''}</td><td class="ka-actions">${btns.join('')}</td></tr>`;
+          return `<tr><td>${htmlEsc(s.time)}</td><td>${htmlEsc(s.displayName)}</td><td>${htmlEsc(s.title)}${s.fileName ? `<div class="calc-hint">${htmlEsc(s.fileName)}</div>` : ''}${s.receipt ? `<div class="calc-hint">收據碼 ${htmlEsc(s.receipt)}</div>` : ''}</td><td>${htmlEsc(s.channel)}</td><td>${htmlEsc(audText(s.audience))}</td><td>${s.chunks}</td><td>${stBadge(s)}${s.reviewedBy ? `<div class="calc-hint">${htmlEsc(s.reviewedBy)} ${htmlEsc(s.reviewedAt)}</div>` : ''}${s.note ? `<div class="calc-hint">${htmlEsc(s.note)}</div>` : ''}</td><td class="ka-actions">${btns.join('')}</td></tr>`;
         })
         .join('')
     : '<tr><td colspan="8" class="calc-hint">沒有符合的投稿</td></tr>';

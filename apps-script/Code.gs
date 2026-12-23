@@ -16366,17 +16366,17 @@ var KT_STATUS = { active: '生效中', pending: '待審核', off: '已停用', r
 
 function trainSchema_() {
   var schema = {};
-  schema[SHEET_KB_SUBS] = ['ID', 'Time', 'Username', 'DisplayName', 'Channel', 'FileName', 'Title', 'Audience', 'Status', 'Chunks', 'Chars', 'DocKey', 'Tags', 'Note', 'ReviewedBy', 'ReviewedAt'];
+  schema[SHEET_KB_SUBS] = ['ID', 'Time', 'Username', 'DisplayName', 'Channel', 'FileName', 'Title', 'Audience', 'Status', 'Chunks', 'Chars', 'DocKey', 'Tags', 'Note', 'ReviewedBy', 'ReviewedAt', 'Receipt'];
   schema[SHEET_KB_BINDS] = ['ID', 'ExternalId', 'Channel', 'Username', 'Label', 'TokenHash', 'BoundAt', 'LastUsedAt', 'Active'];
   var text = {};
-  text[SHEET_KB_SUBS] = ['ID', 'Time', 'Username', 'DocKey', 'ReviewedAt'];
+  text[SHEET_KB_SUBS] = ['ID', 'Time', 'Username', 'DocKey', 'ReviewedAt', 'Receipt'];
   text[SHEET_KB_BINDS] = ['ID', 'ExternalId', 'Username', 'TokenHash', 'BoundAt', 'LastUsedAt'];
   return { schema: schema, text: text };
 }
 
 function trainPerms_() {
   return {
-    kbTrainInfo: ['*', 'r'], kbExtract: ['*', 'w'], kbAiSplit: ['*', 'w'], kbImageUpload: ['*', 'w'], kbBindCode: ['*', 'w'], kbUnbind: ['*', 'w'], kbSubmit: ['*', 'w'], kbSubChunks: ['*', 'r'],
+    kbTrainInfo: ['*', 'r'], kbExtract: ['*', 'w'], kbAiSplit: ['*', 'w'], kbImageUpload: ['*', 'w'], kbBindCode: ['*', 'w'], kbUnbind: ['*', 'w'], kbSubmit: ['*', 'w'], kbSubChunks: ['*', 'r'], kbSubStatus: ['*', 'r'],
     kbSubAdmin: ['bot', 'r'], kbSubReview: ['bot', 'w'], kbTrainCfgSave: ['bot', 'w'], kbSubDelete: ['bot', 'd'],
   };
 }
@@ -16392,6 +16392,7 @@ function trainRoutes_() {
     kbUnbind: { auth: true, fn: handleKbUnbind },
     kbSubmit: { auth: true, fn: handleKbSubmit },
     kbSubChunks: { auth: true, fn: handleKbSubChunks },
+    kbSubStatus: { auth: true, fn: handleKbSubStatus },
     kbSubAdmin: { auth: true, fn: handleKbSubAdmin },
     kbSubReview: { auth: true, fn: handleKbSubReview },
     kbTrainCfgSave: { auth: true, fn: handleKbTrainCfgSave },
@@ -16399,16 +16400,40 @@ function trainRoutes_() {
   };
 }
 
-/** 還沒跑 setup 時自動補分頁與新欄位（只做一次，可重跑）。 */
+var KT_SCHEMA_VER = '2'; // 2026-12-23：KbSubmissions 加 Receipt（投稿收據碼）。每次加欄位就加 1，已部署的也會重補一次
+/** 還沒跑 setup 時自動補分頁與新欄位（每個版本只做一次，可重跑）；舊投稿補上收據碼。 */
 function ktEnsure_() {
   var props = PropertiesService.getScriptProperties();
-  if (props.getProperty('KT_SCHEMA') === '1') return;
+  if (props.getProperty('KT_SCHEMA') === KT_SCHEMA_VER) return;
   var ss = getDb_(false);
   var all = allSchemas_();
   [SHEET_KB_SUBS, SHEET_KB_BINDS, SHEET_BOT_KB, SHEET_BOT_MSG, SHEET_USERS].forEach(function (n) {
     ensureSheet_(ss, n, all.schema[n], all.text[n] || [], []);
   });
-  props.setProperty('KT_SCHEMA', '1');
+  withLock_(function () {
+    var rows = ktSubRows_();
+    var used = {};
+    rows.forEach(function (x) { if (x.receipt) used[x.receipt] = true; });
+    rows.forEach(function (x) {
+      if (!x.receipt) updateRowFields(SHEET_KB_SUBS, x.RowIndex, { Receipt: ktNewReceipt_(used) });
+    });
+  });
+  props.setProperty('KT_SCHEMA', KT_SCHEMA_VER);
+}
+
+/**
+ * 投稿收據碼：每份投稿一組隨機碼（KS- 加 12 碼），投稿成功時回給投稿人（Muse 存起來），之後用 kbSubStatus 查審核結果。
+ * 只有投稿人本人（或有 BOT 設定權限的人）查得到，猜到別人的碼也看不到內容。used = 已經用過的碼（避免重複）。
+ */
+function ktNewReceipt_(used) {
+  for (var i = 0; i < 20; i++) {
+    var code = 'KS-' + Utilities.getUuid().replace(/-/g, '').slice(0, 12).toUpperCase();
+    if (!used[code]) {
+      used[code] = true;
+      return code;
+    }
+  }
+  throw new Error('產生收據碼失敗，請再試一次');
 }
 
 function ktCfg_() {
@@ -16575,7 +16600,7 @@ function ktSubRows_() {
       RowIndex: i + 2, id: Number(r['ID']) || 0, time: String(r['Time'] || ''), username: String(r['Username'] || ''), displayName: String(r['DisplayName'] || ''),
       channel: String(r['Channel'] || ''), fileName: String(r['FileName'] || ''), title: String(r['Title'] || ''), audience: botKbAudList_(r['Audience']),
       status: String(r['Status'] || ''), chunks: Number(r['Chunks']) || 0, chars: Number(r['Chars']) || 0, docKey: String(r['DocKey'] || ''), tags: String(r['Tags'] || ''),
-      note: String(r['Note'] || ''), reviewedBy: String(r['ReviewedBy'] || ''), reviewedAt: String(r['ReviewedAt'] || ''),
+      note: String(r['Note'] || ''), reviewedBy: String(r['ReviewedBy'] || ''), reviewedAt: String(r['ReviewedAt'] || ''), receipt: String(r['Receipt'] || ''),
     };
   });
 }
@@ -16669,8 +16694,11 @@ function ktSubmit_(u, channel, input) {
   var tags = botClip_(input.tags, 200);
   var status = u.isAdmin ? 'active' : 'pending'; // 系統管理員自己投的＝已經同意；其他人一律待審核
   var sub = withLock_(function () {
-    var id = ktNextId_(ktSubRows_());
-    var row = { ID: id, Time: nowStr(), Username: u.username, DisplayName: u.displayName, Channel: channel, FileName: fileName, Title: title, Audience: audience.join(','), Status: status, Chunks: 0, Chars: text.length, DocKey: 'kbsub-' + id, Tags: tags, Note: '' };
+    var subs = ktSubRows_();
+    var id = ktNextId_(subs);
+    var used = {};
+    subs.forEach(function (x) { if (x.receipt) used[x.receipt] = true; });
+    var row = { ID: id, Time: nowStr(), Username: u.username, DisplayName: u.displayName, Channel: channel, FileName: fileName, Title: title, Audience: audience.join(','), Status: status, Chunks: 0, Chars: text.length, DocKey: 'kbsub-' + id, Tags: tags, Note: '', Receipt: ktNewReceipt_(used) };
     row.RowIndex = appendObjectRow(SHEET_KB_SUBS, row);
     return row;
   });
@@ -16697,7 +16725,7 @@ function ktSubmit_(u, channel, input) {
       Shared: '是', CreatedDate: today, LastUpdated: today, LinkType: 'kbSub', LinkId: String(sub.ID), NeedBlock: 'bot',
     });
   }
-  return { id: sub.ID, title: title, status: status, statusText: KT_STATUS[status], chunks: r.count, chars: text.length, embedded: r.embedded, audience: audience };
+  return { id: sub.ID, receipt: sub.Receipt, title: title, status: status, statusText: KT_STATUS[status], reviewed: status !== 'pending', chunks: r.count, chars: text.length, embedded: r.embedded, audience: audience };
 }
 
 /** 一份投稿在知識庫裡的段落（BotKnowledge 的列）。 */
@@ -16819,6 +16847,31 @@ function handleKbSubmit(body) {
 }
 
 /** 看一份投稿切成哪些段、各段被對外客服引用過幾次與最近的問答。投稿人本人或有 BOT 設定查看權限的人可以看。 */
+var KT_STATUS_MAX = 50;
+/**
+ * 用收據碼查投稿的審核結果（Muse 投稿後拿回收據碼，之後定期問這個，不用整份列表比對）：
+ *   receipt = 一組，或 receipts = 多組（最多 50）。每組回 { receipt, found, id, title, status, statusText, reviewed, approved, reviewedAt, note, chunks, audience, time }；
+ *   reviewed = 系統管理員處理過了（不是「待審核」）；approved = 生效中（機器人查得到）；note = 退回原因或失敗原因。
+ *   查不到、或不是自己的投稿一律回 found = false（同一句話，不讓人猜別人的收據碼）；有 BOT 設定權限的人查得到全部。
+ */
+function handleKbSubStatus(body) {
+  ktEnsure_();
+  var list = Array.isArray(body.receipts) ? body.receipts : body.receipt !== undefined ? [body.receipt] : [];
+  list = list.map(function (x) { return String(x == null ? '' : x).trim().toUpperCase(); }).filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+  if (!list.length) return { success: false, message: '請帶 receipt（一組收據碼）或 receipts（收據碼陣列）' };
+  if (list.length > KT_STATUS_MAX) return { success: false, message: '一次最多查 ' + KT_STATUS_MAX + ' 組收據碼' };
+  var me = String(body._user.username);
+  var canBot = accessFor_(body).blocks.bot !== 'none';
+  var byReceipt = {};
+  ktSubRows_().forEach(function (x) { if (x.receipt) byReceipt[x.receipt] = x; });
+  var items = list.map(function (code) {
+    var x = byReceipt[code];
+    if (!x || (x.username !== me && !canBot)) return { receipt: code, found: false, message: '查無這組收據碼（或不是你的投稿）' };
+    return { receipt: code, found: true, id: x.id, title: x.title, status: x.status, statusText: KT_STATUS[x.status] || x.status, reviewed: x.status !== 'pending', approved: x.status === 'active', reviewedAt: x.reviewedAt, note: x.note, chunks: x.chunks, audience: x.audience, time: x.time };
+  });
+  return { success: true, items: items, pending: items.filter(function (i) { return i.found && !i.reviewed; }).length };
+}
+
 function handleKbSubChunks(body) {
   var me = ktUser_(body._user.username);
   var s = ktFindSub_(body.id);
@@ -17713,8 +17766,9 @@ var API_DOC = {
   kbExtract: ['把檔案轉成文字（不投稿，讓你先檢查）：fileBase64、fileName、mimeType（PDF、Word、文字檔）', { fileBase64: 'JVBERi0…', fileName: '手冊.pdf', mimeType: 'application/pdf' }],
   kbAiSplit: ['讓 AI 切段（不寫入）：text、target（每段大約幾字）', { text: '（整份文字）', target: 500 }],
   kbImageUpload: ['投稿用圖片上傳（每張圖呼叫一次，要先於 kbSubmit）：filename、mimeType（image/jpeg、image/png、image/webp、image/gif）、base64（圖片原檔的 base64，不含 data:image/…;base64, 前綴；先縮到 1600px 以內，上限 8MB）。圖片存到公司 Google 雲端硬碟「AOI機器人圖片」資料夾（知道連結的人可檢視）。回傳 { id, name }：把 id 和圖片說明組成 { id, caption } 放進 kbSubmit 的 images。系統管理員沒開放投稿附圖時回失敗', { filename: '示意圖.png', mimeType: 'image/png', base64: 'iVBORw0…' }],
-  kbSubmit: ['投稿到機器人知識庫（一律等系統管理員核准才生效）：title 必填；內容三選一：chunks = [{ title, content }]（自己切好段，最推薦）/ text（整份文字，系統切段）/ fileBase64 ＋ fileName ＋ mimeType；audience = ["staff"]（員工助理，內部資料）或 ["cs","staff"]（對外客服也能用）；bigCategory、topic（先用 botKbList 看既有名稱沿用）、tags（字串，多個用逗號分隔，200 字內）、notes（備註，300 字內）；images = [{ id: 上傳圖片回傳的 id, caption: 圖片說明（60 字內，機器人靠它判斷何時傳圖）}]，最多 6 張，id 不對的會被丟掉（圖片先用 kbImageUpload 一張一張上傳拿 id；文件型的投稿，圖片會掛在每一段上）', { title: '遠心鏡頭選型 FAQ', audience: ['staff'], bigCategory: '鏡頭', topic: '遠心鏡頭', tags: '遠心鏡頭,選型', chunks: [{ title: '倍率', content: '…' }, { title: '工作距離', content: '…' }], images: [{ id: '（kbImageUpload 回傳的 id）', caption: '遠心鏡頭工作距離示意圖' }] }],
+  kbSubmit: ['投稿到機器人知識庫（一律等系統管理員核准才生效；成功回傳 receipt 收據碼，之後用 kbSubStatus 查審核結果）：title 必填；內容三選一：chunks = [{ title, content }]（自己切好段，最推薦）/ text（整份文字，系統切段）/ fileBase64 ＋ fileName ＋ mimeType；audience = ["staff"]（員工助理，內部資料）或 ["cs","staff"]（對外客服也能用）；bigCategory、topic（先用 botKbList 看既有名稱沿用）、tags（字串，多個用逗號分隔，200 字內）、notes（備註，300 字內）；images = [{ id: 上傳圖片回傳的 id, caption: 圖片說明（60 字內，機器人靠它判斷何時傳圖）}]，最多 6 張，id 不對的會被丟掉（圖片先用 kbImageUpload 一張一張上傳拿 id；文件型的投稿，圖片會掛在每一段上）', { title: '遠心鏡頭選型 FAQ', audience: ['staff'], bigCategory: '鏡頭', topic: '遠心鏡頭', tags: '遠心鏡頭,選型', chunks: [{ title: '倍率', content: '…' }, { title: '工作距離', content: '…' }], images: [{ id: '（kbImageUpload 回傳的 id）', caption: '遠心鏡頭工作距離示意圖' }] }],
   kbSubChunks: ['看一份投稿切成哪些段、各段被客服引用過幾次：id（kbTrainInfo 的投稿編號）', { id: 15 }],
+  kbSubStatus: ['用收據碼查投稿審核結果（kbSubmit 成功時回傳 receipt，例如 KS-1A2B3C4D5E6F，請存起來）：receipt = 一組，或 receipts = 收據碼陣列（最多 50）。每組回 found、status（pending 待審核 / active 生效中 / rejected 已退回 / off 已停用 / deleted 已刪除 / error 失敗）、statusText、reviewed（系統管理員處理過了）、approved（生效中，機器人查得到）、reviewedAt、note（退回或失敗原因）。只查得到自己的投稿；查不到或不是自己的回 found = false', { receipts: ['KS-1A2B3C4D5E6F', 'KS-7A8B9C0D1E2F'] }],
   kbSubAdmin: ['投稿管理清單（BOT 設定權限）', {}],
   kbSubReview: ['審核投稿：id、act = approve 通過 / on 重新啟用 / off 停用 / reject 退回（段落刪掉，note 寫原因）/ audience 改給誰用（帶 audience）。通過、啟用、改對象只有系統管理員', { id: 15, act: 'reject', note: '內容重複' }],
   kbTrainCfgSave: ['投稿頁預設（BOT 設定權限）：codeDays、chunkSize、splitMode、bigCategory、allowAi、allowImages、defaultAudience（審核一律開啟，不能關）', { chunkSize: 500, defaultAudience: ['staff'] }],
