@@ -403,3 +403,19 @@
   3. 投稿前查重用 botKbList 會讀到整個知識庫內文（含別人投的）；要更嚴格可改成只回標題與分類。
   4. 10 個超過 800 行的大檔分批重整（prospects.js 1915、demo.js 1897、evalreport.js 1726、bot.js 1570、common.js 1490 等），建議從 evalreport.js 開始，需使用者同意。
   5. 帳號管理「API 權限」欄顯示實際能用的範圍；calc.js 黑角風險、Duet 選項 A。
+
+## 2026-12-23 投稿 Space 加「🧪 測試」分頁（提示詞 1.0.2）
+- 使用者轉述同事反映：「API的RAG機器人應該要增加一個分頁畫面確認是否有正確投稿測試使用，1.內部助理2.外部客服」。
+- 現況：內部助理已有 botAssist（任何登入帳號、可用 API 金鑰）；外部客服只有 botTestToken（要 BOT 設定編輯權限，且由瀏覽器直連 linebot），不符合「Muse 只跟系統 API 溝通」。
+- Code.gs：新增 botCsTest（['*','w']，可用 API 金鑰）：系統在伺服器端轉給 linebot /api/test，跟官網客人一樣只用 cs 知識、不通知同事、不留紀錄；回傳 reply／choices／handoff，不回權杖、網址、金鑰。簽章抽成 botTestSign_（handleBotTestToken 也改用它，行為不變），同一帳號跟後台「🧪 測試聊天」是同一段測試對話。API_DOC 已寫、API 手冊已重產；demo.js 補示範模式回應。
+- 提示詞升 1.0.2：新增第 8 節「🧪 測試」分頁規格（兩個對象切換、重新開始、choices、handoff 提示、kbTrainInfo 看我的投稿核准狀態；Space 仍不自己呼叫 API，由 Muse 任務代問再回填；只問不寫，助理提議寫入不代為確認；不可為了測試改 audience）；第 2、4 節補 botCsTest／kbTrainInfo。附帶的前端程式碼還沒有這個分頁，由同事的 Muse 自己加。
+- README、操作手冊補說明；api.html 的 api-task-ui.js 版本 20261223a。
+- 改到既有行為：無（handleBotTestToken 只是改呼叫共用函式，輸出相同，bot.test.js 的測試權杖檢查照過）。
+- 驗證：新增 apps-script/tests/bot-cs-test.test.js 17 項（權限、未連線、簽章與 linebot 驗法一致、測試編號依帳號、不外洩權杖、轉專人、reset、錯誤）；後端 54 檔、工具 2 檔全過；無頭 Chrome 示範模式 api.html 顯示「（1.0.2 版）」與 botCsTest、manual.html 新說明在。linebot 沒改。
+- 沒驗到：真的連線上 linebot 跑 botCsTest（要先重貼 Code.gs）、同事的 Muse 照 1.0.2 加出測試分頁。
+- 部署：**Code.gs 要重貼並發新部署版本**（botCsTest 才會生效）；linebot 不用重新上傳。
+
+## 下次接手（2026-12-23 交接）
+- 狀態：已提交推送；**等使用者重貼 Code.gs**（botCsTest）。重貼後可用 apiCatalog 確認有 botCsTest，再實際問一次外部客服。
+- 知識庫投稿提示詞目前 1.0.2 版；之後每改一次全文最後一碼加 1，並在 api-task-ui.js kb 上方註解記一行。
+- 等使用者決定的 5 件事同上一節（其他 6 段 Muse 畫面、AntonyMuse 權限、botKbList 查重露出全文、10 個大檔重整、API 權限欄顯示實際範圍／calc.js 黑角／Duet 選項 A）。

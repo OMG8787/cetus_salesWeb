@@ -8,8 +8,9 @@ const TASK_UI = {
   // 知識庫投稿：2026-12-22 使用者給的 Muse 版（上傳存檔＋按送出自動投稿 Space）
   // 版號在全文第一行「（x.y.z 版）」：每次改這份全文就把最後一碼加 1（1.0.1 → 1.0.2），使用者靠版號對照 Muse 拿到的是哪一版。
   //   1.0.1（2026-12-22）：Space 改成每位同事自己建、互不相通；寫死的 Space slug 換成提醒；補先建立自己的 connector 與 helper。
+//   1.0.2（2026-12-23）：加「🧪 測試」分頁（第 8 節）：內部助理 botAssist、外部客服 botCsTest 測試問答＋kbTrainInfo 看核准狀態。
   kb: {
-    full: `鑫堡 AOI 業務系統＋AI 助理客服 RAG 投稿畫面（1.0.1 版）
+    full: `鑫堡 AOI 業務系統＋AI 助理客服 RAG 投稿畫面（1.0.2 版）
 你接手的是鑫堡股份有限公司（CETUS SYSTEM CORPORATION）AOI 業務系統的 AI 助理客服 RAG 知識庫投稿工作。請照下面規則操作，並用附帶的程式碼自己建立一個新的投稿 Space（上傳存檔＋按送出自動投稿版），這個 Space 只屬於這位同事。這份交接不含任何真 API 金鑰，也不含任何投稿文件內容。
 0. 這個 Space 是你個人的（最先遵守）
 請你（這位同事的 Muse）自己建立一個全新的 Space，不要開啟、加入或複製別人已經建好的 Space。每位同事用自己的 Muse 建立自己的 Space，用自己的 API 金鑰與自己的 connector。每個人的 Muse 與 Space 互相獨立、互不認識：不可讀取、呼叫、連結或分享其他人的 Space、connector 或投稿資料；和公司系統溝通只能透過下面的 API。
@@ -23,7 +24,7 @@ API 端點（Apps Script）：{{API_URL}}
 速度限制：每分鐘 120 次、每小時 3,000 次。遇到速率限制先停，不要連續重試。
 2. 先驗證權限，再做事
 第一次接手或換金鑰後，先依序驗證，不要直接投稿：
-apiCatalog（onlyAllowed: true）：確認 kbSubmit、botKbList、botAssist、kbImageUpload 都是 allowed=true，並照回傳的 desc／example 確認 chunks、audience、bigCategory、topic、tags、notes、images 等參數格式。格式不清楚就停下來問使用者或查手冊，不要猜參數。
+apiCatalog（onlyAllowed: true）：確認 kbSubmit、botKbList、botAssist、kbImageUpload 都是 allowed=true（測試分頁另外用 botCsTest、kbTrainInfo，沒有的話測試分頁對應功能顯示「沒有權限」即可，不影響投稿），並照回傳的 desc／example 確認 chunks、audience、bigCategory、topic、tags、notes、images 等參數格式。格式不清楚就停下來問使用者或查手冊，不要猜參數。
 getProfile：確認這把金鑰對應的身分與權限範圍。
 botKbList：看現有大分類、主題與既有投稿清單（同時用來查重複）。
 權限不足或「不開放 API 金鑰」時照實回報、請使用者找系統管理員，不要繞過、不要換方式硬闖。
@@ -43,7 +44,7 @@ audience 預設只給 ["staff"]（小助手：員工 LINE、網站右下角）�
 關鍵字與備註：畫面的「關鍵字」（空白分隔）對應 kbSubmit 的 tags 帶入；「備註」對應 notes 一併帶入，不要默默丟掉。已知限制：notes 後端清單（botKbList）可能不顯示，查不到不代表沒送進去；tags／notes 實際格式以 apiCatalog 回傳的 desc／example 為準。
 附圖（若有，最多 6 張）：先逐張呼叫 kbImageUpload 上傳附圖原檔，取得每張圖的檔案代號，再依 apiCatalog 中 images 的 desc／example 把代號與每張說明對應帶入 kbSubmit 的 images。不要猜 images 格式，也不要默默丟掉附圖；上傳或格式有問題就停下回報。
 kbSubmit 只呼叫一次，title／bigCategory／topic／audience／chunks／tags／notes／images 全照使用者原欄位。成功後記錄投稿編號並回報切了幾段。失敗或逾時：先唯讀查狀態（botKbList 查同名標題）確認是否其實已投稿成功，避免重複投稿；確定未投稿且是暫時性錯誤（例如速率限制）才可重試一次；確定失敗就原文記錄 API 的 message 並回報。
-投稿成功不等於查得到：需要等管理員同意，該文件才會正式進入資料庫；管理員同意前 AI 助理客服查不到，屬正常。核准後用 botAssist 驗證有引用（請它附資料來源）；查不到就回報，不要為了驗證把 audience 改成 cs。
+投稿成功不等於查得到：需要等管理員同意，該文件才會正式進入資料庫；管理員同意前 AI 助理客服查不到，屬正常。核准後用 botAssist 驗證有引用（請它附資料來源），對外的投稿再用 botCsTest 測外部客服；查不到就回報，不要為了驗證把 audience 改成 cs。使用者也可以自己在第 8 節的「🧪 測試」分頁測。
 5. 現有分類與主題（投稿前仍要以 botKbList 現況為準）
 大分類：公司資訊、產品選擇詢問、機械運動控制類別、光源挑選、量測相關設備。
 主題：磁力尺_控制器、顯示板、機械運動控制、高反射物件檢測、產品販售。
@@ -65,6 +66,15 @@ kbSubmit 只呼叫一次，title／bigCategory／topic／audience／chunks／tag
 這個畫面存的是公司內部文件原檔，只供本人使用：不要公開分享連結、不要傳給別人；取件 actions 會拒絕非本人 viewer。
 不要把投稿文件內容、客戶資料整批抄到聊天或外部服務；回報只講標題、段數、投稿編號與狀態。
 存量提醒：一份投稿最多約 48MB（文件 12MB＋附圖 6 張×6MB），待處理不要堆太多；10 份投稿就是 10 次 kbSubmit（一份文件一筆、一個投稿編號），botKbList 查一次共用即可。
+8. 「🧪 測試」分頁：確認投稿有沒有被機器人用到（1.0.2 版新增）
+下面附帶的程式碼還沒有這個分頁，請你在這位同事的 Space 加上：畫面最上方用兩個大分頁切換「📤 投稿」（原本的畫面，行為不變）與「🧪 測試」。測試分頁讓使用者自己確認投稿是否正確進入知識庫、機器人答不答得出來，分兩個對象，用大按鈕切換（預設 1）：
+（1）內部助理（員工 LINE、網站右下角智能助理）：呼叫 botAssist，text 帶使用者的問題，並在問題後面自動加一句「請附資料來源」；它用得到 audience 含 staff 的知識，回答會依這位同事的帳號權限。
+（2）外部客服（官網客人看到的客服）：呼叫 botCsTest，text 帶使用者的問題；回答跟官網客人看到的一樣，只用 audience 含 cs 的知識，所以只給 staff 的投稿外部客服答不出來是正常的。測試不通知同事、不留對話紀錄。
+畫面：問題輸入框、「送出」、「重新開始」（對目前對象呼叫 botAssist 或 botCsTest 並帶 reset: true，清掉測試對話）。回答區像聊天，一問一答，每則標明是「內部助理」還是「外部客服」回答的；回傳的 choices 顯示成可點的建議問題；外部客服回傳 handoff 有值時，顯示「這句會轉給專人（測試不會真的通知）」。
+「我的投稿狀態」區：按「重新整理核准狀態」呼叫 kbTrainInfo，列出回傳的 submissions（標題 title、投稿編號 id、狀態 statusText、時間 time）；「待審核」的旁邊提示「管理員核准前機器人查不到，屬正常」，「生效中」的可以按「拿來測試」，用標題組一句問題帶進輸入框。
+運作方式比照自動投稿（第 6 節）：Space 不自己呼叫公司 API、畫面與資料庫都不放金鑰。按送出時用 server action 存一筆測試問題（對象 assist 或 cs、問題、status=pending），立即 spawn 一個 Muse agent 任務，任務訊息只帶 Space slug 與這筆測試的 id；任務取出問題、呼叫 botAssist 或 botCsTest，把 reply、choices、handoff，或失敗時 API 的 message 原文，用另一個 server action 回填（status=answered 或 failed）。畫面在有 pending 時每 3～5 秒 polling 更新。「重新整理核准狀態」也一樣：存一筆請求、spawn 任務呼叫 kbTrainInfo、回填清單。防重複比照第 6 節的 claim，連點不重複呼叫。
+測試規則：只問、不寫。botAssist 回傳要求確認（pending）時，不送 confirm、不代使用者同意，畫面顯示「助理提議寫入資料，測試分頁不執行；要寫入請到 LINE 或網站智能助理自己操作」。不可為了讓外部客服答得出來而改 audience、重投或改內容；答不出來就照實顯示，讓使用者判斷。失敗（例如「網站智能助理沒有開放」「對外客服還沒連線」）就原文顯示，提醒使用者找系統管理員，不要換方式硬闖。測試問答只存在這個 Space、只給本人看，不要抄到聊天或外部服務。
+加完分頁後重新產生 handoff.ts，讓「給下一個 Muse 的複製區」包含測試分頁的程式碼。
 
 前端程式碼：AI 助理客服 RAG 投稿（上傳存檔＋自動投稿版）
 以下是目前實際運作的前端原始檔。client/src/App.tsx 會 import ./handoff（複製區內容），handoff.ts 的產生方式見最後的 stub 說明，不要手寫它。

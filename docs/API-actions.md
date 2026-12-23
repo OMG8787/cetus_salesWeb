@@ -1,6 +1,6 @@
 # API 動作一覽（自動產生）
 
-由 `node tools/gen-api-doc.js` 從 `apps-script/Code.gs` 產生，共 234 個動作。用法、範例與安全規則見網站「系統 → 🔌 API 手冊」（frontend/api.html）。
+由 `node tools/gen-api-doc.js` 從 `apps-script/Code.gs` 產生，共 235 個動作。用法、範例與安全規則見網站「系統 → 🔌 API 手冊」（frontend/api.html）。
 
 
 ## 核心：登入、產品、價格、案件、客戶、聯繫紀錄、帳號、個人工作區
@@ -136,6 +136,7 @@
 | `botHumanReply` | BOT 設定・新增 / 修改 | `userId` `text` | 小編在後台回覆網站訪客（存成真人訊息，訪客視窗會看到；LINE 客人不能用，要到 LINE 官方帳號後台回）：userId、text。送出前請先讓使用者確認內容 | `{"userId":"（botConversations 的 userId）","text":"您好，我是業務小王，稍後寄型錄給您"}` |
 | `botResume` | BOT 設定・新增 / 修改 | `userId` | 小編接手結束，恢復機器人回覆這位客人：userId | `{"userId":"（botConversations 的 userId）"}` |
 | `botTestToken` | BOT 設定・新增 / 修改 | — | 後台「測試聊天」用的 5 分鐘權杖（網站內部用） | `{}` |
+| `botCsTest` | 登入就能用（個人）・新增 / 修改 | `reset` `text` | 測試對外客服（任何登入帳號都能用，回答跟官網客人看到的一樣：只用對外〔audience 含 cs〕的知識；不通知同事、不留對話紀錄）：text = 客人會問的問題（1000 字內）；reset = true 清掉測試對話重來。回傳 reply（客服的回答）、choices（建議選項）、handoff（這句會轉給專人時有值，測試不會真的通知）。投稿要等系統管理員核准才會被用到；只給員工助理〔["staff"]〕的知識客服不會用，請改用 botAssist 測 | `{"text":"遠心鏡頭 0.5X 的工作距離是多少？"}` |
 | `botClear` | BOT 設定・刪除 | `options` `dryRun` | 清除對話資料（系統管理員；刪除等級）：options = { messages（對話紀錄）, history（短期記憶）, pauses（接手中全部恢復）, memos（首頁通知）, target（只清某位客人的 userId） }；dryRun = true 只統計不刪 | `{"options":{"history":true},"dryRun":true}` |
 | `botCsPreview` | BOT 設定・查看 | — | 預覽客服機器人「現在實際看得到」的資料：各來源筆數、產品範例，以及永遠看不到的內部資料 | `{}` |
 | `botKbEmbed` | BOT 設定・新增 / 修改 | `force` `offset` | 為還沒有向量的知識庫項目算向量（每次最多 40 筆）：重複呼叫直到回傳 done；force = true 全部重算（照回傳的 offset 分批） | `{"force":false}` |

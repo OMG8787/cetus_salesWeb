@@ -7095,7 +7095,7 @@ function botPerms_() {
   var base = {
     botGetSettings: ['bot', 'r'], botKbList: ['bot', 'r'], botConversations: ['bot', 'r'], botThread: ['bot', 'r'],
     botSaveSettings: ['bot', 'w'], botSaveAi: ['bot', 'w'], botTestAi: ['bot', 'w'], botKbSave: ['bot', 'w'], botKbImport: ['bot', 'w'],
-    botGenKey: ['bot', 'w'], botRevealKey: ['bot', 'w'], botHumanReply: ['bot', 'w'], botResume: ['bot', 'w'], botTestToken: ['bot', 'w'],
+    botGenKey: ['bot', 'w'], botRevealKey: ['bot', 'w'], botHumanReply: ['bot', 'w'], botResume: ['bot', 'w'], botTestToken: ['bot', 'w'], botCsTest: ['*', 'w'],
     botKbDelete: ['bot', 'd'], botKbDocSave: ['bot', 'w'], botKbAiSplit: ['bot', 'w'], botKbSetAudience: ['bot', 'w'], botClear: ['bot', 'd'], botCsPreview: ['bot', 'r'], botKbEmbed: ['bot', 'w'],
     botKbImageUpload: ['bot', 'w'], botLeads: ['bot', 'r'], botLeadDelete: ['bot', 'd'],
     botAlerts: ['bot', 'r'], botAlertAck: ['bot', 'w'], botSendForm: ['bot', 'w'], botVisits: ['bot', 'r'], botTakeover: ['bot', 'w'], botNotifyTest: ['bot', 'w'],
@@ -7130,6 +7130,7 @@ function botRoutes_() {
     botHumanReply: { auth: true, fn: handleBotHumanReply },
     botResume: { auth: true, fn: handleBotResume },
     botTestToken: { auth: true, fn: handleBotTestToken },
+    botCsTest: { auth: true, fn: handleBotCsTest },
     botClear: { auth: true, fn: handleBotClear },
     botCsPreview: { auth: true, fn: handleBotCsPreview },
     botKbEmbed: { auth: true, fn: handleBotKbEmbed },
@@ -9902,13 +9903,48 @@ function handleBotAlertAck(body) {
 
 /** 後台「測試聊天」用：簽一個 5 分鐘有效的權杖給 linebot（用 Bot 金鑰簽，瀏覽器看不到金鑰）。 */
 function handleBotTestToken(body) {
+  return botTestSign_(body._user.username);
+}
+
+/** 測試聊天的權杖（後台測試聊天、botCsTest 共用）：用客服金鑰簽 5 分鐘有效；測試編號依帳號固定，兩邊是同一段測試對話。 */
+function botTestSign_(username) {
   var secret = botKey_('cs');
   if (!secret) return { success: false, message: '請先產生客服機器人的金鑰' };
   var url = botGeneral_().botUrl;
   if (!url) return { success: false, message: '請先填「機器人網址」（Vercel 專案網址）' };
   var ts = String(Date.now());
   var sig = Utilities.computeHmacSha256Signature(ts, secret).map(function (b) { return ('0' + (b < 0 ? b + 256 : b).toString(16)).slice(-2); }).join('');
-  return { success: true, url: url, ts: ts, sig: sig, testId: 'T' + sha256('t:' + body._user.username).slice(0, 32) };
+  return { success: true, url: url, ts: ts, sig: sig, testId: 'T' + sha256('t:' + username).slice(0, 32) };
+}
+
+/**
+ * 用 API 測試對外客服（同事自己的 Muse 投稿畫面「測試」分頁用）：系統在伺服器端轉給機器人的測試聊天（/api/test），
+ * 流程跟官網客人一模一樣（只用對外〔cs〕的知識），但不通知同事、不留對話紀錄。呼叫端只跟系統 API 溝通、拿不到權杖。
+ */
+function handleBotCsTest(body) {
+  var reset = body.reset === true;
+  var text = String(body.text || '').trim();
+  if (!reset && !text) return { success: false, message: '請輸入要問客服的問題' };
+  var t = botTestSign_(body._user.username);
+  if (!t.success) return { success: false, message: '對外客服還沒連線（' + t.message + '），請洽系統管理員' };
+  var payload = { ts: t.ts, sig: t.sig, testId: t.testId };
+  if (reset) payload.reset = true;
+  else payload.text = text;
+  var res;
+  try {
+    res = UrlFetchApp.fetch(t.url.replace(/\/+$/, '') + '/api/test', { method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify(payload) });
+  } catch (e) {
+    return { success: false, message: '連不上機器人伺服器，請稍後再試' };
+  }
+  var json = {};
+  try {
+    json = JSON.parse(res.getContentText() || '{}');
+  } catch (e) {
+    return { success: false, message: '機器人伺服器回應格式錯誤（' + res.getResponseCode() + '）' };
+  }
+  if (res.getResponseCode() !== 200) return { success: false, message: json.error || '機器人伺服器錯誤（' + res.getResponseCode() + '）' };
+  if (reset) return { success: true, reset: true };
+  return { success: true, reply: json.reply || '', choices: json.choices || [], handoff: json.handoff === undefined ? null : json.handoff };
 }
 
 /**
@@ -17584,6 +17620,7 @@ var API_DOC = {
   botHumanReply: ['小編在後台回覆網站訪客（存成真人訊息，訪客視窗會看到；LINE 客人不能用，要到 LINE 官方帳號後台回）：userId、text。送出前請先讓使用者確認內容', { userId: '（botConversations 的 userId）', text: '您好，我是業務小王，稍後寄型錄給您' }],
   botResume: ['小編接手結束，恢復機器人回覆這位客人：userId', { userId: '（botConversations 的 userId）' }],
   botTestToken: ['後台「測試聊天」用的 5 分鐘權杖（網站內部用）', {}],
+  botCsTest: ['測試對外客服（任何登入帳號都能用，回答跟官網客人看到的一樣：只用對外〔audience 含 cs〕的知識；不通知同事、不留對話紀錄）：text = 客人會問的問題（1000 字內）；reset = true 清掉測試對話重來。回傳 reply（客服的回答）、choices（建議選項）、handoff（這句會轉給專人時有值，測試不會真的通知）。投稿要等系統管理員核准才會被用到；只給員工助理〔["staff"]〕的知識客服不會用，請改用 botAssist 測', { text: '遠心鏡頭 0.5X 的工作距離是多少？' }],
   botClear: ['清除對話資料（系統管理員；刪除等級）：options = { messages（對話紀錄）, history（短期記憶）, pauses（接手中全部恢復）, memos（首頁通知）, target（只清某位客人的 userId） }；dryRun = true 只統計不刪', { options: { history: true }, dryRun: true }],
   botCsPreview: ['預覽客服機器人「現在實際看得到」的資料：各來源筆數、產品範例，以及永遠看不到的內部資料', {}],
   botKbEmbed: ['為還沒有向量的知識庫項目算向量（每次最多 40 筆）：重複呼叫直到回傳 done；force = true 全部重算（照回傳的 offset 分批）', { force: false }],

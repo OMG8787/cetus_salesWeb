@@ -429,6 +429,8 @@ function demoBotApi(action, params, db) {
       return { success: true, pauses: b.pauses };
     case 'botTestToken':
       return { success: false, message: '示範模式沒有機器人伺服器，無法測試聊天' };
+    case 'botCsTest':
+      return { success: false, message: '示範模式沒有機器人伺服器，無法測試對外客服' };
     case 'botClear': {
       const o = params.options || {};
       const counts = { messages: o.messages ? b.messages.length : 0, memos: 0, pauses: b.pauses.length };
@@ -1321,6 +1323,7 @@ function handleDemoApi(action, params) {
     case 'botHumanReply':
     case 'botResume':
     case 'botTestToken':
+    case 'botCsTest':
     case 'botClear':
       return demoBotApi(action, params, db);
 
