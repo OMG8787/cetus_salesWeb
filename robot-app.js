@@ -1,7 +1,7 @@
 /**
  * robot-widget.js
  * 放在 GitHub 上、會常常修改的檔案。
- * 功能：在官網右下角（指定網頁可改左下，左下的可縮小成小圓鈕）固定顯示小機器人，滑鼠移上去（手機為點擊）會展開選單。
+ * 功能：在官網右下角（指定網頁可改左下，左下的可縮小成小圓鈕；手機上左右都可縮成貼邊小標籤）固定顯示小機器人，滑鼠移上去（手機為點擊）會展開選單。
  * 使用 Shadow DOM，不會被官網原有的 CSS 影響，也不會污染官網樣式。
  */
 (function () {
@@ -52,7 +52,9 @@
     ],
 
     // 放左下角的網頁，機器人角落顯示「－」縮小鈕：訪客按了縮成小圓鈕，這次瀏覽期間換頁也維持縮小，點小圓鈕還原（右下角的網頁不顯示）
-    minimizable: true
+    // 手機（畫面寬 ≤ mobileMaxWidth）不分左右都顯示縮小鈕，縮小後變成貼在螢幕邊緣的小標籤
+    minimizable: true,
+    mobileMaxWidth: 768
   };
 
   // ===== 智能客服視窗（載入機器人伺服器上的 widget.js；沒有用到時不影響官網）=====
@@ -141,9 +143,13 @@
     var ALIGN = LEFT ? 'flex-start' : 'flex-end';
     var DIR = LEFT ? 1 : -1;                 // 滑過選項時往畫面內移動的方向
     var MINI_KEY = 'aoi_robot_min';
-    var CAN_MINI = CONFIG.minimizable && LEFT; // 只有放左下角的網頁可以縮小
+    // 手機判定：畫面寬度 ≤ mobileMaxWidth（轉橫向、縮放視窗時會重新判定）
+    var MQ = window.matchMedia ? window.matchMedia('(max-width: ' + (Number(CONFIG.mobileMaxWidth) || 768) + 'px)') : null;
+    function isMobile() { return !!(MQ && MQ.matches); }
+    // 放左下角的網頁可以縮小；手機上不分左右都可以縮小
+    function canMini() { return !!CONFIG.minimizable && (LEFT || isMobile()); }
     var mini = false;
-    try { mini = CAN_MINI && sessionStorage.getItem(MINI_KEY) === '1'; } catch (e) { mini = false; }
+    try { mini = canMini() && sessionStorage.getItem(MINI_KEY) === '1'; } catch (e) { mini = false; }
     var host = document.createElement('div');
     host.id = HOST_ID;
     // 用極高的 z-index 確保浮在官網最上方
@@ -217,6 +223,13 @@
       '.wrap.mini .bot{width:44px;height:44px;opacity:.85;box-shadow:0 4px 12px rgba(0,0,0,.28);}' +
       '.wrap.mini .bot:hover{opacity:1;}' +
       '.wrap.mini .bot svg{width:26px;height:26px;}' +
+      '.wrap:not(.canmini) .min{display:none;}' +
+      /* 手機：縮小鈕加大好按；縮小後貼齊螢幕邊緣變成半圓小標籤 */
+      '.wrap.mob .min{width:30px;height:30px;font-size:20px;line-height:26px;}' +
+      '.wrap.mob.mini{' + SIDE + ':0;}' +
+      '.wrap.mob.mini .bot{width:30px;height:50px;border-radius:' + (LEFT ? '0 25px 25px 0' : '25px 0 0 25px') + ';animation:none;opacity:.75;}' +
+      '.wrap.mob.mini .bot:hover,.wrap.mob.mini .bot:focus-visible{transform:none;opacity:1;}' +
+      '.wrap.mob.mini .bot svg{width:22px;height:22px;}' +
 
       '@keyframes float{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}' +
       '@keyframes blink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.1)}}' +
@@ -324,7 +337,7 @@
       wrap.appendChild(banner);
     }
     wrap.appendChild(bot);
-    if (CAN_MINI) {
+    if (CONFIG.minimizable) {
       var minBtn = document.createElement('button');
       minBtn.className = 'min';
       minBtn.type = 'button';
@@ -349,6 +362,18 @@
       try { if (mini) sessionStorage.setItem(MINI_KEY, '1'); else sessionStorage.removeItem(MINI_KEY); } catch (e) { /* 略過 */ }
     }
     if (mini) setMini(true);
+
+    // 依目前是不是手機切換樣式與能不能縮小（轉向或縮放視窗時重算；不能縮小時自動還原）
+    function applyMode() {
+      wrap.classList.toggle('mob', isMobile());
+      wrap.classList.toggle('canmini', canMini());
+      if (mini && !canMini()) setMini(false);
+    }
+    applyMode();
+    if (MQ) {
+      if (MQ.addEventListener) MQ.addEventListener('change', applyMode);
+      else if (MQ.addListener) MQ.addListener(applyMode);
+    }
 
     function setOpen(open) {
       clearTimeout(closeTimer);
